@@ -1,0 +1,81 @@
+[
+  {
+    "id": "hcl",
+    "name": "Hydrochloric acid",
+    "formula": "HCl(aq)",
+    "label": "HCl 1.0 M",
+    "kind": "liquid",
+    "dispense": { "volumeMl": 10, "adds": { "H+": 0.01, "Cl-": 0.01 } },
+    "color": "#e8f4ff",
+    "hazard": "Corrosive. Wear goggles; never add water to concentrated acid."
+  },
+  {
+    "id": "naoh",
+    "name": "Sodium hydroxide",
+    "formula": "NaOH(aq)",
+    "label": "NaOH 1.0 M",
+    "kind": "liquid",
+    "dispense": { "volumeMl": 10, "adds": { "Na+": 0.01, "OH-": 0.01 } },
+    "color": "#eef7ee",
+    "hazard": "Corrosive to skin and eyes. Wear goggles."
+  },
+  {
+    "id": "cuso4",
+    "name": "Copper(II) sulfate",
+    "formula": "CuSO4(aq)",
+    "label": "CuSO4 0.5 M",
+    "kind": "liquid",
+    "dispense": { "volumeMl": 10, "adds": { "Cu2+": 0.005, "SO4^2-": 0.005 } },
+    "color": "#2f7fe0",
+    "hazard": "Harmful if swallowed. Irritant."
+  },
+  {
+    "id": "water",
+    "name": "Distilled water",
+    "formula": "H2O(l)",
+    "label": "Water",
+    "kind": "liquid",
+    "dispense": { "volumeMl": 20, "adds": {} },
+    "color": "#dff1ff"
+  },
+  {
+    "id": "mg",
+    "name": "Magnesium ribbon",
+    "formula": "Mg(s)",
+    "label": "Mg ribbon",
+    "kind": "solid",
+    "dispense": { "volumeMl": 0, "adds": { "Mg(s)": 0.004 } },
+    "color": "#b9bcc2",
+    "hazard": "Flammable solid. Keep away from flames."
+  },
+  {
+    "id": "caco3",
+    "name": "Marble chips",
+    "formula": "CaCO3(s)",
+    "label": "Marble chips",
+    "kind": "solid",
+    "dispense": { "volumeMl": 0, "adds": { "CaCO3(s)": 0.005 } },
+    "color": "#f2efe8"
+  },
+  {
+    "id": "phth",
+    "name": "Phenolphthalein indicator",
+    "formula": "indicator",
+    "label": "Phenolphthalein",
+    "kind": "indicator",
+    "indicator": "phenolphthalein",
+    "dispense": { "volumeMl": 0.5, "adds": {} },
+    "color": "#ffffff",
+    "hazard": "Contains ethanol. Flammable."
+  },
+  {
+    "id": "univ",
+    "name": "Universal indicator",
+    "formula": "indicator",
+    "label": "Universal ind.",
+    "kind": "indicator",
+    "indicator": "universal",
+    "dispense": { "volumeMl": 0.5, "adds": {} },
+    "color": "#3c9a3c"
+  }
+]

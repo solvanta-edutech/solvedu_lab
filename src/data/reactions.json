@@ -1,0 +1,99 @@
+{
+  "reactions": [
+    {
+      "id": "rxn-neutralisation",
+      "name": "Neutralisation",
+      "equation": "H+ + OH- -> H2O",
+      "reactants": { "H+": 1, "OH-": 1 },
+      "products": {},
+      "mode": "instant",
+      "deltaH_kJ": -57.1,
+      "observations": ["The mixture warms up slightly (neutralisation is exothermic)."],
+      "level": 1,
+      "verifiedBy": "pending"
+    },
+    {
+      "id": "rxn-acid-metal-mg",
+      "name": "Acid + metal",
+      "equation": "Mg + 2HCl -> MgCl2 + H2",
+      "reactants": { "Mg(s)": 1, "H+": 2 },
+      "products": { "Mg2+": 1, "H2(g)": 1 },
+      "mode": "surface",
+      "rateK": 0.0002,
+      "deltaH_kJ": -467,
+      "observations": [
+        "Effervescence: bubbles of gas form on the magnesium.",
+        "The magnesium ribbon gets smaller and dissolves.",
+        "The beaker feels warm."
+      ],
+      "level": 1,
+      "verifiedBy": "pending"
+    },
+    {
+      "id": "rxn-acid-carbonate",
+      "name": "Acid + carbonate",
+      "equation": "CaCO3 + 2HCl -> CaCl2 + H2O + CO2",
+      "reactants": { "CaCO3(s)": 1, "H+": 2 },
+      "products": { "Ca2+": 1, "CO2(g)": 1 },
+      "mode": "surface",
+      "rateK": 0.0001,
+      "deltaH_kJ": -15,
+      "observations": [
+        "Effervescence: steady bubbling on the marble chips.",
+        "The marble chips slowly get smaller."
+      ],
+      "level": 1,
+      "verifiedBy": "pending"
+    },
+    {
+      "id": "rxn-precip-cu-oh",
+      "name": "Precipitation",
+      "equation": "Cu2+ + 2OH- -> Cu(OH)2",
+      "reactants": { "Cu2+": 1, "OH-": 2 },
+      "products": { "Cu(OH)2(s)": 1 },
+      "mode": "instant",
+      "deltaH_kJ": 0,
+      "observations": ["A pale blue gelatinous precipitate forms."],
+      "level": 1,
+      "verifiedBy": "pending"
+    },
+    {
+      "id": "rxn-displacement-mg-cu",
+      "name": "Displacement",
+      "equation": "Mg + CuSO4 -> MgSO4 + Cu",
+      "reactants": { "Mg(s)": 1, "Cu2+": 1 },
+      "products": { "Mg2+": 1, "Cu(s)": 1 },
+      "mode": "surface",
+      "rateK": 0.0004,
+      "deltaH_kJ": -532,
+      "observations": [
+        "A reddish-brown coating of copper forms on the magnesium.",
+        "The blue colour of the solution fades."
+      ],
+      "level": 1,
+      "verifiedBy": "pending"
+    }
+  ],
+  "spectators": ["Na+", "Cl-", "SO4^2-", "Ca2+", "Mg2+", "Cu(OH)2(s)", "Cu(s)"],
+  "noReaction": [
+    ["CaCO3(s)", "OH-"],
+    ["Mg(s)", "OH-"],
+    ["CaCO3(s)", "Cu2+"],
+    ["Mg(s)", "CaCO3(s)"],
+    ["H+", "Cu2+"]
+  ],
+  "indicators": {
+    "phenolphthalein": [
+      { "maxPH": 8.2, "color": "#ffffff", "alpha": 0, "label": "colourless" },
+      { "maxPH": 99, "color": "#e0389b", "alpha": 0.75, "label": "pink" }
+    ],
+    "universal": [
+      { "maxPH": 3, "color": "#d7261e", "alpha": 0.7, "label": "red" },
+      { "maxPH": 5, "color": "#f08a1c", "alpha": 0.7, "label": "orange" },
+      { "maxPH": 6.5, "color": "#e8d21f", "alpha": 0.7, "label": "yellow" },
+      { "maxPH": 7.5, "color": "#3c9a3c", "alpha": 0.7, "label": "green" },
+      { "maxPH": 10, "color": "#2a5fc4", "alpha": 0.7, "label": "blue" },
+      { "maxPH": 99, "color": "#5b2a92", "alpha": 0.75, "label": "purple" }
+    ]
+  }
+}

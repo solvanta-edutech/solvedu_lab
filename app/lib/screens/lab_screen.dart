@@ -1,0 +1,880 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/services.dart';
+
+import '../bench/bench_painter.dart';
+import '../engine/chem_engine.dart';
+import '../engine/lab_data.dart';
+import '../engine/lab_session.dart';
+import '../engine/practicals.dart';
+import '../storage/lab_store.dart';
+import '../theme.dart';
+
+/// EduLabs Chemistry Bench, mobile app. Same science and practicals as the
+/// web bench; runs fully offline and keeps sessions on the phone.
+class LabHomeScreen extends StatefulWidget {
+  const LabHomeScreen({super.key});
+
+  @override
+  State<LabHomeScreen> createState() => _LabHomeScreenState();
+}
+
+class _LabHomeScreenState extends State<LabHomeScreen> {
+  int _tab = 0; // 0 bench, 1 my lab work
+  List<LabSession> _history = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    final h = await LabStore().all();
+    if (mounted) setState(() => _history = h);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('EduLabs', style: TextStyle(fontWeight: FontWeight.w800)),
+            Text('Chemistry bench · practical skills',
+                style: TextStyle(fontSize: 12, color: Colors.white70)),
+          ],
+        ),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 0, icon: Icon(Icons.science_outlined), label: Text('Bench')),
+                  ButtonSegment(value: 1, icon: Icon(Icons.assignment_outlined), label: Text('My lab work')),
+                ],
+                selected: {_tab},
+                onSelectionChanged: (s) {
+                  setState(() => _tab = s.first);
+                  if (_tab == 1) _reload();
+                },
+              ),
+            ),
+          ),
+          Expanded(
+            // IndexedStack keeps the bench alive while you look at past work;
+            // TickerMode pauses the simulation clock while it is hidden.
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                TickerMode(enabled: _tab == 0, child: _LabBench(onSaved: _reload)),
+                _LabWorkList(sessions: _history, onChanged: _reload),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bench
+// ---------------------------------------------------------------------------
+
+class _LabBench extends StatefulWidget {
+  const _LabBench({required this.onSaved});
+
+  final VoidCallback onSaved;
+
+  @override
+  State<_LabBench> createState() => _LabBenchState();
+}
+
+class _LabBenchState extends State<_LabBench>
+    with SingleTickerProviderStateMixin {
+  static const _simDt = 0.05;
+
+  late final Ticker _ticker;
+  final BenchScene _scene = BenchScene();
+  final TextEditingController _notebook = TextEditingController();
+  final TextEditingController _name = TextEditingController();
+  final LabStore _store = LabStore();
+  final List<Vessel> _undo = [];
+
+  Vessel _vessel = Vessel();
+  late LabSession _session;
+  Duration _last = Duration.zero;
+  double _acc = 0, _uiAcc = 0, _t = 0;
+  String? _selected;
+  bool _busy = false;
+  String _practicalId = '';
+  TaskFlags _flags = TaskFlags();
+  bool _practicalDone = false;
+  LabReadings _r = readings(Vessel());
+
+  @override
+  void initState() {
+    super.initState();
+    _session = _newSession();
+    _ticker = createTicker(_onTick)..start();
+    _store.learnerName().then((n) {
+      if (!mounted) return;
+      _name.text = n;
+      _session.learnerName = n;
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _scene.dispose();
+    _notebook.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  LabSession _newSession() => LabSession(
+        id: 'LAB-${DateTime.now().millisecondsSinceEpoch}',
+        learnerName: _name.text.trim(),
+        startedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+
+  void _log(String type, [Map<String, dynamic> detail = const {}]) =>
+      _session.events.add(LabEvent(_t, type, detail));
+
+  void _onTick(Duration elapsed) {
+    final dt = math.min(.1, (elapsed - _last).inMicroseconds / 1e6);
+    _last = elapsed;
+    _acc += dt;
+    while (_acc >= _simDt) {
+      _t += _simDt;
+      step(_vessel, _simDt, _t);
+      _acc -= _simDt;
+    }
+    final r = readings(_vessel);
+    _scene.tick(dt, r);
+    _uiAcc += dt;
+    if (_uiAcc >= .25) {
+      _uiAcc = 0;
+      _updateFlags(r);
+      if (mounted) setState(() => _r = r);
+    }
+  }
+
+  void _updateFlags(LabReadings r) {
+    if (_practicalId.isEmpty) return;
+    if (r.bubbleRate > 0) _flags.bubbles = true;
+    if (r.colourLabel.contains('pink')) _flags.pink = true;
+    if (_flags.pink &&
+        _vessel.indicators.contains('phenolphthalein') &&
+        r.hasLiquid &&
+        r.colourLabel.startsWith('colourless')) {
+      _flags.neutral = true;
+    }
+    if (r.tempC >= 27) _flags.warm = true;
+    if (r.precipitate > 1e-5) _flags.precip = true;
+    if (r.cu > 1e-4) _flags.copper = true;
+    final p = practicalById(_practicalId);
+    if (p != null && !_practicalDone && p.firstOpen(StepCtx(_flags, _session.events)) < 0) {
+      _practicalDone = true;
+      _vessel.note(_t, 'Practical complete! ${p.conclusion}', ObsKind.test);
+      _log('practical-complete', {'id': p.id});
+    }
+  }
+
+  Future<void> _add() async {
+    final item = labItemById(_selected ?? '');
+    if (item == null || _busy) return;
+    _undo.add(_vessel.copy());
+    if (_undo.length > 30) _undo.removeAt(0);
+    setState(() => _busy = true);
+    _scene
+      ..pourColor = Color(item.color)
+      ..pourIsSolid = item.kind == ItemKind.solid;
+    for (var i = 1; i <= 12; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      if (!mounted) return;
+      _scene.pour = i / 12;
+      if (i == 8) {
+        final ok = addItem(_vessel, item, _t);
+        _log(ok ? 'pour' : 'warning',
+            {'item': item.id, 'volumeMl': item.volumeMl, 'accepted': ok});
+        if (!ok) {
+          _undo.removeLast();
+        } else {
+          _checkPpe(item);
+        }
+      }
+    }
+    _scene.pour = null;
+    if (mounted) setState(() => _busy = false);
+  }
+
+  void _checkPpe(LabItem item) {
+    final hazard = item.hazard;
+    if (hazard == null) return;
+    if (_session.ppe['goggles'] != true) {
+      _session.safetySlips++;
+      _vessel.note(
+          _t,
+          'Safety: you handled ${item.name} without goggles. In a real lab, '
+          'put goggles on before opening any bottle.',
+          ObsKind.warning);
+      _log('ppe-missing', {'item': item.id, 'missing': 'goggles'});
+    } else if (hazard.contains('Corrosive') && _session.ppe['gloves'] != true) {
+      _vessel.note(_t, 'Tip: gloves protect your skin from corrosive ${item.name}.',
+          ObsKind.info);
+    }
+  }
+
+  void _test(GasTest kind) {
+    final result = gasTest(_vessel, kind, _t);
+    _log('test', {'test': kind.name, 'result': result});
+    setState(() => _r = readings(_vessel));
+  }
+
+  void _undoStep() {
+    if (_busy || _undo.isEmpty) return;
+    setState(() {
+      _vessel = _undo.removeLast();
+      _vessel.note(_t, 'Last step undone. Practice mode: mistakes are how you learn.',
+          ObsKind.info);
+      _log('undo');
+      _r = readings(_vessel);
+    });
+  }
+
+  void _newBeaker() {
+    if (_busy) return;
+    setState(() {
+      if (_vessel.volumeMl > 0 || _vessel.hasSolids) _undo.add(_vessel.copy());
+      final emptied = _vessel.volumeMl > 0 || _vessel.hasSolids;
+      _vessel = Vessel();
+      if (emptied) {
+        _vessel.note(
+            _t,
+            'Beaker emptied into the labelled waste container (never down the '
+            'sink for metal salts). Fresh beaker ready.',
+            ObsKind.info);
+      }
+      _log('reset');
+      _r = readings(_vessel);
+    });
+  }
+
+  void _choosePractical(String id) {
+    setState(() {
+      _practicalId = id;
+      _session.practicalId = id;
+      _flags = TaskFlags();
+      _practicalDone = false;
+      _log('practical', {'id': id});
+      if (id.isNotEmpty && _vessel.volumeMl > 0) {
+        _vessel.note(_t, 'Tip: start this practical with a new beaker.', ObsKind.info);
+      }
+    });
+  }
+
+  void _snack(String msg, {bool error = false}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(msg),
+        backgroundColor: error ? LabColors.warn : null,
+      ));
+  }
+
+  void _fillSession() {
+    _session
+      ..learnerName = _name.text.trim()
+      ..notebook = _notebook.text
+      ..completed = _practicalDone
+      ..observations
+          .replaceRange(0, _session.observations.length, _vessel.observations);
+  }
+
+  Future<void> _save({required bool finish}) async {
+    if (finish) {
+      final ok = await showDialog<bool>(
+            context: context,
+            builder: (c) => AlertDialog(
+              title: const Text('Finish this practical?'),
+              content: const Text('The session is saved with every step, '
+                  'observation and your notebook, then locked so it can\'t be '
+                  'changed. You can still copy the report afterwards.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(c, false),
+                    child: const Text('Keep working')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(c, true),
+                    child: const Text('Finish')),
+              ],
+            ),
+          ) ??
+          false;
+      if (!ok || !mounted) return;
+    }
+    _fillSession();
+    if (finish) _session.finishedAt = DateTime.now().toUtc().toIso8601String();
+    await _store.setLearnerName(_name.text);
+    final saved = await _store.save(_session);
+    if (!mounted) return;
+    if (!saved) {
+      _snack('This session is already finished.', error: true);
+      return;
+    }
+    widget.onSaved();
+    if (finish) {
+      _snack('Practical finished. Find it under My lab work.');
+      setState(() {
+        _session = _newSession();
+        _vessel = Vessel();
+        _undo.clear();
+        _notebook.clear();
+        _practicalId = '';
+        _flags = TaskFlags();
+        _practicalDone = false;
+        _r = readings(_vessel);
+      });
+    } else {
+      _snack('Draft saved on this phone.');
+    }
+  }
+
+  Future<void> _copyReport() async {
+    _fillSession();
+    final p = practicalById(_practicalId);
+    await Clipboard.setData(
+        ClipboardData(text: labReport(_session, practicalName: p?.name ?? 'Free practice')));
+    if (mounted) _snack('Lab report copied. Paste it into WhatsApp or email.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, c) {
+      final wide = c.maxWidth >= 900;
+      final bench = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: ColoredBox(
+            color: const Color(0xFFE3ECF3),
+            child: CustomPaint(
+              painter: BenchPainter(_scene),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      final panel = <Widget>[
+        _safetyCard(),
+        _practicalCard(),
+        _reagentCard(),
+        _readingsCard(),
+        _testsCard(),
+        _observationsCard(),
+        _notebookCard(),
+        _actionsCard(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          child: Text(
+            'Level 1 simulation for school chemistry. Reactions await '
+            'chemistry-teacher verification. A simulation is practice, not a '
+            'replacement for real lab work.',
+            style: TextStyle(fontSize: 12, color: LabColors.muted),
+          ),
+        ),
+      ];
+      if (wide) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 12, bottom: 12),
+                child: bench,
+              ),
+            ),
+            SizedBox(
+              width: math.min(400.0, c.maxWidth * .42),
+              child: ListView(padding: const EdgeInsets.only(top: 6), children: panel),
+            ),
+          ],
+        );
+      }
+      return ListView(
+        padding: const EdgeInsets.only(top: 12),
+        children: [
+          SizedBox(height: math.max(220.0, math.min(320.0, c.maxWidth * .7)), child: bench),
+          const SizedBox(height: 8),
+          ...panel,
+        ],
+      );
+    });
+  }
+
+  Widget _card(String title, List<Widget> children) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+        child: Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: LabColors.ink)),
+                const SizedBox(height: 8),
+                ...children,
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _safetyCard() {
+    const ppe = {'goggles': '🥽 Goggles', 'coat': '🥼 Lab coat', 'gloves': '🧤 Gloves'};
+    final ready = ppe.keys.every((k) => _session.ppe[k] == true);
+    return _card('Safety first', [
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final e in ppe.entries)
+          FilterChip(
+            label: Text(e.value),
+            selected: _session.ppe[e.key] == true,
+            onSelected: (on) => setState(() {
+              _session.ppe[e.key] = on;
+              _log('ppe', {'item': e.key, 'on': on});
+            }),
+          ),
+      ]),
+      const SizedBox(height: 6),
+      Text(
+        ready
+            ? 'Dressed for the lab. Safety slips: ${_session.safetySlips}'
+            : 'Put on your PPE before handling chemicals. '
+                'Safety slips: ${_session.safetySlips}',
+        style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: ready ? LabColors.ok : LabColors.warn),
+      ),
+    ]);
+  }
+
+  Widget _practicalCard() {
+    final p = practicalById(_practicalId);
+    final ctx = StepCtx(_flags, _session.events);
+    final open = p?.firstOpen(ctx) ?? -1;
+    return _card('Practical', [
+      DropdownButtonFormField<String>(
+        key: ValueKey('practical-${_session.id}'),
+        initialValue: _practicalId,
+        isExpanded: true,
+        decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+        items: [
+          const DropdownMenuItem(value: '', child: Text('Free practice')),
+          for (final pr in practicals)
+            DropdownMenuItem(value: pr.id, child: Text(pr.name, overflow: TextOverflow.ellipsis)),
+        ],
+        onChanged: _busy ? null : (v) => _choosePractical(v ?? ''),
+      ),
+      const SizedBox(height: 8),
+      if (p == null)
+        Text('Mix anything on the shelf, or pick a practical for step-by-step '
+            'guidance.', style: TextStyle(fontSize: 13, color: LabColors.muted))
+      else ...[
+        Text('Aim: ${p.aim}', style: const TextStyle(fontSize: 13)),
+        const SizedBox(height: 6),
+        for (var i = 0; i < p.steps.length; i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(children: [
+              Icon(
+                p.steps[i].done(ctx)
+                    ? Icons.check_circle
+                    : (i == open ? Icons.arrow_right_alt : Icons.radio_button_unchecked),
+                size: 18,
+                color: p.steps[i].done(ctx)
+                    ? LabColors.ok
+                    : (i == open ? LabColors.accent : LabColors.muted),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(p.steps[i].label,
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: i == open ? FontWeight.w700 : FontWeight.w400)),
+              ),
+            ]),
+          ),
+        if (open < 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('✅ ${p.conclusion}',
+                style: TextStyle(fontSize: 13, color: LabColors.ok)),
+          ),
+      ],
+    ]);
+  }
+
+  Widget _reagentCard() {
+    final item = labItemById(_selected ?? '');
+    final amount = item == null
+        ? ''
+        : item.kind == ItemKind.solid
+            ? 'one portion'
+            : item.kind == ItemKind.indicator
+                ? 'a few drops'
+                : '${item.volumeMl.round()} mL';
+    return _card('Reagents', [
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final it in labItems)
+          ChoiceChip(
+            avatar: CircleAvatar(backgroundColor: Color(it.color), radius: 7),
+            label: Text(it.label),
+            selected: _selected == it.id,
+            onSelected: _busy
+                ? null
+                : (_) {
+                    setState(() => _selected = it.id);
+                    _log('select', {'item': it.id});
+                  },
+          ),
+      ]),
+      if (item != null) ...[
+        const SizedBox(height: 8),
+        Text('${item.name}  ·  ${item.formula}',
+            style: const TextStyle(fontWeight: FontWeight.w600)),
+        if (item.hazard != null)
+          Text('⚠ ${item.hazard}',
+              style: TextStyle(fontSize: 12, color: LabColors.warn)),
+      ],
+      const SizedBox(height: 8),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          onPressed: item == null || _busy ? null : _add,
+          icon: const Icon(Icons.science_outlined),
+          label: Text(item == null ? 'Choose a reagent' : 'Add $amount to beaker'),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _readingsCard() {
+    Widget tile(String k, String v) => Container(
+          width: 150,
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: LabColors.tile,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(k, style: TextStyle(fontSize: 11, color: LabColors.muted)),
+            const SizedBox(height: 2),
+            Text(v,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700, color: LabColors.brand)),
+          ]),
+        );
+    return _card('Readings', [
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        tile('Volume', '${_r.volumeMl.toStringAsFixed(1)} mL'),
+        tile('Temperature', '${_r.tempC.toStringAsFixed(1)} °C'),
+        tile('pH meter', _r.hasLiquid ? _r.pH.toStringAsFixed(1) : '–'),
+        tile('Colour', _r.hasLiquid ? _r.colourLabel : 'empty'),
+        tile('Gas given off', _r.bubbleRate > 0 ? 'yes, bubbling' : 'none'),
+      ]),
+    ]);
+  }
+
+  Widget _testsCard() => _card('Test the gas', [
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          OutlinedButton.icon(
+            onPressed: () => _test(GasTest.splint),
+            icon: const Icon(Icons.local_fire_department_outlined),
+            label: const Text('Burning splint'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => _test(GasTest.limewater),
+            icon: const Icon(Icons.opacity),
+            label: const Text('Limewater'),
+          ),
+        ]),
+      ]);
+
+  Widget _observationsCard() {
+    final latest = _vessel.observations.reversed.take(12).toList();
+    Color tint(ObsKind k) => switch (k) {
+          ObsKind.warning => LabColors.warn,
+          ObsKind.test => LabColors.test,
+          ObsKind.info => LabColors.muted,
+          ObsKind.observation => LabColors.ok,
+        };
+    return _card('Observations', [
+      if (latest.isEmpty)
+        Text('Nothing yet. Add a reagent to begin.',
+            style: TextStyle(fontSize: 13, color: LabColors.muted)),
+      for (final o in latest)
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 6),
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: tint(o.kind), width: 3)),
+            color: LabColors.tile,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text('${o.t.toStringAsFixed(0)}s  ${o.text}',
+              style: const TextStyle(fontSize: 13)),
+        ),
+    ]);
+  }
+
+  Widget _notebookCard() => _card('Lab notebook', [
+        TextField(
+          controller: _notebook,
+          minLines: 3,
+          maxLines: 6,
+          decoration: const InputDecoration(
+            hintText: 'Write what you see: colour changes, bubbles, '
+                'temperature, your conclusion…',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextButton.icon(
+          onPressed: () {
+            final last = _vessel.observations.reversed
+                .where((o) => o.kind == ObsKind.observation || o.kind == ObsKind.test)
+                .firstOrNull;
+            if (last == null) return;
+            final sep = _notebook.text.isEmpty || _notebook.text.endsWith('\n') ? '' : '\n';
+            _notebook.text = '${_notebook.text}$sep[${last.t.toStringAsFixed(0)}s] ${last.text}\n';
+          },
+          icon: const Icon(Icons.add),
+          label: const Text('Add latest observation'),
+        ),
+      ]);
+
+  Widget _actionsCard() => _card('Finish', [
+        TextField(
+          controller: _name,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            isDense: true,
+            labelText: 'Your name (for the report)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          OutlinedButton.icon(
+            onPressed: _undo.isEmpty || _busy ? null : _undoStep,
+            icon: const Icon(Icons.undo),
+            label: const Text('Undo'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _newBeaker,
+            icon: const Icon(Icons.delete_sweep_outlined),
+            label: const Text('Dispose & new beaker'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : () => _save(finish: false),
+            icon: const Icon(Icons.save_outlined),
+            label: const Text('Save draft'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _session.events.isEmpty ? null : _copyReport,
+            icon: const Icon(Icons.copy_all_outlined),
+            label: const Text('Copy report'),
+          ),
+          FilledButton.icon(
+            onPressed: _busy || _session.events.isEmpty ? null : () => _save(finish: true),
+            icon: const Icon(Icons.flag_outlined),
+            label: const Text('Finish'),
+          ),
+        ]),
+      ]);
+}
+
+// ---------------------------------------------------------------------------
+// My lab work
+// ---------------------------------------------------------------------------
+
+class _LabWorkList extends StatelessWidget {
+  const _LabWorkList({required this.sessions, required this.onChanged});
+
+  final List<LabSession> sessions;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (sessions.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.science_outlined, size: 48, color: LabColors.muted),
+            SizedBox(height: 12),
+            Text('No lab work yet',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            SizedBox(height: 4),
+            Text('Do a practical on the bench, then save a draft or finish it.',
+                textAlign: TextAlign.center, style: TextStyle(color: LabColors.muted)),
+          ]),
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      itemCount: sessions.length,
+      itemBuilder: (context, i) {
+        final s = sessions[i];
+        final p = practicalById(s.practicalId);
+        final date = s.startedAt.length >= 10 ? s.startedAt.substring(0, 10) : s.startedAt;
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: Icon(
+              s.completed ? Icons.verified_outlined : Icons.science_outlined,
+              color: s.completed ? LabColors.ok : LabColors.accent,
+            ),
+            title: Text(p?.name ?? 'Free practice',
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+              [date, '${s.events.length} actions', 'safety slips: ${s.safetySlips}']
+                  .join(' · '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: _Badge(finished: s.isFinished),
+            onTap: () => _showDetail(context, s, p),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showDetail(BuildContext context, LabSession s, Practical? p) {
+    Widget section(String t) => Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 6),
+          child: Text(t,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: LabColors.brand)),
+        );
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: .8,
+        builder: (sheet, scroll) => ListView(
+          controller: scroll,
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(p?.name ?? 'Free practice',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text([
+              if (s.learnerName.isNotEmpty) s.learnerName,
+              s.completed ? 'all steps completed' : 'steps not completed',
+              'PPE: ${s.ppe.entries.where((e) => e.value).map((e) => e.key).join(', ').ifEmpty('none')}',
+            ].join(' · ')),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(
+                      text: labReport(s, practicalName: p?.name ?? 'Free practice')));
+                  if (sheet.mounted) {
+                    ScaffoldMessenger.of(sheet).showSnackBar(const SnackBar(
+                        content: Text('Lab report copied. Paste it into WhatsApp or email.')));
+                  }
+                },
+                icon: const Icon(Icons.copy_all_outlined),
+                label: const Text('Copy report'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                        context: sheet,
+                        builder: (c) => AlertDialog(
+                          title: const Text('Delete this session?'),
+                          content: const Text('It is removed from this phone and can\'t be recovered.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+                          ],
+                        ),
+                      ) ??
+                      false;
+                  if (!ok) return;
+                  await LabStore().delete(s.id);
+                  onChanged();
+                  if (sheet.mounted) Navigator.pop(sheet);
+                },
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Delete'),
+              ),
+            ]),
+            section('Notebook'),
+            Text(s.notebook.isEmpty ? '(empty)' : s.notebook),
+            section('Observations'),
+            for (final o in s.observations)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text('${o.t.toStringAsFixed(0)}s  ${o.text}',
+                    style: const TextStyle(fontSize: 13)),
+              ),
+            section('Bench actions'),
+            for (final e in s.events)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(
+                    '${e.t.toStringAsFixed(1)}s  ${e.type}  '
+                    '${e.detail.entries.map((d) => '${d.key}: ${d.value}').join(', ')}',
+                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge({required this.finished});
+
+  final bool finished;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = finished ? LabColors.ok : LabColors.warn;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: .1),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(finished ? 'Finished' : 'Draft',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c)),
+    );
+  }
+}
+
+extension on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
+}

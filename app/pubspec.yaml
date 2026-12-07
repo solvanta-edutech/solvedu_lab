@@ -1,0 +1,20 @@
+name: edulabs_app
+description: EduLabs Chemistry Bench, the mobile app version of the EduLabs web bench.
+publish_to: none
+version: 0.2.0+1
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
