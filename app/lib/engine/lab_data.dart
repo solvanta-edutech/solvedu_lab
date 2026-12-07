@@ -23,6 +23,7 @@ class LabItem {
     required this.color,
     this.indicator,
     this.hazard,
+    this.chemId,
   });
 
   final String id;
@@ -40,7 +41,12 @@ class LabItem {
   /// ARGB colour of the reagent in its bottle.
   final int color;
   final String? indicator;
+
+  /// Hazard line from the GHS label (signal word + hazard statements).
   final String? hazard;
+
+  /// EduLabs inventory record (CHEM-NNNN) in assets/chemicals, if any.
+  final String? chemId;
 }
 
 enum ReactionMode { instant, surface }
@@ -83,12 +89,76 @@ class IndicatorRange {
   final String label;
 }
 
+/// Bench reagents, in shelf order. The first seven link to the EduLabs
+/// chemical inventory (Batch 1); hazard lines match their GHS labels.
 const labItems = <LabItem>[
   LabItem(
-    id: 'hcl',
-    name: 'Hydrochloric acid',
+    id: 'hcl01',
+    chemId: 'CHEM-0001',
+    name: 'Hydrochloric acid 0.1 M',
     formula: 'HCl(aq)',
-    label: 'HCl 1.0 M',
+    label: 'HCl 0.1 M',
+    kind: ItemKind.liquid,
+    volumeMl: 10,
+    adds: {'H+': 0.001, 'Cl-': 0.001},
+    color: 0xFFE8F2FB,
+    hazard: 'Warning: May be corrosive to metals.',
+  ),
+  LabItem(
+    id: 'h2so4',
+    chemId: 'CHEM-0002',
+    name: 'Sulphuric acid 0.05 M',
+    formula: 'H2SO4(aq)',
+    label: 'H2SO4 0.05 M',
+    kind: ItemKind.liquid,
+    volumeMl: 10,
+    adds: {'H+': 0.001, 'SO4^2-': 0.0005},
+    color: 0xFFEEF3F7,
+    hazard: 'Warning: May be corrosive to metals.',
+  ),
+  LabItem(
+    id: 'naoh01',
+    chemId: 'CHEM-0003',
+    name: 'Sodium hydroxide 0.1 M',
+    formula: 'NaOH(aq)',
+    label: 'NaOH 0.1 M',
+    kind: ItemKind.liquid,
+    volumeMl: 10,
+    adds: {'Na+': 0.001, 'OH-': 0.001},
+    color: 0xFFF4F8FB,
+    hazard: 'Warning: May be corrosive to metals.',
+  ),
+  LabItem(
+    id: 'mo',
+    chemId: 'CHEM-0005',
+    name: 'Methyl orange indicator (0.1%)',
+    formula: 'indicator',
+    label: 'Methyl orange',
+    kind: ItemKind.indicator,
+    indicator: 'methyl-orange',
+    volumeMl: 0.15,
+    adds: {},
+    color: 0xFFF08A1C,
+  ),
+  LabItem(
+    id: 'phth',
+    chemId: 'CHEM-0006',
+    name: 'Phenolphthalein indicator (1% in ethanol)',
+    formula: 'indicator',
+    label: 'Phenolphthalein',
+    kind: ItemKind.indicator,
+    indicator: 'phenolphthalein',
+    volumeMl: 0.15,
+    adds: {},
+    color: 0xFFFDF6E8,
+    hazard: 'Danger: Highly flammable liquid and vapour. Causes serious eye '
+        'irritation. Suspected of causing genetic defects. May cause cancer.',
+  ),
+  LabItem(
+    id: 'hcl',
+    name: 'Hydrochloric acid (bench, 1.0 M)',
+    formula: 'HCl(aq)',
+    label: 'HCl 1.0 M bench',
     kind: ItemKind.liquid,
     volumeMl: 10,
     adds: {'H+': 0.01, 'Cl-': 0.01},
@@ -97,9 +167,9 @@ const labItems = <LabItem>[
   ),
   LabItem(
     id: 'naoh',
-    name: 'Sodium hydroxide',
+    name: 'Sodium hydroxide (bench, 1.0 M)',
     formula: 'NaOH(aq)',
-    label: 'NaOH 1.0 M',
+    label: 'NaOH 1.0 M bench',
     kind: ItemKind.liquid,
     volumeMl: 10,
     adds: {'Na+': 0.01, 'OH-': 0.01},
@@ -118,7 +188,19 @@ const labItems = <LabItem>[
     hazard: 'Harmful if swallowed. Irritant.',
   ),
   LabItem(
+    id: 'univ',
+    name: 'Universal indicator',
+    formula: 'indicator',
+    label: 'Universal ind.',
+    kind: ItemKind.indicator,
+    indicator: 'universal',
+    volumeMl: 0.15,
+    adds: {},
+    color: 0xFF3C9A3C,
+  ),
+  LabItem(
     id: 'water',
+    chemId: 'CHEM-0007',
     name: 'Distilled water',
     formula: 'H2O(l)',
     label: 'Water',
@@ -126,6 +208,18 @@ const labItems = <LabItem>[
     volumeMl: 20,
     adds: {},
     color: 0xFFDFF1FF,
+  ),
+  LabItem(
+    id: 'na2co3',
+    chemId: 'CHEM-0004',
+    name: 'Sodium carbonate, anhydrous',
+    formula: 'Na2CO3(s)',
+    label: 'Na2CO3',
+    kind: ItemKind.solid,
+    volumeMl: 0,
+    adds: {'Na2CO3(s)': 0.0025},
+    color: 0xFFFBFBF8,
+    hazard: 'Warning: Causes serious eye irritation.',
   ),
   LabItem(
     id: 'mg',
@@ -147,29 +241,6 @@ const labItems = <LabItem>[
     volumeMl: 0,
     adds: {'CaCO3(s)': 0.005},
     color: 0xFFF2EFE8,
-  ),
-  LabItem(
-    id: 'phth',
-    name: 'Phenolphthalein indicator',
-    formula: 'indicator',
-    label: 'Phenolphthalein',
-    kind: ItemKind.indicator,
-    indicator: 'phenolphthalein',
-    volumeMl: 0.5,
-    adds: {},
-    color: 0xFFFFFFFF,
-    hazard: 'Contains ethanol. Flammable.',
-  ),
-  LabItem(
-    id: 'univ',
-    name: 'Universal indicator',
-    formula: 'indicator',
-    label: 'Universal ind.',
-    kind: ItemKind.indicator,
-    indicator: 'universal',
-    volumeMl: 0.5,
-    adds: {},
-    color: 0xFF3C9A3C,
   ),
 ];
 
@@ -226,6 +297,17 @@ const labReactions = <LabReaction>[
     observations: ['A pale blue gelatinous precipitate forms.'],
   ),
   LabReaction(
+    id: 'rxn-dissolve-na2co3',
+    name: 'Dissolving',
+    equation: 'Na2CO3(s) -> 2Na+ + CO3^2-',
+    reactants: {'Na2CO3(s)': 1},
+    products: {'Na+': 2, 'CO3^2-': 1},
+    mode: ReactionMode.instant,
+    deltaHkJ: 0,
+    observations: ['The white powder dissolves to give a colourless solution.'],
+    verifiedBy: 'pending (enthalpy of solution not modelled)',
+  ),
+  LabReaction(
     id: 'rxn-displacement-mg-cu',
     name: 'Displacement',
     equation: 'Mg + CuSO4 -> MgSO4 + Cu',
@@ -260,6 +342,11 @@ const labIndicators = <String, List<IndicatorRange>>{
     IndicatorRange(8.2, 0xFFFFFFFF, 0, 'colourless'),
     IndicatorRange(99, 0xFFE0389B, 0.75, 'pink'),
   ],
+  'methyl-orange': [
+    IndicatorRange(3.1, 0xFFD7261E, 0.7, 'red'),
+    IndicatorRange(4.4, 0xFFF0731C, 0.72, 'orange'),
+    IndicatorRange(99, 0xFFF2C21B, 0.65, 'yellow'),
+  ],
   'universal': [
     IndicatorRange(3, 0xFFD7261E, 0.7, 'red'),
     IndicatorRange(5, 0xFFF08A1C, 0.7, 'orange'),
@@ -269,6 +356,19 @@ const labIndicators = <String, List<IndicatorRange>>{
     IndicatorRange(99, 0xFF5B2A92, 0.75, 'purple'),
   ],
 };
+
+/// Dissolved carbonate equilibrium (textbook carbonic acid constants at
+/// 25 °C; CO2 solubility about 0.033 mol/L at 1 atm). Same values as the web
+/// bench's reactions.json.
+class CarbonateData {
+  const CarbonateData();
+  final double pKa1 = 6.35;
+  final double pKa2 = 10.33;
+  final double co2SaturationM = 0.033;
+  final List<String> species = const ['CO3^2-', 'HCO3-', 'H2CO3'];
+}
+
+const labCarbonate = CarbonateData();
 
 LabItem? labItemById(String id) {
   for (final i in labItems) {

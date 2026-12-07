@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.2: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.3: web + mobile app)
 
 A browser-based chemistry bench for SHS practicals. Learners pick reagents, pour them into a beaker,
 watch the reaction, read the pH meter and thermometer, and test the gas. Built to run on modest
@@ -93,3 +93,22 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.3: chemical inventory, Batch 1
+
+- 7 bottles come from the EduLabs chemical inventory (`src/data/chemicals_batch1.json`, CHEM-0001 to CHEM-0007):
+  real container models, GHS labels, and a label and safety sheet in the side panel when you pick one.
+- Models are in `public/chemicals/models/` as self-contained glTF JSON (`.gltf.json`), because the artifact
+  host does not serve `.glb`. The original GLBs are in the inventory asset bundle.
+- Engine: dissolved carbonate equilibrium (pKa 6.35 / 10.33), so sodium carbonate shows two end points;
+  sulphuric acid releases 2 H⁺; CO₂ escapes as bubbles above saturation (0.033 mol/L); indicator drops are counted.
+- New practical: "WASSCE: titrate sodium carbonate with 0.1 M HCl (two indicators)".
+- The 1.0 M bench acid and alkali stay for the gas and neutralisation practicals.
+- Bunsen burner beside the beaker (tap it, or use the burner button under Safety first). While it is lit,
+  any bottle whose label carries the GHS02 flame pictogram (today: phenolphthalein in ethanol) cannot be
+  poured: the pour is stopped, a P210 warning appears and a safety slip is counted. Heating with the burner
+  is not simulated yet.
+- The Flutter app (`app/`) has the same changes: Batch 1 reagents, carbonate model, drop counting, the
+  carbonate practical, the burner and flame rule, and the GHS safety sheet (pictograms, label image, first aid)
+  read from `app/assets/chemicals/chemicals_batch1.json`. That file must stay identical to
+  `src/data/chemicals_batch1.json`; `npm test` checks this.

@@ -10,6 +10,11 @@ import 'lab_data.dart';
 const _roomTempC = 25.0;
 const _waterHeatCapacity = 4.18; // J / (g K)
 const _eps = 1e-9;
+const _kw = 1e-14;
+const _dropMl = 0.05;
+const _maxSensibleDrops = 10;
+
+int _drops(double ml) => math.max(1, (ml / _dropMl).round());
 
 enum ObsKind { observation, warning, info, test }
 
@@ -43,6 +48,12 @@ class Vessel {
   final Map<String, double> lastActiveAt = {};
   final List<LabObservation> observations = [];
 
+  /// Indicator drops added, per indicator id (one drop = 0.05 mL).
+  final Map<String, int> indicatorDrops = {};
+
+  /// pH from the equilibrium solver while dissolved carbonate is present.
+  double? eqPH;
+
   double amount(String s) => species[s] ?? 0;
 
   bool get hasSolids =>
@@ -53,7 +64,9 @@ class Vessel {
     final v = Vessel(capacityMl: capacityMl)
       ..volumeMl = volumeMl
       ..tempC = tempC
-      ..gasRate = Map.of(gasRate);
+      ..gasRate = Map.of(gasRate)
+      ..eqPH = eqPH;
+    v.indicatorDrops.addAll(indicatorDrops);
     v.species.addAll(species);
     v.indicators.addAll(indicators);
     v.lastGasAt.addAll(lastGasAt);
@@ -122,10 +135,26 @@ bool addItem(Vessel v, LabItem item, double t) {
       .toList();
   item.adds.forEach((s, n) => v.species[s] = v.amount(s) + n);
   final ind = item.indicator;
-  if (ind != null && !v.indicators.contains(ind)) v.indicators.add(ind);
+  if (ind != null) {
+    if (!v.indicators.contains(ind)) v.indicators.add(ind);
+    final prev = v.indicatorDrops[ind] ?? 0;
+    final after = prev + _drops(addVol);
+    v.indicatorDrops[ind] = after;
+    if (prev <= _maxSensibleDrops && after > _maxSensibleDrops) {
+      v.note(
+          t,
+          'That is $after drops of indicator. 2–3 drops are enough: extra '
+          'indicator can shift the end point and wastes reagent.',
+          ObsKind.warning);
+    }
+  }
 
-  final verb = item.kind == ItemKind.solid ? 'added' : 'poured in';
-  final vol = addVol > 0 ? ' (${_fmt(addVol)} mL)' : '';
+  final verb = item.kind == ItemKind.liquid ? 'poured in' : 'added';
+  final vol = item.kind == ItemKind.indicator
+      ? ' (${_drops(addVol)} drops)'
+      : addVol > 0
+          ? ' (${_fmt(addVol)} mL)'
+          : '';
   v.note(t, '${item.name} $verb$vol.', ObsKind.info);
   if (item.kind == ItemKind.solid && v.volumeMl == 0) {
     v.note(t, 'The solid sits in an empty beaker. Add a liquid to see any '
@@ -141,12 +170,30 @@ String _fmt(double x) =>
 void _warnIfUnsupported(
     Vessel v, LabItem item, List<String> before, double t) {
   bool reactive(String s) => !labSpectators.contains(s) && !s.endsWith('(g)');
-  final added = item.adds.keys.where(reactive);
-  final existing = before.where(reactive);
+  // A solid that simply dissolves is judged by what it dissolves into.
+  Iterable<String> expand(String s) {
+    for (final r in labReactions) {
+      if (r.mode == ReactionMode.instant &&
+          r.reactants.length == 1 &&
+          r.reactants.containsKey(s)) {
+        return r.products.keys;
+      }
+    }
+    return [s];
+  }
+
+  final carb = labCarbonate.species;
+  bool acidBase(String s) => s == 'H+' || s == 'OH-';
+  bool equilibriumPair(String a, String b) =>
+      (carb.contains(a) && (carb.contains(b) || acidBase(b))) ||
+      (carb.contains(b) && acidBase(a));
+  final added = item.adds.keys.expand(expand).where(reactive);
+  final existing = before.expand(expand).where(reactive);
   for (final a in added) {
     for (final b in existing) {
       if (a == b) continue;
-      final covered = labReactions.any((r) =>
+      final covered = equilibriumPair(a, b) ||
+          labReactions.any((r) =>
               r.reactants.containsKey(a) && r.reactants.containsKey(b)) ||
           labNoReaction
               .any((p) => (p.$1 == a && p.$2 == b) || (p.$1 == b && p.$2 == a));
@@ -210,13 +257,84 @@ void step(Vessel v, double dt, double t) {
       v.lastActiveAt[r.id] = t;
     }
   }
+  if (v.volumeMl > 0) {
+    _equilibrateCarbonate(v, dt, t);
+  } else {
+    v.eqPH = null;
+  }
   // Newton cooling back towards room temperature.
   v.tempC += (_roomTempC - v.tempC) * (1 - math.exp(-dt / 180));
+}
+
+/// Weak acid/base step for dissolved carbonate (same model as the web
+/// bench). Solves the proton balance for [H+] with Kw and carbonic acid
+/// Ka1/Ka2, shares carbonate between CO3^2-, HCO3- and H2CO3, and keeps any
+/// left-over strong acid or alkali as a net H+ or OH- amount. Dissolved CO2
+/// above saturation escapes as gas. Level 1: activities = concentrations,
+/// heat of protonation ignored.
+void _equilibrateCarbonate(Vessel v, double dt, double t) {
+  final c = labCarbonate;
+  final sCO3 = c.species[0], sHCO3 = c.species[1], sH2CO3 = c.species[2];
+  final ct = v.amount(sCO3) + v.amount(sHCO3) + v.amount(sH2CO3);
+  if (ct <= _eps) {
+    v.eqPH = null;
+    return;
+  }
+  final litres = v.volumeMl / 1000;
+  final ka1 = math.pow(10, -c.pKa1).toDouble();
+  final ka2 = math.pow(10, -c.pKa2).toDouble();
+  final protons = v.amount('H+') -
+      v.amount('OH-') +
+      v.amount(sHCO3) +
+      2 * v.amount(sH2CO3);
+  final conc = ct / litres;
+  double f(double h) {
+    final d = h * h + h * ka1 + ka1 * ka2;
+    return h - _kw / h + conc * ((h * ka1 + 2 * h * h) / d) - protons / litres;
+  }
+
+  var lo = -15.0, hi = 1.5; // log10 [H+]
+  for (var i = 0; i < 90; i++) {
+    final mid = (lo + hi) / 2;
+    if (f(math.pow(10, mid).toDouble()) > 0) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  final h = math.pow(10, (lo + hi) / 2).toDouble();
+  final d = h * h + h * ka1 + ka1 * ka2;
+  v.species[sH2CO3] = ct * (h * h / d);
+  v.species[sHCO3] = ct * (h * ka1 / d);
+  v.species[sCO3] = ct * (ka1 * ka2 / d);
+  final strong = (h - _kw / h) * litres;
+  v.species['H+'] = math.max(0.0, strong);
+  v.species['OH-'] = math.max(0.0, -strong);
+  v.eqPH = -math.log(h) / math.ln10;
+
+  final excess = v.amount(sH2CO3) / litres - c.co2SaturationM;
+  if (excess > 0) {
+    final escaped = excess * litres * (1 - math.exp(-dt / 1.5));
+    if (escaped > _eps) {
+      v.species[sH2CO3] = v.amount(sH2CO3) - escaped;
+      v.gasRate['CO2(g)'] =
+          (v.gasRate['CO2(g)'] ?? 0) + escaped / math.max(dt, _eps);
+      v.lastGasAt['CO2(g)'] = t;
+      final last = v.lastActiveAt['co2-escape'];
+      if (last == null || t - last > 3) {
+        v.note(t, 'Effervescence: bubbles of a colourless gas (carbon '
+            'dioxide) are given off.');
+      }
+      v.lastActiveAt['co2-escape'] = t;
+    }
+  }
 }
 
 double pH(Vessel v) {
   final litres = v.volumeMl / 1000;
   if (litres <= 0) return double.nan;
+  final eq = v.eqPH;
+  if (eq != null) return eq;
   final h = v.amount('H+') / litres;
   final oh = v.amount('OH-') / litres;
   if (h > 1e-7) return math.max(0.0, -math.log(h) / math.ln10);

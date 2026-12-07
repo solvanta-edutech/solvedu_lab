@@ -3,8 +3,14 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Item, Readings } from "../engine/types";
 import { buildRoom as buildLabRoom, type InfoKey } from "./room";
+import { assetUrl, recordFor } from "../data/inventory";
+
+/** Inventory GLBs are in metres; the bench is drawn at 1 unit ≈ 0.25 m so bottles stay readable on phones. */
+const MODEL_SCALE = 4;
+const loader = new GLTFLoader();
 
 const BEAKER_POS = new THREE.Vector3(0, 0, 0.55);
 const BEAKER_R = 0.42;
@@ -70,6 +76,9 @@ export class LabScene {
   private ring!: THREE.Mesh;
   private wall!: THREE.Mesh;
   private infoObjs: THREE.Object3D[] = [];
+  private burner = new THREE.Group();
+  private flame = new THREE.Group();
+  private flameLight = new THREE.PointLight("#ffb347", 0, 2.2);
 
   constructor(
     private host: HTMLElement,
@@ -77,6 +86,7 @@ export class LabScene {
     private onPick: (id: string) => void,
     private onBeaker: () => void,
     private onInfo: (key: InfoKey) => void = () => {},
+    private onBurner: () => void = () => {},
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
@@ -100,6 +110,7 @@ export class LabScene {
     this.buildRoom();
     this.buildBeaker();
     this.buildShelf(items);
+    this.buildBurner();
     this.bindPointer();
     this.resize();
     window.addEventListener("resize", () => this.resize());
@@ -266,11 +277,18 @@ export class LabScene {
         this.scene.add(leg);
       }
     }
-    const xs = [-1.8, -0.6, 0.6, 1.8];
+    // Slots: five per shelf tier, and a row on the bench in front of the shelf for solids.
+    const tierXs = [-1.84, -0.92, 0, 0.92, 1.84];
+    const benchXs = [-1.95, -1.3, 1.55, 2.05];
+    const used = { lower: 0, upper: 0, bench: 0 };
     items.forEach((item, i) => {
       const g = new THREE.Group();
-      const tier = tiers[Math.min(1, Math.floor(i / 4))];
-      const home = new THREE.Vector3(xs[i % 4], tier.y, tier.z);
+      const where = item.shelf ?? (i < 5 ? "lower" : "upper");
+      const n = used[where]++;
+      const home =
+        where === "bench"
+          ? new THREE.Vector3(benchXs[n % benchXs.length], 0, -0.35)
+          : new THREE.Vector3(tierXs[n % 5], tiers[where === "lower" ? 0 : 1].y, tiers[where === "lower" ? 0 : 1].z);
       g.position.copy(home);
       const glass = new THREE.MeshStandardMaterial({
         color: item.color,
@@ -280,7 +298,20 @@ export class LabScene {
       });
       let h: number;
       let r: number;
-      if (item.kind === "solid") {
+      const rec = recordFor(item);
+      if (rec) {
+        // Real container from the inventory. A faint stand-in shows until the GLB loads.
+        h = 0.6;
+        r = 0.16;
+        const ghost = new THREE.Mesh(
+          new THREE.CylinderGeometry(r, r, h, 20),
+          new THREE.MeshStandardMaterial({ color: "#dfe6ec", transparent: true, opacity: 0.35 }),
+        );
+        ghost.position.y = h / 2;
+        g.add(ghost);
+        // Served as self-contained glTF JSON (same model as the GLB in the asset bundle).
+        this.loadModel(g, ghost, assetUrl(rec.asset_3d.file.replace(/\.glb$/, ".gltf.json")));
+      } else if (item.kind === "solid") {
         h = 0.32;
         r = 0.2;
         const jar = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 28), glass);
@@ -312,16 +343,85 @@ export class LabScene {
         cap.position.y = h + 0.13;
         g.add(b, neck, cap);
       }
-      // Label stuck on the front of the container
-      const label = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.165), new THREE.MeshBasicMaterial({ map: labelTexture(item.label) }));
-      label.position.set(0, h * 0.45, r + 0.012);
-      g.add(label);
+      // Label stuck on the front of the container (inventory bottles carry their own GHS label)
+      if (!rec) {
+        const label = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.165), new THREE.MeshBasicMaterial({ map: labelTexture(item.label) }));
+        label.position.set(0, h * 0.45, r + 0.012);
+        g.add(label);
+      }
       g.userData.itemId = item.id;
       g.userData.height = h;
       this.bottles.set(item.id, g);
       this.homes.set(item.id, home);
       this.scene.add(g);
     });
+  }
+
+  /** Bunsen burner beside the beaker. Tap it to light or turn it off. */
+  private buildBurner() {
+    const metal = new THREE.MeshStandardMaterial({ color: "#9aa3ab", metalness: 0.7, roughness: 0.35 });
+    const dark = new THREE.MeshStandardMaterial({ color: "#2b2f33", roughness: 0.6 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.05, 28), dark);
+    base.position.y = 0.025;
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.52, 20), metal);
+    barrel.position.y = 0.31;
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.07, 20), metal);
+    collar.position.y = 0.13;
+    const inlet = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 12), metal);
+    inlet.rotation.z = Math.PI / 2;
+    inlet.position.set(0.11, 0.09, 0);
+    const hose = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.2, 0.09, 0), new THREE.Vector3(0.45, 0.03, -0.1), new THREE.Vector3(0.7, 0.03, -0.5),
+      ]), 20, 0.022, 10),
+      new THREE.MeshStandardMaterial({ color: "#c0392b", roughness: 0.8 }),
+    );
+    // Flame: pale blue inner cone inside a fainter outer cone (roaring blue flame, air hole open).
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 16, 1, true), new THREE.MeshBasicMaterial({ color: "#3d7bff", transparent: true, opacity: 0.85, depthWrite: false }));
+    inner.position.y = 0.06;
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.26, 16, 1, true), new THREE.MeshBasicMaterial({ color: "#8fb8ff", transparent: true, opacity: 0.35, depthWrite: false }));
+    outer.position.y = 0.13;
+    this.flame.add(inner, outer);
+    this.flame.position.y = 0.57;
+    this.flame.visible = false;
+    this.flameLight.position.y = 0.75;
+    this.burner.add(base, barrel, collar, inlet, hose, this.flame, this.flameLight);
+    this.burner.position.set(1.2, 0, 0.55);
+    this.burner.userData.isBurner = true;
+    this.scene.add(this.burner);
+  }
+
+  setBurner(on: boolean) {
+    this.flame.visible = on;
+    this.flameLight.intensity = on ? 0.6 : 0;
+  }
+
+  /** Swap the stand-in for the real bottle model once it has loaded. */
+  private loadModel(g: THREE.Group, ghost: THREE.Mesh, url: string) {
+    loader.load(
+      url,
+      (gltf) => {
+        const model = gltf.scene;
+        model.scale.setScalar(MODEL_SCALE);
+        model.traverse((o) => {
+          const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+          if (m && m.transparent) {
+            m.depthWrite = false; // glass and liquid: avoid sorting artefacts
+            (o as THREE.Mesh).renderOrder = m.name === "liquid" ? 1 : 2;
+          }
+        });
+        model.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(model); // measured before parenting: local height
+        g.remove(ghost);
+        g.add(model);
+        g.userData.height = box.max.y;
+      },
+      undefined,
+      () => {
+        // Keep the stand-in if the model cannot be fetched (e.g. opened from a file).
+        (ghost.material as THREE.MeshStandardMaterial).opacity = 0.8;
+      },
+    );
   }
 
   private bindPointer() {
@@ -334,6 +434,7 @@ export class LabScene {
       if (hit.userData.itemId) this.onPick(hit.userData.itemId);
       else if (hit.userData.isBeaker) this.onBeaker();
       else if (hit.userData.info) this.onInfo(hit.userData.info);
+      else if (hit.userData.isBurner) this.onBurner();
     });
     el.addEventListener("pointermove", (e) => {
       el.style.cursor = this.pick(e) ? "pointer" : "grab";
@@ -344,11 +445,11 @@ export class LabScene {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const targets = [this.beaker, ...this.bottles.values(), ...this.infoObjs];
+    const targets = [this.beaker, this.burner, ...this.bottles.values(), ...this.infoObjs];
     const hits = this.raycaster.intersectObjects(targets, true);
     for (const h of hits) {
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info) o = o.parent;
+      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner) o = o.parent;
       if (o) return o;
     }
     return null;
@@ -528,6 +629,10 @@ export class LabScene {
     }
     this.precip.instanceMatrix.needsUpdate = true;
 
+    if (this.flame.visible) {
+      const k = 1 + 0.06 * Math.sin(performance.now() / 45) + 0.04 * Math.sin(performance.now() / 23);
+      this.flame.scale.set(1, k, 1);
+    }
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   }

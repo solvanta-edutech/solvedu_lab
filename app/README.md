@@ -40,6 +40,16 @@ app/
     └── app_smoke_test.dart       opens both tabs at phone, tablet and laptop widths
 ```
 
+## v0.3
+
+- Batch 1 inventory reagents (0.1 M HCl, 0.05 M H₂SO₄, 0.1 M NaOH, sodium carbonate, methyl orange,
+  phenolphthalein, distilled water) with their GHS safety sheet: pictograms, signal word, hazard and
+  precautionary statements, PPE, the bottle label image, first aid, storage and disposal.
+- Carbonate equilibrium (two end points), sulphuric acid 1:2 ratio, indicator drop counting, and the
+  practical "WASSCE: titrate sodium carbonate with 0.1 M HCl (two indicators)".
+- Bunsen burner on the bench with the P210 flame rule for flammable (GHS02) bottles.
+- `test/batch1_test.dart` mirrors the web tests and checks every hazard line against the inventory file.
+
 ## What the app does
 
 - **Bench:** PPE check, practical picker with live steps, reagent shelf, pour animation, readings

@@ -3,7 +3,9 @@
 
 export interface LabEvent {
   t: number; // seconds since session start
-  type: "select" | "pour" | "test" | "reset" | "warning" | "undo" | "ppe" | "ppe-missing" | "safety-info" | "practical" | "practical-complete";
+  type:
+    | "select" | "pour" | "test" | "reset" | "warning" | "undo" | "ppe" | "ppe-missing"
+    | "safety-info" | "practical" | "practical-complete" | "burner" | "flame-rule";
   detail: Record<string, unknown>;
 }
 
@@ -20,7 +22,7 @@ export class Recorder {
   toJSON() {
     return {
       app: "EduLabs Chemistry Bench",
-      version: "0.2.0",
+      version: "0.3.0",
       startedAt: this.startedAt.toISOString(),
       ...this.extra(),
       events: this.events,

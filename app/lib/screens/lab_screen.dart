@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../bench/bench_painter.dart';
 import '../engine/chem_engine.dart';
+import '../engine/inventory.dart';
 import '../engine/lab_data.dart';
 import '../engine/lab_session.dart';
 import '../engine/practicals.dart';
@@ -119,12 +120,17 @@ class _LabBenchState extends State<_LabBench>
   TaskFlags _flags = TaskFlags();
   bool _practicalDone = false;
   LabReadings _r = readings(Vessel());
+  Inventory? _inventory;
+  bool _burnerOn = false;
 
   @override
   void initState() {
     super.initState();
     _session = _newSession();
     _ticker = createTicker(_onTick)..start();
+    rootBundle.loadString(Inventory.assetPath).then((src) {
+      if (mounted) setState(() => _inventory = Inventory.fromJsonString(src));
+    });
     _store.learnerName().then((n) {
       if (!mounted) return;
       _name.text = n;
@@ -182,6 +188,11 @@ class _LabBenchState extends State<_LabBench>
     if (r.tempC >= 27) _flags.warm = true;
     if (r.precipitate > 1e-5) _flags.precip = true;
     if (r.cu > 1e-4) _flags.copper = true;
+    if (_vessel.indicators.contains('methyl-orange') &&
+        r.hasLiquid &&
+        (r.colourLabel.startsWith('orange') || r.colourLabel.startsWith('red'))) {
+      _flags.moEnd = true;
+    }
     final p = practicalById(_practicalId);
     if (p != null && !_practicalDone && p.firstOpen(StepCtx(_flags, _session.events)) < 0) {
       _practicalDone = true;
@@ -190,9 +201,51 @@ class _LabBenchState extends State<_LabBench>
     }
   }
 
+  String _flameWarning(LabItem item) =>
+      '${item.name} is highly flammable (GHS02). P210: keep away from heat, '
+      'sparks and open flames. Turn the Bunsen burner off before you open it.';
+
+  void _select(LabItem it) {
+    setState(() => _selected = it.id);
+    _log('select', {'item': it.id});
+    if (_burnerOn && (_inventory?.isFlammable(it) ?? false)) {
+      _vessel.note(_t, _flameWarning(it), ObsKind.warning);
+    }
+  }
+
+  void _toggleBurner(bool on) {
+    setState(() {
+      _burnerOn = on;
+      _scene.burnerOn = on;
+      _log('burner', {'on': on});
+      final item = labItemById(_selected ?? '');
+      if (!on) {
+        _vessel.note(_t, 'Bunsen burner turned off at the gas tap.', ObsKind.info);
+      } else if (item != null && (_inventory?.isFlammable(item) ?? false)) {
+        _vessel.note(_t, 'Burner lit while ${item.name} is out. ${_flameWarning(item)}',
+            ObsKind.warning);
+      } else {
+        _vessel.note(
+            _t,
+            'Bunsen burner lit: blue roaring flame. Keep flammable bottles '
+            '(flame pictogram) away while it burns.',
+            ObsKind.info);
+      }
+    });
+  }
+
   Future<void> _add() async {
     final item = labItemById(_selected ?? '');
     if (item == null || _busy) return;
+    if (_burnerOn && (_inventory?.isFlammable(item) ?? false)) {
+      // Flame rule: block the pour and record a safety slip, as a teacher would.
+      setState(() {
+        _session.safetySlips++;
+        _vessel.note(_t, 'Stopped: ${_flameWarning(item)}', ObsKind.warning);
+        _log('flame-rule', {'item': item.id, 'blocked': true});
+      });
+      return;
+    }
     _undo.add(_vessel.copy());
     if (_undo.length > 30) _undo.removeAt(0);
     setState(() => _busy = true);
@@ -460,6 +513,14 @@ class _LabBenchState extends State<_LabBench>
           ),
       ]),
       const SizedBox(height: 6),
+      FilterChip(
+        avatar: Icon(Icons.local_fire_department,
+            size: 18, color: _burnerOn ? const Color(0xFF2F6FE0) : LabColors.muted),
+        label: Text(_burnerOn ? 'Bunsen burner: lit' : 'Bunsen burner: off'),
+        selected: _burnerOn,
+        onSelected: _busy ? null : _toggleBurner,
+      ),
+      const SizedBox(height: 6),
       Text(
         ready
             ? 'Dressed for the lab. Safety slips: ${_session.safetySlips}'
@@ -536,8 +597,9 @@ class _LabBenchState extends State<_LabBench>
         : item.kind == ItemKind.solid
             ? 'one portion'
             : item.kind == ItemKind.indicator
-                ? 'a few drops'
+                ? '${math.max(1, (item.volumeMl / 0.05).round())} drops'
                 : '${item.volumeMl.round()} mL';
+    final rec = _inventory?.forItem(item);
     return _card('Reagents', [
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (final it in labItems)
@@ -545,19 +607,16 @@ class _LabBenchState extends State<_LabBench>
             avatar: CircleAvatar(backgroundColor: Color(it.color), radius: 7),
             label: Text(it.label),
             selected: _selected == it.id,
-            onSelected: _busy
-                ? null
-                : (_) {
-                    setState(() => _selected = it.id);
-                    _log('select', {'item': it.id});
-                  },
+            onSelected: _busy ? null : (_) => _select(it),
           ),
       ]),
       if (item != null) ...[
         const SizedBox(height: 8),
         Text('${item.name}  ·  ${item.formula}',
             style: const TextStyle(fontWeight: FontWeight.w600)),
-        if (item.hazard != null)
+        if (rec != null)
+          _SafetySheet(rec)
+        else if (item.hazard != null)
           Text('⚠ ${item.hazard}',
               style: TextStyle(fontSize: 12, color: LabColors.warn)),
       ],
@@ -877,4 +936,93 @@ class _Badge extends StatelessWidget {
 
 extension on String {
   String ifEmpty(String other) => isEmpty ? other : this;
+}
+
+
+/// GHS label summary and full safety sheet for an inventory bottle.
+class _SafetySheet extends StatelessWidget {
+  const _SafetySheet(this.r);
+
+  final ChemicalRecord r;
+
+  @override
+  Widget build(BuildContext context) {
+    const small = TextStyle(fontSize: 12.5);
+    final danger = r.signalWord == 'Danger';
+    Widget statements(List<Statement> list) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final st in list)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text.rich(TextSpan(children: [
+                  TextSpan(text: '${st.code} ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  TextSpan(text: st.text),
+                ]), style: small),
+              ),
+          ],
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final p in r.pictograms)
+              Semantics(
+                label: 'GHS pictogram $p',
+                child: Image.asset('assets/chemicals/pictograms/$p.png', width: 44, height: 44),
+              ),
+            if (r.signalWord != 'None')
+              Text(r.signalWord.toUpperCase(),
+                  style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: .5,
+                      color: danger ? const Color(0xFFB00020) : LabColors.ink)),
+          ],
+        ),
+        if (r.hazards.isEmpty)
+          Text('No GHS hazard classification at this concentration.',
+              style: small.copyWith(color: LabColors.ok))
+        else
+          statements(r.hazards),
+        const SizedBox(height: 4),
+        Text('${r.concentration} · CAS ${r.cas} · ${r.containerType}, ${r.material}',
+            style: small.copyWith(color: LabColors.muted)),
+        Text('PPE: ${r.ppe.join(', ')}', style: small),
+        Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: EdgeInsets.zero,
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            title: Text('Label and safety sheet (${r.id})',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: LabColors.accent)),
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: Image.asset(r.labelAsset, semanticLabel: 'Bottle label for ${r.name}'),
+              ),
+              if (r.precautions.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                const Text('Precautions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                statements(r.precautions),
+              ],
+              const SizedBox(height: 6),
+              Text('First aid. Eyes: ${r.firstAid['eyes']} Skin: ${r.firstAid['skin']} '
+                  'Swallowed: ${r.firstAid['ingestion']}', style: small),
+              Text('Keep away from: ${r.incompatibilities.join('; ')}', style: small),
+              Text('Storage: ${r.storage}', style: small),
+              Text('Disposal: ${r.disposal}', style: small),
+              Text('Watch out for: ${r.mistakes.join('; ')}', style: small),
+              Text('Educational label from a fictional supplier. ${r.basis}',
+                  style: small.copyWith(color: LabColors.muted)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }

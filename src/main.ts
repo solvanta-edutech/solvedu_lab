@@ -6,11 +6,12 @@ import { Recorder } from "./engine/recorder";
 import type { Item, ReactionData, Vessel } from "./engine/types";
 import { PRACTICALS, stepContext, type TaskFlags } from "./features/practicals";
 import { GREEN_TIPS, INFO_TEXT, type GreenTally, type PPEKey } from "./features/safety";
+import { isFlammable, withInventory } from "./data/inventory";
 import { LabScene } from "./scene/lab";
 import type { InfoKey } from "./scene/room";
 import { Panel } from "./ui/panel";
 
-const items = itemsJson as Item[];
+const items = withInventory(itemsJson as Item[]);
 const data = dataJson as unknown as ReactionData;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -24,6 +25,7 @@ const note = (text: string, kind: "info" | "warning" | "test" = "info") => vesse
 /* ---------- PPE, green tally, undo ---------- */
 const ppe: Record<PPEKey, boolean> = { goggles: false, coat: false, gloves: false };
 let safetySlips = 0;
+let burnerOn = false;
 let coatWarned = false;
 const green: GreenTally = { liquidMl: 0, portions: 0, drops: 0, wasteMl: 0, wasteSolids: 0 };
 const undoStack: { vessel: Vessel; green: GreenTally }[] = [];
@@ -141,6 +143,7 @@ function tickTask() {
   if (r.tempC >= 27) f.warm = true;
   if (r.solids.precipitate > 1e-5) f.precip = true;
   if (r.solids.cu > 1e-4) f.copper = true;
+  if (vessel.indicators.includes("methyl-orange") && r.hasLiquid && /^(orange|red)/.test(r.colourLabel)) f.moEnd = true;
   renderTask();
 }
 
@@ -199,6 +202,9 @@ recorder.extra = () => ({
 });
 
 /* ---------- core actions ---------- */
+const flameWarning = (item: Item) =>
+  `${item.name} is highly flammable (GHS02). P210: keep away from heat, sparks and open flames. Turn the Bunsen burner off before you open it.`;
+
 const select = (id: string) => {
   if (scene.busy) return;
   // Tapping the selected reagent again keeps it selected, so repeat pours are one tap on "Add".
@@ -207,11 +213,41 @@ const select = (id: string) => {
   scene.setSelected(selected);
   panel.setSelected(selected);
   recorder.log(t, "select", { item: selected });
+  const item = items.find((i) => i.id === id);
+  if (burnerOn && isFlammable(item)) note(flameWarning(item!), "warning");
 };
+
+function setBurner(on: boolean) {
+  burnerOn = on;
+  scene.setBurner(on);
+  const b = $<HTMLButtonElement>("burner");
+  b.setAttribute("aria-pressed", String(on));
+  b.textContent = on ? "🔥 Bunsen burner: lit" : "🔥 Bunsen burner: off";
+  recorder.log(t, "burner", { on });
+  const item = items.find((i) => i.id === selected);
+  if (on) {
+    note(
+      isFlammable(item)
+        ? `Burner lit while ${item!.name} is out. ${flameWarning(item!)}`
+        : "Bunsen burner lit: blue roaring flame. Keep flammable bottles (flame pictogram) away while it burns.",
+      isFlammable(item) ? "warning" : "info",
+    );
+  } else {
+    note("Bunsen burner turned off at the gas tap.");
+  }
+}
 
 const add = async () => {
   if (!selected || scene.busy) return;
   const item = items.find((i) => i.id === selected)!;
+  if (burnerOn && isFlammable(item)) {
+    // Flame rule: block the pour and record a safety slip, as a teacher would stop the student.
+    safetySlips++;
+    note(`Stopped: ${flameWarning(item)}`, "warning");
+    recorder.log(t, "flame-rule", { item: item.id, blocked: true });
+    renderPPE();
+    return;
+  }
   panel.setBusy(true);
   snapshot();
   await scene.pour(item, () => {
@@ -247,7 +283,8 @@ const panel = new Panel(items, {
   },
 });
 
-const scene = new LabScene($("stage"), items, select, add, showInfo);
+const scene = new LabScene($("stage"), items, select, add, showInfo, () => setBurner(!burnerOn));
+$<HTMLButtonElement>("burner").addEventListener("click", () => setBurner(!burnerOn));
 panel.setSelected(null);
 
 /* ---------- wire new controls ---------- */

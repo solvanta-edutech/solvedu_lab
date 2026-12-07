@@ -18,8 +18,13 @@ class BenchScene extends ChangeNotifier {
   Color pourColor = const Color(0xFFDFF1FF);
   bool pourIsSolid = false;
 
+  /// Bunsen burner beside the beaker; the flame flickers while lit.
+  bool burnerOn = false;
+  double flameT = 0;
+
   void tick(double dt, LabReadings r) {
     readings = r;
+    if (burnerOn) flameT += dt;
     // Bubble spawn rate follows the engine's gas production.
     if (r.hasLiquid) _spawn += math.min(60.0, r.bubbleRate * 2.5e5) * dt;
     while (_spawn >= 1 && _bubbles.length < 80) {
@@ -208,6 +213,9 @@ class BenchPainter extends CustomPainter {
       }
     }
 
+    // Bunsen burner to the right of the beaker
+    _paintBurner(canvas, Offset(math.min(w - 26, left + bw + bw * .38), benchTop), bw);
+
     // label
     final label = TextPainter(
       text: const TextSpan(
@@ -216,6 +224,45 @@ class BenchPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
     )..layout();
     label.paint(canvas, Offset((w - label.width) / 2, benchTop + 8));
+  }
+
+  void _paintBurner(Canvas canvas, Offset foot, double bw) {
+    final s = (bw / 180).clamp(.6, 1.2);
+    final metal = Paint()..color = const Color(0xFF9AA3AB);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromCenter(center: foot.translate(0, -4 * s), width: 46 * s, height: 8 * s),
+            const Radius.circular(3)),
+        Paint()..color = const Color(0xFF2B2F33));
+    final barrelTop = foot.dy - 78 * s;
+    canvas.drawRect(Rect.fromLTRB(foot.dx - 6 * s, barrelTop, foot.dx + 6 * s, foot.dy - 8 * s), metal);
+    canvas.drawRect(Rect.fromLTRB(foot.dx - 8 * s, foot.dy - 30 * s, foot.dx + 8 * s, foot.dy - 22 * s),
+        Paint()..color = const Color(0xFF7E8890));
+    canvas.drawLine(Offset(foot.dx + 8 * s, foot.dy - 14 * s), Offset(foot.dx + 30 * s, foot.dy - 6 * s),
+        Paint()
+          ..color = const Color(0xFFC0392B)
+          ..strokeWidth = 4 * s
+          ..strokeCap = StrokeCap.round);
+    if (scene.burnerOn) {
+      final k = 1 + .07 * math.sin(scene.flameT * 22) + .05 * math.sin(scene.flameT * 41);
+      Path cone(double hw, double hh) => Path()
+        ..moveTo(foot.dx - hw, barrelTop)
+        ..quadraticBezierTo(foot.dx - hw * .8, barrelTop - hh * .6, foot.dx, barrelTop - hh)
+        ..quadraticBezierTo(foot.dx + hw * .8, barrelTop - hh * .6, foot.dx + hw, barrelTop)
+        ..close();
+      canvas.drawPath(cone(9 * s, 44 * s * k), Paint()..color = const Color(0xFF8FB8FF).withValues(alpha: .45));
+      canvas.drawPath(cone(5 * s, 20 * s * k), Paint()..color = const Color(0xFF3D7BFF).withValues(alpha: .9));
+    }
+    final tp = TextPainter(
+      text: TextSpan(
+          text: scene.burnerOn ? 'Burner lit' : 'Burner',
+          style: TextStyle(
+              fontSize: 10,
+              color: scene.burnerOn ? const Color(0xFFFFC56B) : Colors.white70,
+              fontWeight: FontWeight.w600)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(foot.dx - tp.width / 2, foot.dy + 8));
   }
 
   @override

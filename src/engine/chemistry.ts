@@ -20,8 +20,13 @@ export function createVessel(capacityMl = 250): Vessel {
     activeSince: {},
     lastActiveAt: {},
     observations: [],
+    indicatorDrops: {},
   };
 }
+
+const DROP_ML = 0.05;
+const MAX_SENSIBLE_DROPS = 10;
+const KW = 1e-14;
 
 function note(v: Vessel, t: number, text: string, kind: Observation["kind"] = "observation") {
   v.observations.push({ t, text, kind });
@@ -50,10 +55,19 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number): b
 
   const before = Object.keys(v.species).filter((s) => amount(v, s) > EPS);
   for (const [s, n] of Object.entries(item.dispense.adds)) v.species[s] = amount(v, s) + n;
-  if (item.indicator && !v.indicators.includes(item.indicator)) v.indicators.push(item.indicator);
+  if (item.indicator) {
+    if (!v.indicators.includes(item.indicator)) v.indicators.push(item.indicator);
+    const prevDrops = v.indicatorDrops[item.indicator] ?? 0;
+    const after = prevDrops + Math.max(1, Math.round(addVol / DROP_ML));
+    v.indicatorDrops[item.indicator] = after;
+    if (prevDrops <= MAX_SENSIBLE_DROPS && after > MAX_SENSIBLE_DROPS) {
+      note(v, t, `That is ${after} drops of indicator. 2–3 drops are enough: extra indicator can shift the end point and wastes reagent.`, "warning");
+    }
+  }
 
-  const verb = item.kind === "solid" ? "added" : "poured in";
-  note(v, t, `${item.name} ${verb}${addVol ? ` (${addVol} mL)` : ""}.`, "info");
+  const verb = item.kind === "solid" ? "added" : item.kind === "indicator" ? "added" : "poured in";
+  const amountText = item.kind === "indicator" ? ` (${Math.max(1, Math.round(addVol / DROP_ML))} drops)` : addVol ? ` (${addVol} mL)` : "";
+  note(v, t, `${item.name} ${verb}${amountText}.`, "info");
   if (item.kind === "solid" && v.volumeMl === 0) note(v, t, "The solid sits in an empty beaker. Add a liquid to see any reaction.", "info");
 
   warnIfUnsupported(v, item, before, data, t);
@@ -63,12 +77,21 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number): b
 /** If the new substance meets something we have no rule for, say so instead of inventing a result. */
 function warnIfUnsupported(v: Vessel, item: Item, before: Species[], data: ReactionData, t: number) {
   const reactive = (s: Species) => !data.spectators.includes(s) && !s.endsWith("(g)");
-  const added = Object.keys(item.dispense.adds).filter(reactive);
-  const existing = before.filter(reactive);
+  // A solid that simply dissolves (single-reactant reaction) is judged by what it dissolves into.
+  const expand = (s: Species): Species[] => {
+    const r = data.reactions.find((x) => Object.keys(x.reactants).length === 1 && s in x.reactants && x.mode === "instant");
+    return r ? Object.keys(r.products) : [s];
+  };
+  const carb = data.carbonate?.species ?? [];
+  const equilibriumPair = (a: Species, b: Species) =>
+    (carb.includes(a) && (carb.includes(b) || b === "H+" || b === "OH-")) || (carb.includes(b) && (a === "H+" || a === "OH-"));
+  const added = Object.keys(item.dispense.adds).flatMap(expand).filter(reactive);
+  const existing = before.flatMap(expand).filter(reactive);
   for (const a of added) {
     for (const b of existing) {
       if (a === b) continue;
       const covered =
+        equilibriumPair(a, b) ||
         data.reactions.some((r) => a in r.reactants && b in r.reactants) ||
         data.noReaction.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
       if (!covered) {
@@ -124,13 +147,76 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
     v.lastActiveAt[r.id] = t;
   }
 
+  if (hasLiquid) equilibrateCarbonate(v, data, dt, t);
+  else v.eqPH = undefined;
+
   // Newton cooling back towards room temperature.
   v.tempC += (ROOM_TEMP_C - v.tempC) * (1 - Math.exp(-dt / 180));
+}
+
+/**
+ * Weak acid/base step for dissolved carbonate. Solves the proton balance for [H+]
+ * with Kw and carbonic acid Ka1/Ka2, then shares carbonate between CO3^2-, HCO3- and
+ * H2CO3 (dissolved CO2). Strong acid or alkali left over is kept as a net H+ or OH-
+ * amount, so other reactions (e.g. Mg + H+) still see the free acid.
+ * Dissolved CO2 above its saturation concentration escapes as gas (effervescence).
+ * Level 1 simplifications: activities = concentrations; heat of protonation ignored.
+ */
+function equilibrateCarbonate(v: Vessel, data: ReactionData, dt: number, t: number) {
+  const c = data.carbonate;
+  if (!c) return;
+  const [sCO3, sHCO3, sH2CO3] = c.species;
+  const CT = amount(v, sCO3) + amount(v, sHCO3) + amount(v, sH2CO3);
+  if (CT <= EPS) {
+    v.eqPH = undefined;
+    return;
+  }
+  const V = v.volumeMl / 1000;
+  const Ka1 = 10 ** -c.pKa1, Ka2 = 10 ** -c.pKa2;
+  // Protons held by the system relative to CO3^2- and water.
+  const P = amount(v, "H+") - amount(v, "OH-") + amount(v, sHCO3) + 2 * amount(v, sH2CO3);
+  const ct = CT / V;
+  const f = (h: number) => {
+    const D = h * h + h * Ka1 + Ka1 * Ka2;
+    return h - KW / h + ct * ((h * Ka1 + 2 * h * h) / D) - P / V;
+  };
+  let lo = -15, hi = 1.5; // log10 [H+]
+  for (let i = 0; i < 90; i++) {
+    const mid = (lo + hi) / 2;
+    if (f(10 ** mid) > 0) hi = mid;
+    else lo = mid;
+  }
+  const h = 10 ** ((lo + hi) / 2);
+  const D = h * h + h * Ka1 + Ka1 * Ka2;
+  v.species[sH2CO3] = CT * ((h * h) / D);
+  v.species[sHCO3] = CT * ((h * Ka1) / D);
+  v.species[sCO3] = CT * ((Ka1 * Ka2) / D);
+  const strong = (h - KW / h) * V;
+  v.species["H+"] = Math.max(0, strong);
+  v.species["OH-"] = Math.max(0, -strong);
+  v.eqPH = -Math.log10(h);
+
+  // Effervescence: dissolved CO2 above saturation leaves as gas.
+  const excess = amount(v, sH2CO3) / V - c.co2SaturationM;
+  if (excess > 0) {
+    const escaped = excess * V * (1 - Math.exp(-dt / 1.5));
+    if (escaped > EPS) {
+      v.species[sH2CO3] -= escaped;
+      v.gasRate["CO2(g)"] = (v.gasRate["CO2(g)"] ?? 0) + escaped / Math.max(dt, EPS);
+      v.lastGasAt["CO2(g)"] = t;
+      const last = v.lastActiveAt["co2-escape"];
+      if (last === undefined || t - last > 3) {
+        note(v, t, "Effervescence: bubbles of a colourless gas (carbon dioxide) are given off.");
+      }
+      v.lastActiveAt["co2-escape"] = t;
+    }
+  }
 }
 
 export function pH(v: Vessel): number {
   const litres = v.volumeMl / 1000;
   if (litres <= 0) return NaN;
+  if (v.eqPH !== undefined) return v.eqPH;
   const h = amount(v, "H+") / litres;
   const oh = amount(v, "OH-") / litres;
   if (h > 1e-7) return Math.max(0, -Math.log10(h));

@@ -13,6 +13,10 @@ export interface Item {
   dispense: { volumeMl: number; adds: Record<Species, number> }; // moles added per dispense
   color: string;
   hazard?: string;
+  /** EduLabs inventory record (CHEM-NNNN) this bottle comes from, if any. */
+  chemId?: string;
+  /** Where the bottle sits: lower or upper shelf tier, or on the bench. */
+  shelf?: "lower" | "upper" | "bench";
 }
 
 export interface Reaction {
@@ -36,7 +40,16 @@ export interface IndicatorRange {
   label: string;
 }
 
+/** Dissolved carbonate equilibrium (CO3^2- / HCO3- / H2CO3). */
+export interface CarbonateData {
+  pKa1: number;
+  pKa2: number;
+  co2SaturationM: number;
+  species: Species[];
+}
+
 export interface ReactionData {
+  carbonate?: CarbonateData;
   reactions: Reaction[];
   spectators: Species[];
   noReaction: [Species, Species][];
@@ -60,6 +73,10 @@ export interface Vessel {
   activeSince: Record<string, number>; // reaction id -> time it last started (for observation messages)
   lastActiveAt: Record<string, number>;
   observations: Observation[];
+  /** Indicator drops added, per indicator id (one drop = 0.05 mL). */
+  indicatorDrops: Record<string, number>;
+  /** pH from the equilibrium solver when a weak acid/base system is present. */
+  eqPH?: number;
 }
 
 export interface Readings {

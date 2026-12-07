@@ -1,23 +1,119 @@
 [
   {
-    "id": "hcl",
-    "name": "Hydrochloric acid",
+    "id": "hcl01",
+    "chemId": "CHEM-0001",
+    "shelf": "lower",
+    "name": "Hydrochloric acid 0.1 M",
     "formula": "HCl(aq)",
-    "label": "HCl 1.0 M",
+    "label": "HCl 0.1 M",
     "kind": "liquid",
-    "dispense": { "volumeMl": 10, "adds": { "H+": 0.01, "Cl-": 0.01 } },
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "H+": 0.001,
+        "Cl-": 0.001
+      }
+    },
+    "color": "#e8f2fb"
+  },
+  {
+    "id": "h2so4",
+    "chemId": "CHEM-0002",
+    "shelf": "lower",
+    "name": "Sulphuric acid 0.05 M",
+    "formula": "H2SO4(aq)",
+    "label": "H2SO4 0.05 M",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "H+": 0.001,
+        "SO4^2-": 0.0005
+      }
+    },
+    "color": "#eef3f7"
+  },
+  {
+    "id": "naoh01",
+    "chemId": "CHEM-0003",
+    "shelf": "lower",
+    "name": "Sodium hydroxide 0.1 M",
+    "formula": "NaOH(aq)",
+    "label": "NaOH 0.1 M",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "Na+": 0.001,
+        "OH-": 0.001
+      }
+    },
+    "color": "#f4f8fb"
+  },
+  {
+    "id": "mo",
+    "chemId": "CHEM-0005",
+    "shelf": "lower",
+    "name": "Methyl orange indicator (0.1%)",
+    "formula": "indicator",
+    "label": "Methyl orange",
+    "kind": "indicator",
+    "indicator": "methyl-orange",
+    "dispense": {
+      "volumeMl": 0.15,
+      "adds": {}
+    },
+    "color": "#f08a1c"
+  },
+  {
+    "id": "phth",
+    "name": "Phenolphthalein indicator (1% in ethanol)",
+    "formula": "indicator",
+    "label": "Phenolphthalein",
+    "kind": "indicator",
+    "indicator": "phenolphthalein",
+    "dispense": {
+      "volumeMl": 0.15,
+      "adds": {}
+    },
+    "color": "#ffffff",
+    "hazard": "Contains ethanol. Flammable.",
+    "chemId": "CHEM-0006",
+    "shelf": "lower"
+  },
+  {
+    "id": "hcl",
+    "name": "Hydrochloric acid (bench, 1.0 M)",
+    "formula": "HCl(aq)",
+    "label": "HCl 1.0 M bench",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "H+": 0.01,
+        "Cl-": 0.01
+      }
+    },
     "color": "#e8f4ff",
-    "hazard": "Corrosive. Wear goggles; never add water to concentrated acid."
+    "hazard": "Corrosive. Wear goggles; never add water to concentrated acid.",
+    "shelf": "upper"
   },
   {
     "id": "naoh",
-    "name": "Sodium hydroxide",
+    "name": "Sodium hydroxide (bench, 1.0 M)",
     "formula": "NaOH(aq)",
-    "label": "NaOH 1.0 M",
+    "label": "NaOH 1.0 M bench",
     "kind": "liquid",
-    "dispense": { "volumeMl": 10, "adds": { "Na+": 0.01, "OH-": 0.01 } },
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "Na+": 0.01,
+        "OH-": 0.01
+      }
+    },
     "color": "#eef7ee",
-    "hazard": "Corrosive to skin and eyes. Wear goggles."
+    "hazard": "Corrosive to skin and eyes. Wear goggles.",
+    "shelf": "upper"
   },
   {
     "id": "cuso4",
@@ -25,48 +121,16 @@
     "formula": "CuSO4(aq)",
     "label": "CuSO4 0.5 M",
     "kind": "liquid",
-    "dispense": { "volumeMl": 10, "adds": { "Cu2+": 0.005, "SO4^2-": 0.005 } },
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "Cu2+": 0.005,
+        "SO4^2-": 0.005
+      }
+    },
     "color": "#2f7fe0",
-    "hazard": "Harmful if swallowed. Irritant."
-  },
-  {
-    "id": "water",
-    "name": "Distilled water",
-    "formula": "H2O(l)",
-    "label": "Water",
-    "kind": "liquid",
-    "dispense": { "volumeMl": 20, "adds": {} },
-    "color": "#dff1ff"
-  },
-  {
-    "id": "mg",
-    "name": "Magnesium ribbon",
-    "formula": "Mg(s)",
-    "label": "Mg ribbon",
-    "kind": "solid",
-    "dispense": { "volumeMl": 0, "adds": { "Mg(s)": 0.004 } },
-    "color": "#b9bcc2",
-    "hazard": "Flammable solid. Keep away from flames."
-  },
-  {
-    "id": "caco3",
-    "name": "Marble chips",
-    "formula": "CaCO3(s)",
-    "label": "Marble chips",
-    "kind": "solid",
-    "dispense": { "volumeMl": 0, "adds": { "CaCO3(s)": 0.005 } },
-    "color": "#f2efe8"
-  },
-  {
-    "id": "phth",
-    "name": "Phenolphthalein indicator",
-    "formula": "indicator",
-    "label": "Phenolphthalein",
-    "kind": "indicator",
-    "indicator": "phenolphthalein",
-    "dispense": { "volumeMl": 0.5, "adds": {} },
-    "color": "#ffffff",
-    "hazard": "Contains ethanol. Flammable."
+    "hazard": "Harmful if swallowed. Irritant.",
+    "shelf": "upper"
   },
   {
     "id": "univ",
@@ -75,7 +139,72 @@
     "label": "Universal ind.",
     "kind": "indicator",
     "indicator": "universal",
-    "dispense": { "volumeMl": 0.5, "adds": {} },
-    "color": "#3c9a3c"
+    "dispense": {
+      "volumeMl": 0.15,
+      "adds": {}
+    },
+    "color": "#3c9a3c",
+    "shelf": "upper"
+  },
+  {
+    "id": "water",
+    "name": "Distilled water",
+    "formula": "H2O(l)",
+    "label": "Water",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 20,
+      "adds": {}
+    },
+    "color": "#dff1ff",
+    "chemId": "CHEM-0007",
+    "shelf": "upper"
+  },
+  {
+    "id": "na2co3",
+    "chemId": "CHEM-0004",
+    "shelf": "bench",
+    "name": "Sodium carbonate, anhydrous",
+    "formula": "Na2CO3(s)",
+    "label": "Na2CO3",
+    "kind": "solid",
+    "dispense": {
+      "volumeMl": 0,
+      "adds": {
+        "Na2CO3(s)": 0.0025
+      }
+    },
+    "color": "#fbfbf8"
+  },
+  {
+    "id": "mg",
+    "name": "Magnesium ribbon",
+    "formula": "Mg(s)",
+    "label": "Mg ribbon",
+    "kind": "solid",
+    "dispense": {
+      "volumeMl": 0,
+      "adds": {
+        "Mg(s)": 0.004
+      }
+    },
+    "color": "#b9bcc2",
+    "hazard": "Flammable solid. Keep away from flames.",
+    "shelf": "bench"
+  },
+  {
+    "id": "caco3",
+    "name": "Marble chips",
+    "formula": "CaCO3(s)",
+    "label": "Marble chips",
+    "kind": "solid",
+    "dispense": {
+      "volumeMl": 0,
+      "adds": {
+        "CaCO3(s)": 0.005
+      }
+    },
+    "color": "#f2efe8",
+    "shelf": "bench"
   }
 ]

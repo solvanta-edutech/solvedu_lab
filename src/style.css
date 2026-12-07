@@ -104,3 +104,18 @@ textarea{width:100%;min-height:110px;font:inherit;font-size:14px;padding:8px;bor
   #stage { flex: none; height: 46vh; }
   .panel { width: 100%; border-left: none; border-top: 1px solid var(--line); flex: 1; }
 }
+
+/* Inventory safety sheet (GHS label summary) */
+.sheet { margin-top: 6px; }
+.ghs-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ghs { width: 44px; height: 44px; }
+.signal { font-weight: 800; letter-spacing: .04em; text-transform: uppercase; font-size: 14px; }
+.signal.danger { color: #b00020; }
+.signal.warning { color: #1d1d1f; }
+.hlist { margin: 4px 0 6px; padding-left: 18px; font-size: 13px; }
+.hlist li { margin: 2px 0; }
+.small { font-size: 12.5px; margin: 4px 0; }
+.sheet details { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
+.sheet summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--accent); }
+.label-img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; }
+.good { color: #15803d; }

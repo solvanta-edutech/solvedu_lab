@@ -10,6 +10,7 @@ export interface TaskFlags {
   warm?: boolean;
   precip?: boolean;
   copper?: boolean;
+  moEnd?: boolean;
 }
 
 export interface StepCtx {
@@ -26,6 +27,21 @@ export interface Practical {
 }
 
 export const PRACTICALS: Record<string, Practical> = {
+  carb: {
+    name: "WASSCE: titrate sodium carbonate with 0.1 M HCl (two indicators)",
+    aim: "Find both end points when sodium carbonate is neutralised by hydrochloric acid, and compare the acid needed.",
+    steps: [
+      ["Add one portion of anhydrous sodium carbonate", (c) => c.poured("na2co3")],
+      ["Add distilled water to dissolve it", (c) => c.poured("water")],
+      ["Add phenolphthalein (2–3 drops)", (c) => c.poured("phth")],
+      ["See the solution turn pink", (c) => !!c.flags.pink],
+      ["Add 0.1 M HCl, 10 mL at a time, until the pink disappears (first end point). Count the pours.", (c) => !!c.flags.neutral],
+      ["Add methyl orange (2–3 drops): the solution turns yellow", (c) => c.poured("mo")],
+      ["Keep adding 0.1 M HCl until it turns orange (second end point)", (c) => !!c.flags.moEnd],
+    ],
+    done:
+      "Conclusion: the pink fades after about 25 mL (CO₃²⁻ + H⁺ → HCO₃⁻); methyl orange turns orange after about 50 mL in total (Na₂CO₃ + 2HCl → 2NaCl + H₂O + CO₂). Methyl orange gives the full titre, which is why it is the indicator for carbonate titrations.",
+  },
   h2: {
     name: "Which gas does magnesium give with acid?",
     aim: "Identify the gas made when magnesium reacts with dilute hydrochloric acid.",
