@@ -77,6 +77,9 @@ export class LabScene {
   private wall!: THREE.Mesh;
   private infoObjs: THREE.Object3D[] = [];
   private burner = new THREE.Group();
+  /** Camera move in progress (label close-up or back to the bench view). */
+  private camTween: { from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3]; t: number } | null = null;
+  private benchView: [THREE.Vector3, THREE.Vector3] | null = null;
   private flame = new THREE.Group();
   private flameLight = new THREE.PointLight("#ffb347", 0, 2.2);
 
@@ -100,7 +103,7 @@ export class LabScene {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0.6, -0.3);
     this.controls.enablePan = false;
-    this.controls.minDistance = 2.4;
+    this.controls.minDistance = 1.4; // pinch/scroll in to read labels on the shelf
     this.controls.maxDistance = 7;
     this.controls.maxPolarAngle = 1.45;
     this.controls.minAzimuthAngle = -1;
@@ -391,6 +394,40 @@ export class LabScene {
     this.scene.add(this.burner);
   }
 
+  /** Fly the camera to a bottle's front label (true when a close-up started). */
+  focusLabel(id: string): boolean {
+    const g = this.bottles.get(id);
+    if (!g || this.busy) return false;
+    if (!this.benchView) this.benchView = [this.camera.position.clone(), this.controls.target.clone()];
+    const box = new THREE.Box3().setFromObject(g);
+    const c = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const labelY = box.min.y + size.y * 0.38; // labels sit in the lower part of the body
+    const target = new THREE.Vector3(c.x, labelY, c.z);
+    const dist = Math.max(0.55, size.y * 1.05 + 0.25);
+    this.controls.minDistance = 0.3;
+    this.startTween(new THREE.Vector3(c.x, labelY + 0.05, c.z + dist), target);
+    return true;
+  }
+
+  /** Return from a label close-up to the bench view. */
+  unfocusLabel() {
+    if (!this.benchView) return;
+    const [pos, target] = this.benchView;
+    this.benchView = null;
+    this.startTween(pos, target, () => (this.controls.minDistance = 1.4));
+  }
+
+  get labelFocused() {
+    return this.benchView !== null;
+  }
+
+  private tweenDone?: () => void;
+  private startTween(pos: THREE.Vector3, target: THREE.Vector3, done?: () => void) {
+    this.camTween = { from: [this.camera.position.clone(), this.controls.target.clone()], to: [pos, target], t: 0 };
+    this.tweenDone = done;
+  }
+
   setBurner(on: boolean) {
     this.flame.visible = on;
     this.flameLight.intensity = on ? 0.6 : 0;
@@ -403,8 +440,14 @@ export class LabScene {
       (gltf) => {
         const model = gltf.scene;
         model.scale.setScalar(MODEL_SCALE);
+        const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
         model.traverse((o) => {
           const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+          if (m?.map) {
+            // Labels are 4096 px wide: anisotropic filtering keeps small print sharp at an angle.
+            m.map.anisotropy = maxAniso;
+            m.map.needsUpdate = true;
+          }
           if (m && m.transparent) {
             m.depthWrite = false; // glass and liquid: avoid sorting artefacts
             (o as THREE.Mesh).renderOrder = m.name === "liquid" ? 1 : 2;
@@ -537,6 +580,17 @@ export class LabScene {
 
   /** Called every frame with the latest engine readings. */
   frame(dt: number, r: Readings) {
+    if (this.camTween) {
+      const tw = this.camTween;
+      tw.t = Math.min(1, tw.t + dt / 0.7);
+      const e = tw.t < 0.5 ? 2 * tw.t * tw.t : 1 - (-2 * tw.t + 2) ** 2 / 2; // ease in-out
+      this.camera.position.lerpVectors(tw.from[0], tw.to[0], e);
+      this.controls.target.lerpVectors(tw.from[1], tw.to[1], e);
+      if (tw.t >= 1) {
+        this.camTween = null;
+        this.tweenDone?.();
+      }
+    }
     this.stepAnim(dt);
 
     // Selected bottle hovers slightly

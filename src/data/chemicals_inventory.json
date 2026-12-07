@@ -1,12 +1,20 @@
 {
-  "schema_version": "1.0",
-  "batch": 1,
-  "batch_name": "Acid-base titration set",
-  "generated": "2026-12-07",
+  "schema_version": "1.1",
+  "batches": {
+    "1": "Acid-base titration set",
+    "1b": "Bench reagents"
+  },
+  "generated": "2026-12-08",
   "supplier_note": "EduLabs Reference Reagents (fictional educational supplier)",
+  "label_texture": {
+    "width": 4096,
+    "height": 1280,
+    "layout": "front panel | rear panel"
+  },
   "chemicals": [
     {
       "chemical_id": "CHEM-0001",
+      "batch": "1",
       "chemical_name": "Hydrochloric acid solution, 0.1 mol/dm³",
       "common_names": [
         "dilute hydrochloric acid",
@@ -212,11 +220,16 @@
           "label",
           "cap"
         ],
-        "triangles": 2752,
-        "label_uv": "Band covers 340° from −85° to +255° around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
         "label_geometry_mm": {
           "label_height_mm": 79.7,
           "label_bottom_mm": 14.0,
+          "label_wrap_deg": 340.0,
           "body_straight_top_mm": 107.8
         },
         "realtime_material_hint": {
@@ -263,6 +276,7 @@
     },
     {
       "chemical_id": "CHEM-0002",
+      "batch": "1",
       "chemical_name": "Sulphuric acid solution, 0.05 mol/dm³",
       "common_names": [
         "dilute sulphuric acid",
@@ -454,11 +468,16 @@
           "label",
           "cap"
         ],
-        "triangles": 2752,
-        "label_uv": "Band covers 340° from −85° to +255° around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
         "label_geometry_mm": {
           "label_height_mm": 93.6,
           "label_bottom_mm": 26.7,
+          "label_wrap_deg": 340.0,
           "body_straight_top_mm": 147.0
         },
         "realtime_material_hint": {
@@ -497,6 +516,7 @@
     },
     {
       "chemical_id": "CHEM-0003",
+      "batch": "1",
       "chemical_name": "Sodium hydroxide solution, 0.1 mol/dm³",
       "common_names": [
         "dilute caustic soda",
@@ -690,11 +710,16 @@
           "label",
           "cap"
         ],
-        "triangles": 2752,
-        "label_uv": "Band covers 340° from −85° to +255° around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
         "label_geometry_mm": {
           "label_height_mm": 68.6,
           "label_bottom_mm": 22.8,
+          "label_wrap_deg": 340.0,
           "body_straight_top_mm": 114.2
         },
         "realtime_material_hint": {
@@ -735,6 +760,7 @@
     },
     {
       "chemical_id": "CHEM-0004",
+      "batch": "1",
       "chemical_name": "Sodium carbonate, anhydrous",
       "common_names": [
         "soda ash",
@@ -937,12 +963,17 @@
           "label",
           "cap"
         ],
-        "triangles": 3584,
-        "label_uv": "Band covers 340° from −85° to +255° around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "triangles": 3648,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
         "label_geometry_mm": {
-          "label_height_mm": 81,
+          "label_height_mm": 81.6,
           "label_bottom_mm": 6.0,
-          "body_straight_top_mm": 91
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 93
         },
         "realtime_material_hint": {
           "body": {
@@ -986,6 +1017,7 @@
     },
     {
       "chemical_id": "CHEM-0005",
+      "batch": "1",
       "chemical_name": "Methyl orange indicator solution, 0.1 % w/v in water",
       "common_names": [
         "methyl orange indicator",
@@ -1143,11 +1175,16 @@
           "label",
           "cap"
         ],
-        "triangles": 2752,
-        "label_uv": "Band covers 340° from −85° to +255° around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
         "label_geometry_mm": {
           "label_height_mm": 44.5,
           "label_bottom_mm": 19.7,
+          "label_wrap_deg": 340.0,
           "body_straight_top_mm": 84
         },
         "realtime_material_hint": {
@@ -1196,6 +1233,7 @@
     },
     {
       "chemical_id": "CHEM-0006",
+      "batch": "1",
       "chemical_name": "Phenolphthalein indicator solution, 1 % w/v in ethanol",
       "common_names": [
         "phenolphthalein indicator",
@@ -1413,11 +1451,16 @@
           "teat",
           "pipette"
         ],
-        "triangles": 4800,
-        "label_uv": "Band covers 340° from −85° to +255° around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "triangles": 4864,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
         "label_geometry_mm": {
           "label_height_mm": 43.6,
           "label_bottom_mm": 10.7,
+          "label_wrap_deg": 340.0,
           "body_straight_top_mm": 65
         },
         "realtime_material_hint": {
@@ -1468,6 +1511,7 @@
     },
     {
       "chemical_id": "CHEM-0007",
+      "batch": "1",
       "chemical_name": "Distilled water",
       "common_names": [
         "purified water",
@@ -1619,11 +1663,16 @@
           "tube segments",
           "dip_tube"
         ],
-        "triangles": 3216,
-        "label_uv": "Band covers 340° from −85° to +255° around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "triangles": 3280,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
         "label_geometry_mm": {
           "label_height_mm": 66.8,
           "label_bottom_mm": 24.1,
+          "label_wrap_deg": 340.0,
           "body_straight_top_mm": 115
         },
         "realtime_material_hint": {
@@ -1643,6 +1692,1435 @@
         {
           "key": "waec_syllabus",
           "url": "https://syllabus.ng/?p=3054"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0008",
+      "batch": "1b",
+      "chemical_name": "Hydrochloric acid solution, 1.0 mol/dm³ (bench)",
+      "common_names": [
+        "bench hydrochloric acid",
+        "1 M HCl",
+        "dilute HCl (bench)"
+      ],
+      "formula": "HCl(aq)",
+      "cas_number": "7647-01-0",
+      "ec_number": "231-595-7",
+      "molecular_weight": 36.46,
+      "molecular_weight_of": "HCl",
+      "solvent": null,
+      "category": "A Acids",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless liquid",
+      "concentration": "1.0 mol/dm³ (≈3.6 % w/w, calculated)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "1.02 (specific gravity 20/20)",
+          "basis": "TCI product data for 1 mol/L HCl"
+        },
+        "pH": {
+          "value": "≈0",
+          "basis": "calculated, complete dissociation"
+        },
+        "melting_boiling_point": {
+          "value": "close to water",
+          "basis": "dilute aqueous solution; not separately verified"
+        },
+        "solubility": "Fully miscible with water",
+        "odour": "Faint sharp odour possible (unverified)"
+      },
+      "container": {
+        "container_type": "Narrow-neck round laboratory reagent bottle, GL32 thread",
+        "family": "CTR-GL32-250",
+        "material": "Clear borosilicate glass",
+        "capacity_ml": 250,
+        "cap_type": "GL32 polypropylene screw cap",
+        "cap_color": "#1f5fbf",
+        "color": "Clear",
+        "transparency": "Transparent",
+        "dimensions_mm": {
+          "body_diameter": 70,
+          "height_with_cap": 155,
+          "neck_outer_diameter": 32,
+          "cap_diameter": 40,
+          "cap_height": 22
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#e8f2fb",
+        "selection_reason": "Smaller 250 mL bottle with a BENCH band so it is never confused with the 0.1 M titration acid (500 mL).",
+        "asset_id": "MODEL-CHEM-0008",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0008",
+        "texture": "labels/LBL-CHEM-0008.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "HYDROCHLORIC ACID",
+        "formula": "HCl(aq)",
+        "ghs_pictograms": [
+          "GHS05"
+        ],
+        "signal_word": "Warning",
+        "hazard_classes": [
+          "Met. Corr. 1"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H290",
+            "text": "May be corrosive to metals."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P234",
+            "text": "Keep only in original packaging."
+          },
+          {
+            "code": "P390",
+            "text": "Absorb spillage to prevent material damage."
+          }
+        ],
+        "classification_basis": "3.6 % is below the harmonised Skin Irrit. 2 / Eye Irrit. 2 / STOT SE 3 limit (10 %). H290 per supplier practice. TCI labels its 1 mol/L acid H314 Danger and an older BDH sheet says not classified (see verification report).",
+        "lot_number": "SIM-0008-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "12 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed on the acid shelf, away from alkalis, metals and bleach."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Pour from the bottle with the label facing your palm",
+          "Use a measuring cylinder, not the beaker scale, for volumes"
+        ],
+        "incompatibilities": [
+          "Alkalis (heat)",
+          "Reactive metals: Mg, Zn (hydrogen gas)",
+          "Carbonates (CO₂)",
+          "Bleach (chlorine gas)"
+        ],
+        "first_aid": {
+          "skin": "Remove contaminated clothing. Rinse skin with plenty of water.",
+          "eyes": "Rinse cautiously with water for several minutes, holding eyelids open. Remove contact lenses if easy. Get medical advice if irritation persists.",
+          "inhalation": "Not expected at this concentration. Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth with water. Do not induce vomiting. Get medical advice if unwell."
+        },
+        "spill_response": "Neutralise with sodium hydrogencarbonate until fizzing stops, wipe up and rinse with water (P390).",
+        "disposal": "Neutralise to about pH 6–8 and wash to drain with plenty of water only where local regulations allow; otherwise collect as aqueous acid waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Preparing hydrogen with magnesium",
+          "Carbon dioxide from marble chips",
+          "Test for carbonate (effervescence)",
+          "Neutralisation and temperature rise"
+        ],
+        "chemical_equations": [
+          "Mg(s) + 2HCl(aq) → MgCl₂(aq) + H₂(g)",
+          "CaCO₃(s) + 2HCl(aq) → CaCl₂(aq) + H₂O(l) + CO₂(g)"
+        ],
+        "expected_observations": [
+          "Effervescence with Mg; gas gives a squeaky pop",
+          "Effervescence with marble; gas turns limewater milky"
+        ],
+        "common_mistakes": [
+          "Using the bench 1.0 M acid in a 0.1 M titration",
+          "Calling the gas from Mg 'oxygen'"
+        ],
+        "wassce_relevance": [
+          "Gas preparation and tests",
+          "Qualitative analysis: carbonate test"
+        ],
+        "exam_questions": [
+          "Name the gas given off when dilute HCl is added to marble chips and give a test for it"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "hcl",
+        "interactions": [
+          {
+            "with": "CHEM-0011",
+            "type": "acid + metal",
+            "kind": "surface-rate",
+            "equation": "2H⁺ + Mg → Mg²⁺ + H₂",
+            "status": "validated (engine test)"
+          },
+          {
+            "with": "CHEM-0012",
+            "type": "acid + carbonate",
+            "kind": "surface-rate",
+            "equation": "2H⁺ + CaCO₃ → Ca²⁺ + H₂O + CO₂",
+            "status": "validated (engine test)"
+          },
+          {
+            "with": "CHEM-0009",
+            "type": "neutralisation",
+            "kind": "instant",
+            "equation": "H⁺ + OH⁻ → H₂O",
+            "delta_h_kj_per_mol": -57.1,
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "Temperature rise ≈6.8 °C when 10 cm³ meets 10 cm³ of 1.0 M NaOH (engine test)"
+        ],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Low to moderate (eye protection needed)"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed on the acid shelf, away from alkalis, metals and bleach.",
+        "special_requirements": [
+          "Keep only in original packaging (P234)"
+        ],
+        "retest": "12 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0008",
+        "file": "models/MODEL-CHEM-0008.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 64.9,
+          "label_bottom_mm": 12.0,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 89.0
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.47,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "echa_hcl",
+          "url": "https://echa.europa.eu/sk/information-on-chemicals/cl-inventory-database/-/discli/notification-details/105223/1492581"
+        },
+        {
+          "key": "hcl_scl_sds",
+          "url": "https://www.distabif.unicampania.it/images/SchedeSicurezza/Lab48/48_chim_acido_cloridrico.pdf"
+        },
+        {
+          "key": "hcl_1m_tci",
+          "url": "https://www.tcichemicals.com/ES/en/p/H1202"
+        },
+        {
+          "key": "hcl_1m_bdh",
+          "url": "https://www.eps.mcgill.ca/~jeannep/eps/Lab/MSDSBDHHydrochloricAcid1N.pdf"
+        },
+        {
+          "key": "hcl_1m_merck",
+          "url": "https://www.merckmillipore.com/MY/en/product/Hydrochloric-acid-1-mol-L,MDA_CHEM-110165"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0009",
+      "batch": "1b",
+      "chemical_name": "Sodium hydroxide solution, 1.0 mol/dm³ (bench)",
+      "common_names": [
+        "bench sodium hydroxide",
+        "1 M NaOH",
+        "caustic soda solution"
+      ],
+      "formula": "NaOH(aq)",
+      "cas_number": "1310-73-2",
+      "ec_number": "215-185-5",
+      "molecular_weight": 40.0,
+      "molecular_weight_of": "NaOH",
+      "solvent": null,
+      "category": "B Bases and alkalis",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless liquid",
+      "concentration": "1.0 mol/dm³ (≈3.8 % w/w; LabChem SDS gives 3.84 %)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "1.04 at 20 °C",
+          "basis": "Merck 137031 and Sigma-Aldrich 28-3010 product data for 1 mol/L NaOH (verified, two suppliers agree)"
+        },
+        "pH": {
+          "value": "13.7 at 20 °C",
+          "basis": "Merck 137031 product data"
+        },
+        "melting_boiling_point": {
+          "value": "close to water",
+          "basis": "dilute aqueous solution; not separately verified"
+        },
+        "solubility": "Fully miscible with water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Narrow-mouth round reagent bottle",
+        "family": "CTR-HDPE-NM-250",
+        "material": "HDPE (natural, translucent)",
+        "capacity_ml": 250,
+        "cap_type": "28 mm polypropylene child-resistant screw cap",
+        "cap_color": "#f2f2f2",
+        "color": "Translucent milky white",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 60,
+          "height_with_cap": 148,
+          "neck_outer_diameter": 28,
+          "cap_diameter": 33,
+          "cap_height": 22
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#f4f8fb",
+        "selection_reason": "HDPE for alkali; 250 mL with a BENCH band so it differs from the 0.1 M titration alkali (500 mL).",
+        "asset_id": "MODEL-CHEM-0009",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0009",
+        "texture": "labels/LBL-CHEM-0009.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "SODIUM HYDROXIDE",
+        "formula": "NaOH(aq)",
+        "ghs_pictograms": [
+          "GHS05"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Met. Corr. 1",
+          "Skin Corr. 1B"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H290",
+            "text": "May be corrosive to metals."
+          },
+          {
+            "code": "H314",
+            "text": "Causes severe skin burns and eye damage."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P301+P330+P331",
+            "text": "IF SWALLOWED: Rinse mouth. Do NOT induce vomiting."
+          },
+          {
+            "code": "P303+P361+P353",
+            "text": "IF ON SKIN (or hair): Take off immediately all contaminated clothing. Rinse skin with water [or shower]."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P310",
+            "text": "Immediately call a POISON CENTER/doctor."
+          }
+        ],
+        "classification_basis": "Harmonised SCL: Skin Corr. 1B for 2 % ≤ C < 5 % (Annex VI, quoted in Panreac and Sigma SDSs); H290 ≥ 0.4 % (Sigma). Matches the AnalytiChem 1 mol/l SDS.",
+        "lot_number": "SIM-0009-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "6 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed (absorbs CO₂), on the alkali shelf away from acids, aluminium and zinc."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles (essential: alkali damages eyes quickly)",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Wear goggles before opening",
+          "Rinse any splash off skin at once; it feels soapy",
+          "Never heat in a closed vessel"
+        ],
+        "incompatibilities": [
+          "Acids (heat)",
+          "Aluminium and zinc (hydrogen gas)",
+          "Ammonium salts (ammonia gas)"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing at once. Rinse skin with plenty of water for at least 15 minutes. Get medical advice.",
+          "eyes": "Rinse immediately with water for at least 15 minutes, holding eyelids open. Remove contact lenses if easy. Get medical help at once.",
+          "inhalation": "Not expected (non-volatile). Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth. Do NOT induce vomiting. Get medical help at once."
+        },
+        "spill_response": "Wear goggles and gloves. Absorb with inert material or neutralise with dilute citric or ethanoic acid, then rinse with water.",
+        "disposal": "Neutralise to about pH 6–8 and wash to drain with plenty of water only where local regulations allow; otherwise collect as aqueous alkali waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Neutralisation with 1.0 M HCl",
+          "Cation tests (Batch 3 uses 2 M)",
+          "Copper(II) hydroxide precipitate"
+        ],
+        "chemical_equations": [
+          "NaOH(aq) + HCl(aq) → NaCl(aq) + H₂O(l)",
+          "CuSO₄(aq) + 2NaOH(aq) → Cu(OH)₂(s) + Na₂SO₄(aq)"
+        ],
+        "expected_observations": [
+          "Mixture warms on neutralisation",
+          "Blue precipitate with copper(II) sulphate"
+        ],
+        "common_mistakes": [
+          "Opening without goggles",
+          "Confusing the 1.0 M bench alkali with the 0.1 M titration alkali"
+        ],
+        "wassce_relevance": [
+          "Qualitative analysis: NaOH(aq) cation tests"
+        ],
+        "exam_questions": [
+          "State what is observed when NaOH(aq) is added to a solution containing Cu²⁺ ions"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "naoh",
+        "interactions": [
+          {
+            "with": "CHEM-0008",
+            "type": "neutralisation",
+            "kind": "instant",
+            "equation": "OH⁻ + H⁺ → H₂O",
+            "delta_h_kj_per_mol": -57.1,
+            "status": "validated (engine test)"
+          },
+          {
+            "with": "CHEM-0010",
+            "type": "precipitation",
+            "kind": "instant",
+            "equation": "Cu²⁺ + 2OH⁻ → Cu(OH)₂(s)",
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "Blue precipitate with Cu²⁺"
+        ],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Moderate (corrosive to skin and eyes)"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed (absorbs CO₂), on the alkali shelf away from acids, aluminium and zinc.",
+        "special_requirements": [
+          "Never store above eye level"
+        ],
+        "retest": "6 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0009",
+        "file": "models/MODEL-CHEM-0009.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 55.6,
+          "label_bottom_mm": 17.1,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 89.8
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "echa_naoh",
+          "url": "https://echa.europa.eu/information-on-chemicals/cl-inventory-database/-/discli/notification-details/134413/773895"
+        },
+        {
+          "key": "naoh_scl_panreac",
+          "url": "https://deca.upc.edu/en/laboratories/latem/security/reactius-quimics/sodium-hydroxide-panreac.pdf"
+        },
+        {
+          "key": "naoh_scl_sigma",
+          "url": "https://deca.upc.edu/en/laboratories/latem/security/reactius-quimics/sodium-hydroxide-sigma-aldrich.pdf"
+        },
+        {
+          "key": "naoh_1m_analytichem",
+          "url": "https://shop.fleischhacker.biz/media/pdf/3f/3c/96/SDS_01030_Analytichem_en.pdf"
+        },
+        {
+          "key": "naoh_1m_labchem",
+          "url": "https://www.physics.purdue.edu/primelab/safety/MSDS/SDS/sodium hydroxide 1M - LabChem.pdf"
+        },
+        {
+          "key": "naoh_1m_merck",
+          "url": "https://www.sigmaaldrich.com/US/en/product/mm/137031"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0010",
+      "batch": "1b",
+      "chemical_name": "Copper(II) sulphate solution, 0.5 mol/dm³",
+      "common_names": [
+        "copper sulphate solution",
+        "cupric sulfate solution",
+        "blue vitriol solution"
+      ],
+      "formula": "CuSO₄(aq)",
+      "cas_number": "7758-99-8",
+      "ec_number": "231-847-6",
+      "molecular_weight": 249.68,
+      "molecular_weight_of": "CuSO₄·5H₂O",
+      "solvent": null,
+      "category": "C Salts",
+      "physical_state": "Liquid",
+      "appearance": "Clear blue liquid",
+      "concentration": "0.5 mol/dm³ (124.8 g CuSO₄·5H₂O per dm³, calculated)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.08 at 20 °C (estimate)",
+          "basis": "Interpolated: 0.5 M is ≈7.4 % w/w CuSO₄; CRC Handbook gives 1.107 g/cm³ for 10 % at 20 °C, water 0.998. No supplier publishes a 0.5 M value; Merck 102784 (0.1 M) gives 1.02. Not a direct measurement."
+        },
+        "pH": {
+          "value": "≈4 (Merck 102784 gives 4.2 for 0.1 M; 0.5 M expected slightly lower, not verified)",
+          "basis": "supplier data for 0.1 M; 0.5 M unverified"
+        },
+        "solubility": "Pentahydrate is soluble in water",
+        "odour": "Odourless (unverified)"
+      },
+      "container": {
+        "container_type": "Boston round narrow-neck bottle",
+        "family": "CTR-BR-250",
+        "material": "Clear soda-lime glass",
+        "capacity_ml": 250,
+        "cap_type": "Black phenolic screw cap with cone liner",
+        "cap_color": "#1d1d1d",
+        "color": "Clear",
+        "transparency": "Transparent",
+        "dimensions_mm": {
+          "body_diameter": 66,
+          "height_with_cap": 160,
+          "neck_outer_diameter": 26,
+          "cap_diameter": 30,
+          "cap_height": 18
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.72,
+        "content_color": "#2f7fe0",
+        "selection_reason": "Clear glass shows the blue solution, a quick visual check; Boston round shape differs from the acid bottles.",
+        "asset_id": "MODEL-CHEM-0010",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0010",
+        "texture": "labels/LBL-CHEM-0010.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "COPPER(II) SULPHATE",
+        "formula": "CuSO₄(aq)",
+        "ghs_pictograms": [
+          "GHS09"
+        ],
+        "signal_word": "Warning",
+        "hazard_classes": [
+          "Aquatic Chronic 1"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H410",
+            "text": "Very toxic to aquatic life with long lasting effects."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P273",
+            "text": "Avoid release to the environment."
+          },
+          {
+            "code": "P391",
+            "text": "Collect spillage."
+          },
+          {
+            "code": "P501",
+            "text": "Dispose of contents/container to an approved waste collection point."
+          }
+        ],
+        "classification_basis": "Loba Chemie SDS for copper(II) sulphate 0.5 M solution: H410 only. The solid is Acute Tox. 4, Eye Dam. 1 or Eye Irrit. 2 and Aquatic 1 depending on supplier; at about 7 % these health classes fall below their limits.",
+        "lot_number": "SIM-0010-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "24 months (EduLabs policy, SIM)",
+        "storage_information": "Closed, away from powdered metals and magnesium."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Collect all copper waste in the heavy-metal waste bottle",
+          "Wash hands after use"
+        ],
+        "incompatibilities": [
+          "Powdered metals and magnesium (react)",
+          "Hydroxylamine (reacts violently, supplier SDS)"
+        ],
+        "first_aid": {
+          "skin": "Wash with water.",
+          "eyes": "Rinse with water for several minutes; get medical advice if irritation persists.",
+          "inhalation": "Not relevant (non-volatile).",
+          "ingestion": "Rinse mouth. If you feel unwell, get medical advice."
+        },
+        "spill_response": "Collect spillage (P391) with absorbent; place in the copper waste container.",
+        "disposal": "Do not pour to drain. Collect as heavy-metal (copper) waste for approved disposal (P501)."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Displacement by magnesium or zinc",
+          "Test for Cu²⁺ with NaOH(aq) and NH₃(aq)",
+          "Water of crystallisation (solid)"
+        ],
+        "chemical_equations": [
+          "Mg(s) + CuSO₄(aq) → MgSO₄(aq) + Cu(s)",
+          "Cu²⁺(aq) + 2OH⁻(aq) → Cu(OH)₂(s)"
+        ],
+        "expected_observations": [
+          "Blue colour fades and brown copper forms on Mg",
+          "Pale blue precipitate with NaOH(aq), insoluble in excess"
+        ],
+        "common_mistakes": [
+          "Pouring copper waste down the sink",
+          "Describing the copper deposit as 'black' only"
+        ],
+        "wassce_relevance": [
+          "Qualitative analysis: Cu²⁺ identification",
+          "Reactivity series and displacement"
+        ],
+        "exam_questions": [
+          "Explain why the blue colour of CuSO₄(aq) fades when magnesium is added"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "cuso4",
+        "interactions": [
+          {
+            "with": "CHEM-0011",
+            "type": "displacement",
+            "kind": "surface-rate",
+            "equation": "Mg + Cu²⁺ → Mg²⁺ + Cu",
+            "status": "validated (engine test)"
+          },
+          {
+            "with": "CHEM-0009",
+            "type": "precipitation",
+            "kind": "instant",
+            "equation": "Cu²⁺ + 2OH⁻ → Cu(OH)₂(s)",
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "Blue colour fades",
+          "Copper deposit",
+          "Blue precipitate"
+        ],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Low (environmental hazard: waste must be collected)"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature",
+        "environment": "Closed, away from powdered metals and magnesium.",
+        "special_requirements": [
+          "Never pour to drain: very toxic to aquatic life"
+        ],
+        "retest": "24 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0010",
+        "file": "models/MODEL-CHEM-0010.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 61.2,
+          "label_bottom_mm": 23.1,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 107.4
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "cuso4_05m_loba",
+          "url": "https://lobachemie.com/lab-chemical-msds/MSDS-copper-ii-sulphate-05m-2956A-EN.aspx"
+        },
+        {
+          "key": "cuso4_fisher",
+          "url": "https://deca.upc.edu/es/laboratorios/latem/seguridad/sulfat-coure_fisher.pdf"
+        },
+        {
+          "key": "cuso4_sigma",
+          "url": "https://www.sigmaaldrich.com/sds/sigald/209198"
+        },
+        {
+          "key": "cuso4_incompat",
+          "url": "https://estore.oxinst.com/INTERSHOP/static/WFS/Oxinst-EU-Site/-/Oxinst/en_GB/PDFS/MSDS%20-%20Copper%20Sulphate%20solution%20-%2035185%20V5.2%201.pdf"
+        },
+        {
+          "key": "cuso4_01m_merck",
+          "url": "https://www.sigmaaldrich.com/US/en/product/mm/102784"
+        },
+        {
+          "key": "cuso4_crc_density",
+          "url": "https://processconvert.pages.dev/substances/copper-sulfate"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0011",
+      "batch": "1b",
+      "chemical_name": "Magnesium ribbon",
+      "common_names": [
+        "Mg ribbon",
+        "magnesium metal ribbon"
+      ],
+      "formula": "Mg",
+      "cas_number": "7439-95-4",
+      "ec_number": "231-104-6",
+      "molecular_weight": 24.31,
+      "molecular_weight_of": "Mg",
+      "solvent": null,
+      "category": "H Reducing agents",
+      "physical_state": "Solid",
+      "appearance": "Shiny silver-grey metal ribbon (dulls with an oxide coat)",
+      "concentration": "≥ 99 % Mg (EduLabs specification)",
+      "properties": {
+        "melting_point_c": {
+          "value": "≈650",
+          "basis": "standard value; not re-verified in this batch"
+        },
+        "ignition": {
+          "value": "Ribbon ignites in air at about 950 °F (≈510 °C)",
+          "basis": "CAMEO Chemicals"
+        },
+        "solubility": "Insoluble in water; reacts with acids",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Wide-mouth jar holding a ribbon roll",
+        "family": "CTR-HDPE-WM-250",
+        "material": "HDPE (natural, translucent)",
+        "capacity_ml": 250,
+        "cap_type": "53 mm polypropylene screw cap",
+        "cap_color": "#c0392b",
+        "color": "Translucent",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 72,
+          "height_with_cap": 100,
+          "neck_outer_diameter": 56,
+          "cap_diameter": 62,
+          "cap_height": 18
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.5,
+        "content_color": "#b9bcc2",
+        "selection_reason": "A closed, dry jar keeps moisture off the metal; the red cap is EduLabs' shelf code for flammable solids.",
+        "asset_id": "MODEL-CHEM-0011",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0011",
+        "texture": "labels/LBL-CHEM-0011.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "MAGNESIUM RIBBON",
+        "formula": "Mg",
+        "ghs_pictograms": [
+          "GHS02"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Flam. Sol. 1",
+          "Water-react. 2"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H228",
+            "text": "Flammable solid."
+          },
+          {
+            "code": "H261",
+            "text": "In contact with water releases flammable gases."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P210",
+            "text": "Keep away from heat, hot surfaces, sparks, open flames and other ignition sources. No smoking."
+          },
+          {
+            "code": "P223",
+            "text": "Do not allow contact with water."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P370+P378",
+            "text": "In case of fire: Use dry sand or a Class D extinguisher to extinguish. Never use water."
+          },
+          {
+            "code": "P402+P404",
+            "text": "Store in a dry place. Store in a closed container."
+          }
+        ],
+        "classification_basis": "Flam. Sol. 1 and Water-react. 2 appear in every source consulted (ECHA notification, Home Science Tools, Apollo). Self-heating category differs between sources (Self-heat. 1 H251 or Self-heat. 2 H252) and is left off ribbon labels here (see verification report).",
+        "lot_number": "SIM-0011-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "Not applicable (inspect for heavy oxide)",
+        "storage_information": "Closed and dry (P402+P404), away from acids, oxidisers and water."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat"
+        ],
+        "handling_instructions": [
+          "Cut short lengths with scissors",
+          "When burning: hold in tongs, do not look directly at the white flame"
+        ],
+        "incompatibilities": [
+          "Acids (hydrogen gas)",
+          "Water and steam (hydrogen gas)",
+          "Oxidising agents",
+          "Copper(II) sulphate (displacement)"
+        ],
+        "first_aid": {
+          "skin": "Brush off particles; cool burns with water.",
+          "eyes": "Rinse with water for several minutes.",
+          "inhalation": "Move to fresh air if smoke from burning causes discomfort.",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Pick up pieces with tongs and return or dispose; do not leave near flames.",
+        "disposal": "Small pieces: react fully with excess dilute acid in a fume cupboard, then neutralise; follow local regulations."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Hydrogen preparation with dilute acid",
+          "Displacement of copper",
+          "Rate of reaction",
+          "Burning in air (demonstration)"
+        ],
+        "chemical_equations": [
+          "Mg(s) + 2HCl(aq) → MgCl₂(aq) + H₂(g)",
+          "2Mg(s) + O₂(g) → 2MgO(s)"
+        ],
+        "expected_observations": [
+          "Effervescence; ribbon gets smaller and disappears",
+          "Burns with a brilliant white flame leaving a white powder"
+        ],
+        "common_mistakes": [
+          "Not cleaning the oxide coat (slow start)",
+          "Calling the gas 'oxygen'"
+        ],
+        "wassce_relevance": [
+          "Reactivity series",
+          "Gas preparation and tests",
+          "Rates of reaction"
+        ],
+        "exam_questions": [
+          "Write an equation for the reaction between magnesium and dilute hydrochloric acid"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "mg",
+        "interactions": [
+          {
+            "with": "CHEM-0008",
+            "type": "acid + metal",
+            "kind": "surface-rate",
+            "equation": "Mg + 2H⁺ → Mg²⁺ + H₂",
+            "status": "validated (engine test)"
+          },
+          {
+            "with": "CHEM-0010",
+            "type": "displacement",
+            "kind": "surface-rate",
+            "equation": "Mg + Cu²⁺ → Mg²⁺ + Cu",
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "H₂ bubbles; pop test",
+          "Copper deposit"
+        ],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Moderate (flammable solid; hydrogen produced)"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature, dry",
+        "environment": "Closed and dry (P402+P404), away from acids, oxidisers and water.",
+        "special_requirements": [
+          "Keep away from flames except when burning a short piece held in tongs"
+        ],
+        "retest": "Not applicable (inspect for heavy oxide)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0011",
+        "file": "models/MODEL-CHEM-0011.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 4480,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 59,
+          "label_bottom_mm": 6.0,
+          "label_wrap_deg": 300.5,
+          "body_straight_top_mm": 69
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "mg_echa",
+          "url": "https://echa.europa.eu/information-on-chemicals/cl-inventory-database/-/discli/notification-details/17120/948957"
+        },
+        {
+          "key": "mg_hst",
+          "url": "https://www.homesciencetools.com/content/reference/UN-MG.pdf"
+        },
+        {
+          "key": "mg_carolina",
+          "url": "https://www.cochise.edu/wp-content/uploads/2023/08/Science-Douglas-SDS-86-Magnesium-Ribbon-Carolina-2023.pdf"
+        },
+        {
+          "key": "mg_mw",
+          "url": "https://app.sci.src.ku.ac.th/kulabs/sds_file/chem-MAG001-1.pdf"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0012",
+      "batch": "1b",
+      "chemical_name": "Calcium carbonate (marble chips)",
+      "common_names": [
+        "marble chips",
+        "calcium carbonate chips",
+        "calcite",
+        "limestone chips"
+      ],
+      "formula": "CaCO₃",
+      "cas_number": "471-34-1",
+      "ec_number": "207-439-9",
+      "molecular_weight": 100.09,
+      "molecular_weight_of": "CaCO₃",
+      "solvent": null,
+      "category": "C Salts",
+      "physical_state": "Solid",
+      "appearance": "White to grey chips, odourless",
+      "concentration": "90–100 % CaCO₃ (natural marble)",
+      "properties": {
+        "decomposition_c": {
+          "value": "825 (decomposes to CaO + CO₂)",
+          "basis": "J.T. Baker marble chips MSDS"
+        },
+        "solubility": "Practically insoluble in water (PubChem)",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Wide-mouth round jar",
+        "family": "CTR-PET-WM-500",
+        "material": "Clear PET",
+        "capacity_ml": 500,
+        "cap_type": "70 mm polypropylene screw cap",
+        "cap_color": "#ffffff",
+        "color": "Clear",
+        "transparency": "Transparent",
+        "dimensions_mm": {
+          "body_diameter": 86,
+          "height_with_cap": 120,
+          "neck_outer_diameter": 72,
+          "cap_diameter": 78,
+          "cap_height": 20
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.6,
+        "content_color": "#e9e6df",
+        "selection_reason": "Clear jar so learners can see the chip size, which matters in rate experiments.",
+        "asset_id": "MODEL-CHEM-0012",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0012",
+        "texture": "labels/LBL-CHEM-0012.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "MARBLE CHIPS",
+        "formula": "CaCO₃",
+        "ghs_pictograms": [],
+        "signal_word": "None",
+        "hazard_classes": [],
+        "hazard_statements": [],
+        "precautionary_statements": [],
+        "classification_basis": "Not a hazardous substance or mixture (Sigma-Aldrich SDS for CaCO₃).",
+        "lot_number": "SIM-0012-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "Not applicable",
+        "storage_information": "Closed, dry, away from acids."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles (when used with acid)"
+        ],
+        "handling_instructions": [
+          "Use tongs or a spatula",
+          "Rinse used chips before returning them to a 'used' jar"
+        ],
+        "incompatibilities": [
+          "Acids (CO₂ effervescence)"
+        ],
+        "first_aid": {
+          "skin": "Wash with water.",
+          "eyes": "Rinse with water.",
+          "inhalation": "Move to fresh air if dust causes discomfort.",
+          "ingestion": "Rinse mouth."
+        },
+        "spill_response": "Sweep up.",
+        "disposal": "Rinse; dispose as normal solid waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Carbon dioxide preparation",
+          "Rate of reaction and surface area",
+          "Test for carbonate"
+        ],
+        "chemical_equations": [
+          "CaCO₃(s) + 2HCl(aq) → CaCl₂(aq) + H₂O(l) + CO₂(g)"
+        ],
+        "expected_observations": [
+          "Steady effervescence; gas turns limewater milky"
+        ],
+        "common_mistakes": [
+          "Using sulphuric acid (insoluble CaSO₄ coats the chips and stops the reaction)"
+        ],
+        "wassce_relevance": [
+          "Gas preparation",
+          "Rates of reaction (surface area)"
+        ],
+        "exam_questions": [
+          "Why is dilute sulphuric acid not used with marble chips to prepare CO₂?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "caco3",
+        "interactions": [
+          {
+            "with": "CHEM-0008",
+            "type": "acid + carbonate",
+            "kind": "surface-rate",
+            "equation": "CaCO₃ + 2H⁺ → Ca²⁺ + H₂O + CO₂",
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "CO₂ bubbles; limewater milky"
+        ],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Low"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature",
+        "environment": "Closed, dry, away from acids.",
+        "special_requirements": [],
+        "retest": "Not applicable"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0012",
+        "file": "models/MODEL-CHEM-0012.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 3280,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 77,
+          "label_bottom_mm": 6.0,
+          "label_wrap_deg": 328.3,
+          "body_straight_top_mm": 87
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "caco3_sigma",
+          "url": "https://isolab.ess.washington.edu//laboratory/safety/sds/calcium_carbonate.pdf"
+        },
+        {
+          "key": "caco3_baker",
+          "url": "https://tagis.dep.wv.gov/tri/cheminfo/msds835.txt"
+        },
+        {
+          "key": "caco3_pubchem",
+          "url": "https://pubchem.ncbi.nlm.nih.gov/compound/VTYYLEPIZMXCLO-UHFFFAOYSA-L"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0013",
+      "batch": "1b",
+      "chemical_name": "Universal indicator solution, pH 4–10 (ethanol-based)",
+      "common_names": [
+        "universal indicator",
+        "full-range indicator",
+        "UI"
+      ],
+      "formula": "Mixture of indicator dyes in aqueous ethanol",
+      "cas_number": "64-17-5",
+      "ec_number": "200-578-6",
+      "molecular_weight": 46.07,
+      "molecular_weight_of": "C₂H₅OH",
+      "solvent": null,
+      "category": "D Indicators",
+      "physical_state": "Liquid",
+      "appearance": "Clear liquid; colour depends on pH (green when neutral)",
+      "concentration": "Indicator dyes in ≈50 % or more ethanol (composition varies by supplier)",
+      "properties": {
+        "flash_point_c": {
+          "value": "13",
+          "basis": "Merck 109175 product data"
+        },
+        "transition_range": {
+          "value": "red (strong acid) → orange → yellow → green (pH 7) → blue → violet (strong alkali)",
+          "basis": "standard indicator behaviour; engine colour table"
+        },
+        "density_g_per_ml": {
+          "value": "below 1 (specific gravity < 1, Carolina SDS)",
+          "basis": "supplier SDS"
+        },
+        "odour": "Alcohol"
+      },
+      "container": {
+        "container_type": "Dropper bottle with glass pipette and rubber teat",
+        "family": "CTR-CLEAR-DROP-100",
+        "material": "Clear soda-lime glass",
+        "capacity_ml": 100,
+        "cap_type": "Polypropylene screw cap carrying glass pipette and red rubber teat",
+        "cap_color": "#202020",
+        "color": "Clear",
+        "transparency": "Transparent",
+        "dimensions_mm": {
+          "body_diameter": 47,
+          "height_with_cap": 146,
+          "neck_outer_diameter": 18,
+          "cap_diameter": 24,
+          "cap_height": 16
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#3c9a3c",
+        "selection_reason": "Flammable ethanol solution, so glass; clear glass with a red teat tells it apart from phenolphthalein (amber, black teat).",
+        "asset_id": "MODEL-CHEM-0013",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0013",
+        "texture": "labels/LBL-CHEM-0013.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "UNIVERSAL INDICATOR",
+        "formula": "Mixture of indicator dyes in aqueous ethanol",
+        "ghs_pictograms": [
+          "GHS02",
+          "GHS07"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Flam. Liq. 2",
+          "Eye Irrit. 2"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H225",
+            "text": "Highly flammable liquid and vapour."
+          },
+          {
+            "code": "H319",
+            "text": "Causes serious eye irritation."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P210",
+            "text": "Keep away from heat, hot surfaces, sparks, open flames and other ignition sources. No smoking."
+          },
+          {
+            "code": "P233",
+            "text": "Keep container tightly closed."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P403+P235",
+            "text": "Store in a well-ventilated place. Keep cool."
+          }
+        ],
+        "classification_basis": "Merck 109175 (pH 4–10): Flam. Liq. 2, Eye Irrit. 2, GHS02 + GHS07, Danger; same for Carl Roth (50 % ethanol). Methanol-containing products carry extra toxicity hazards. Web check (Dec 2026): the indicator sold by Ghanaian lab suppliers is VWR 'Universal pH indicator in ethanol' (pH 3–11); education-grade SDSs (Aquaphoenix S25363B, 45.6 % ethanol; Fisher S25619) list ethanol and no methanol. Some products use ethanol denatured with methanol (Lovibond KS90), so the school's own bottle label still decides.",
+        "lot_number": "SIM-0013-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "12 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed (P233) in a cool, ventilated place away from flames and oxidisers."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "No open flames nearby (P210)",
+          "Use 2–3 drops; compare with the colour chart"
+        ],
+        "incompatibilities": [
+          "Ignition sources",
+          "Strong oxidising agents"
+        ],
+        "first_aid": {
+          "skin": "Wash with water.",
+          "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing.",
+          "inhalation": "Move to fresh air if vapour causes discomfort.",
+          "ingestion": "Rinse mouth. Get medical advice."
+        },
+        "spill_response": "Remove ignition sources. Absorb with inert material and ventilate.",
+        "disposal": "Collect as flammable organic waste; small diluted amounts as aqueous waste only where local rules allow."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Estimating pH of solutions",
+          "Following a neutralisation"
+        ],
+        "chemical_equations": [],
+        "expected_observations": [
+          "Red in strong acid, green near pH 7, violet in strong alkali"
+        ],
+        "common_mistakes": [
+          "Using universal indicator for a titration end point (gradual colour change)"
+        ],
+        "wassce_relevance": [
+          "pH scale and classification of solutions as acidic, neutral or alkaline"
+        ],
+        "exam_questions": [
+          "Why is universal indicator not used to find the end point of a titration?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "univ",
+        "interactions": [
+          {
+            "with": "any solution",
+            "type": "indicator",
+            "kind": "colour",
+            "equation": "colour follows pH (engine table)",
+            "status": "validated (engine indicator table)"
+          }
+        ],
+        "observable_effects": [
+          "Colour follows pH"
+        ],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Moderate (highly flammable): flame rule applies"
+      },
+      "storage": {
+        "temperature_requirements": "Keep cool (P403+P235)",
+        "environment": "Tightly closed (P233) in a cool, ventilated place away from flames and oxidisers.",
+        "special_requirements": [
+          "Keep away from Bunsen burners in use"
+        ],
+        "retest": "12 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0013",
+        "file": "models/MODEL-CHEM-0013.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap",
+          "teat",
+          "pipette"
+        ],
+        "triangles": 4864,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 43.6,
+          "label_bottom_mm": 10.7,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 65
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "ui_merck",
+          "url": "https://www.merckmillipore.com/ST/en/product/mm/109175"
+        },
+        {
+          "key": "ui_roth",
+          "url": "https://api.carlroth.com/medias/SDB-1PET-GB-EN.pdf"
+        },
+        {
+          "key": "ui_vwr_ethanol",
+          "url": "https://www.avantorsciences.com/ie/en/product/2995494/universal-ph-indicator-in-ethanol-technical-ph-3---11"
+        },
+        {
+          "key": "ui_aquaphoenix",
+          "url": "https://sds.aquaphoenixsci.com/SDS/Universal%20Indicator%20Solution%20(S25363B)_GHSUnitedStatesSDS_en_2020-10-22.pdf"
+        },
+        {
+          "key": "ui_lovibond_denatured",
+          "url": "https://Lovibond.com/ix_pim_assets/Wasseranalytik/SDS/45177/45177_Universal_Indicator_(GB).pdf"
+        },
+        {
+          "key": "ui_fisher_methanol",
+          "url": "http://www.thermofishersci.in/msds/universal-indicator-ph-range-4-11.pdf"
+        },
+        {
+          "key": "ui_cdh_h226",
+          "url": "https://www.cdhfinechemical.com/images/product/msds/13_817229136_901000UNIVERSALINDICATORSOLUTIONPH4-11MSDS.pdf"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
         }
       ]
     }

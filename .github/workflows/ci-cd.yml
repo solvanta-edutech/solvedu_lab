@@ -1,0 +1,120 @@
+# EduLabs CI/CD
+#
+# CI (every push and pull request):
+#   web      type-check, unit tests, production build of the 3D bench
+#   data     chemical inventory JSON matches chemicals/tools/batch1_data.py
+#   app      Flutter analyse and tests
+#
+# CD (push to main only, after CI passes):
+#   apk      build an Android APK and attach it to the run as a download
+#
+# The web build is attached to every run as the "web-dist" artifact.
+
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web:
+    name: Web bench (types, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type-check
+        run: npx tsc --noEmit
+      - name: Unit tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+          retention-days: 7
+
+  data:
+    name: Chemical inventory in sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: chemicals/requirements.txt
+      - name: Label fonts
+        run: sudo apt-get update -q && sudo apt-get install -y -q fonts-dejavu-core
+      - run: pip install -r chemicals/requirements.txt
+      - name: Rebuild inventory and compare with committed JSON
+        run: python3 chemicals/tools/check_in_sync.py
+
+  app:
+    name: Flutter app (analyse, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - name: Analyse
+        run: flutter analyze --no-fatal-infos
+      - name: Tests
+        run: flutter test
+
+  apk:
+    name: Build Android APK
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [web, data, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      # The repo keeps only lib/, assets/ and test/; generate the Android
+      # platform folder here (existing files are left untouched).
+      - name: Generate Android platform files
+        run: flutter create --platforms=android --org org.solvanta.edulabs --project-name edulabs_app .
+      - run: flutter pub get
+      - name: Build APK (debug-signed)
+        run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edulabs-app-${{ github.sha }}
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30

@@ -1,7 +1,7 @@
 // EduLabs chemical inventory: links bench items to their verified records
 // (label, GHS hazards, PPE, first aid, 3D model) from the inventory JSON.
 
-import inventoryJson from "./chemicals_batch1.json";
+import inventoryJson from "./chemicals_inventory.json";
 import type { Item } from "../engine/types";
 
 export interface Statement {
@@ -18,6 +18,8 @@ export interface ChemicalRecord {
   molecular_weight: number;
   concentration: string;
   appearance: string;
+  physical_state: string;
+  batch: string;
   container: { container_type: string; material: string; capacity_ml: number; asset_id: string };
   label: {
     texture: string;
@@ -36,6 +38,65 @@ export interface ChemicalRecord {
   };
   educational_usage: { expected_observations: string[]; common_mistakes: string[] };
   asset_3d: { file: string };
+  properties: Record<string, string | { value: string; basis: string }>;
+  sources: { key: string; url: string }[];
+}
+
+/** How far a property value can be trusted, read from its value and basis text. */
+export type PropStatus = "sourced" | "estimate" | "unverified" | "general";
+
+export interface PropertyRow {
+  name: string;
+  value: string;
+  basis?: string;
+  status: PropStatus;
+}
+
+const PROP_NAMES: Record<string, string> = {
+  density_g_per_ml: "Density (g/cm³)",
+  density_g_per_cm3: "Density (g/cm³)",
+  pH: "pH",
+  flash_point_c: "Flash point (°C)",
+  transition_range: "Colour range",
+  melting_boiling_point: "Melting / boiling point",
+  melting_point_c: "Melting point (°C)",
+  boiling_point_c: "Boiling point (°C)",
+  decomposition_c: "Decomposition (°C)",
+  ignition: "Ignition",
+  flammability: "Flammability",
+  solubility: "Solubility",
+  odour: "Odour",
+};
+
+const prettyKey = (k: string) => PROP_NAMES[k] ?? k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/**
+ * Trust status of a property. Unverified wins over estimate. A value with a basis that
+ * is neither is backed by a named source; a plain descriptive note with no basis is "general".
+ */
+export function propStatus(text: string, hasBasis = true): PropStatus {
+  const t = text.toLowerCase();
+  if (/unverified|not verified|not re-verified|not stated|not separately verified/.test(t)) return "unverified";
+  if (/estimate|calculated|interpolated|expected|not measured|not a direct measurement/.test(t)) return "estimate";
+  return hasBasis ? "sourced" : "general";
+}
+
+/** Physical properties of a record as display rows, each with its trust status. */
+export function propertyRows(r: ChemicalRecord): PropertyRow[] {
+  return Object.entries(r.properties ?? {}).map(([k, v]) =>
+    typeof v === "string"
+      ? { name: prettyKey(k), value: v, status: propStatus(v, false) }
+      : { name: prettyKey(k), value: v.value, basis: v.basis, status: propStatus(`${v.value} ${v.basis}`) },
+  );
+}
+
+/** Host name of a source URL, used as its link text. */
+export function sourceHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
 }
 
 const records = (inventoryJson as unknown as { chemicals: ChemicalRecord[] }).chemicals;
@@ -62,7 +123,12 @@ export function withInventory(items: Item[]): Item[] {
   });
 }
 
-/** True when the bottle's GHS label carries the flame pictogram (GHS02): keep away from ignition sources (P210). */
+/**
+ * True for a flammable liquid: the GHS label carries the flame pictogram (GHS02) and the
+ * contents are liquid, so vapour can reach a flame (P210). Flammable solids such as
+ * magnesium ribbon are excluded: burning a short piece held in tongs is a standard practical.
+ */
 export function isFlammable(item: Item | undefined): boolean {
-  return !!recordFor(item)?.label.ghs_pictograms.includes("GHS02");
+  const r = recordFor(item);
+  return !!r && r.label.ghs_pictograms.includes("GHS02") && r.physical_state === "Liquid";
 }

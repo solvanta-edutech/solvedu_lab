@@ -95,8 +95,8 @@
       }
     },
     "color": "#e8f4ff",
-    "hazard": "Corrosive. Wear goggles; never add water to concentrated acid.",
-    "shelf": "upper"
+    "shelf": "upper",
+    "chemId": "CHEM-0008"
   },
   {
     "id": "naoh",
@@ -112,12 +112,12 @@
       }
     },
     "color": "#eef7ee",
-    "hazard": "Corrosive to skin and eyes. Wear goggles.",
-    "shelf": "upper"
+    "shelf": "upper",
+    "chemId": "CHEM-0009"
   },
   {
     "id": "cuso4",
-    "name": "Copper(II) sulfate",
+    "name": "Copper(II) sulphate 0.5 M",
     "formula": "CuSO4(aq)",
     "label": "CuSO4 0.5 M",
     "kind": "liquid",
@@ -129,12 +129,12 @@
       }
     },
     "color": "#2f7fe0",
-    "hazard": "Harmful if swallowed. Irritant.",
-    "shelf": "upper"
+    "shelf": "upper",
+    "chemId": "CHEM-0010"
   },
   {
     "id": "univ",
-    "name": "Universal indicator",
+    "name": "Universal indicator (pH 4–10)",
     "formula": "indicator",
     "label": "Universal ind.",
     "kind": "indicator",
@@ -144,7 +144,8 @@
       "adds": {}
     },
     "color": "#3c9a3c",
-    "shelf": "upper"
+    "shelf": "upper",
+    "chemId": "CHEM-0013"
   },
   {
     "id": "water",
@@ -189,8 +190,8 @@
       }
     },
     "color": "#b9bcc2",
-    "hazard": "Flammable solid. Keep away from flames.",
-    "shelf": "bench"
+    "shelf": "bench",
+    "chemId": "CHEM-0011"
   },
   {
     "id": "caco3",
@@ -205,6 +206,7 @@
       }
     },
     "color": "#f2efe8",
-    "shelf": "bench"
+    "shelf": "bench",
+    "chemId": "CHEM-0012"
   }
 ]

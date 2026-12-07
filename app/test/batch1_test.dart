@@ -97,11 +97,12 @@ void main() {
 
   group('inventory link and flame rule', () {
     final inv = Inventory.fromJsonString(
-        File('assets/chemicals/chemicals_batch1.json').readAsStringSync());
+        File('assets/chemicals/chemicals_inventory.json').readAsStringSync());
 
     test('every Batch 1 item links to a record and its hazard line matches the label', () {
       final linked = labItems.where((i) => i.chemId != null).toList();
-      expect(linked.length, 7);
+      expect(linked.length, 13);
+      expect(linked.length, labItems.length); // every bench reagent is an inventory record
       for (final i in linked) {
         final r = inv.forItem(i);
         expect(r, isNotNull, reason: i.id);
@@ -109,8 +110,10 @@ void main() {
       }
     });
 
-    test('only phenolphthalein carries the flame pictogram (P210 rule)', () {
-      expect(labItems.where(inv.isFlammable).map((i) => i.id).toList(), ['phth']);
+    test('flame rule covers flammable liquids, not magnesium ribbon (P210)', () {
+      expect(labItems.where(inv.isFlammable).map((i) => i.id).toList()..sort(), ['phth', 'univ']);
+      expect(inv.forItem(labItemById('mg'))!.pictograms, contains('GHS02'));
+      expect(inv.isFlammable(labItemById('mg')), isFalse);
     });
 
     test('label and pictogram assets exist', () {
@@ -118,6 +121,37 @@ void main() {
         expect(File(r.labelAsset).existsSync(), isTrue, reason: r.labelAsset);
         for (final p in r.pictograms) {
           expect(File('assets/chemicals/pictograms/$p.png').existsSync(), isTrue);
+        }
+      }
+    });
+  });
+
+  // Same checks as tests/safety.test.ts ("property values carry how far they can be trusted").
+  group('property trust status', () {
+    final inv = Inventory.fromJsonString(
+        File('assets/chemicals/chemicals_inventory.json').readAsStringSync());
+    PropStatus? status(String id, String name) {
+      for (final p in inv.forItem(item(id))!.properties) {
+        if (p.name == name) return p.status;
+      }
+      return null;
+    }
+
+    test('marks the checked, estimated and unchecked values from the Batch 1b web check', () {
+      expect(status('naoh', 'Density (g/cm³)'), PropStatus.sourced);
+      expect(status('naoh', 'pH'), PropStatus.sourced);
+      expect(status('cuso4', 'Density (g/cm³)'), PropStatus.estimate);
+      expect(status('cuso4', 'pH'), PropStatus.unverified);
+      expect(status('univ', 'Flash point (°C)'), PropStatus.sourced);
+    });
+
+    test('every linked record lists its properties and at least one source link', () {
+      for (final it in labItems.where((i) => i.chemId != null)) {
+        final r = inv.forItem(it)!;
+        expect(r.properties, isNotEmpty, reason: r.id);
+        expect(r.sources, isNotEmpty, reason: r.id);
+        for (final s in r.sources) {
+          expect(s.url, startsWith('http'), reason: r.id);
         }
       }
     });
