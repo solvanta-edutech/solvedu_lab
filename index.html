@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#123a5c" />
+    <title>EduLabs Chemistry Bench</title>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><span class="logo">⚗</span> EduLabs <span class="sub">Chemistry Bench · prototype v0.2</span></div>
+      <div class="mode" role="group" aria-label="Mode">
+        <button class="on" aria-pressed="true">Practice</button>
+        <button disabled title="Coming next: timed tests set by the teacher">Test (soon)</button>
+      </div>
+    </header>
+    <main class="app">
+      <section id="stage" aria-label="3D lab bench. Tap a bottle, then tap the beaker. Tap safety equipment to learn what it is for."></section>
+      <aside class="panel">
+        <section>
+          <h2>0 · Safety first</h2>
+          <div id="ppe" class="ppe" role="group" aria-label="Personal protective equipment">
+            <button class="chip" data-ppe="goggles" aria-pressed="false">🥽 Goggles</button>
+            <button class="chip" data-ppe="coat" aria-pressed="false">🥼 Lab coat</button>
+            <button class="chip" data-ppe="gloves" aria-pressed="false">🧤 Gloves</button>
+          </div>
+          <p id="ppe-status"></p>
+          <button id="burner" class="chip burner" aria-pressed="false" title="Light or turn off the Bunsen burner (you can also tap it in the lab)">🔥 Bunsen burner: off</button>
+          <p class="hint">Tap the eyewash, fire blanket, extinguisher, first aid kit, exit sign or fume cupboard in the lab to learn how to use them.</p>
+        </section>
+        <section>
+          <h2>Practical</h2>
+          <select id="task" aria-label="Choose a guided practical"><option value="">Free practice</option></select>
+          <div id="task-body"></div>
+        </section>
+        <section>
+          <h2>1 · Choose a reagent <span class="zone">wet zone</span></h2>
+          <div id="shelf" class="shelf"></div>
+          <div id="selected" class="selected"></div>
+          <button id="add" class="primary" disabled>Add to beaker</button>
+        </section>
+        <section>
+          <h2>2 · Readings</h2>
+          <dl class="readings">
+            <div><dt>Volume</dt><dd id="r-vol">0 mL</dd></div>
+            <div><dt>Temperature</dt><dd id="r-temp">25.0 °C</dd></div>
+            <div><dt>pH meter</dt><dd id="r-ph">–</dd></div>
+            <div><dt>Colour</dt><dd id="r-col">empty</dd></div>
+            <div><dt>Gas given off</dt><dd id="r-gas">none</dd></div>
+          </dl>
+        </section>
+        <section>
+          <h2>3 · Test the gas</h2>
+          <div class="row">
+            <button id="splint">🔥 Burning splint</button>
+            <button id="limewater">🧪 Limewater</button>
+          </div>
+        </section>
+        <section class="grow">
+          <h2>Observations</h2>
+          <ol id="obs" class="obs" aria-live="polite"></ol>
+        </section>
+        <section>
+          <h2>Lab notebook <span class="zone dry">write-up zone</span></h2>
+          <textarea id="nb" placeholder="Write what you see: colour changes, bubbles, temperature, your conclusion…" aria-label="Lab notebook"></textarea>
+          <div class="row" style="margin-top:6px"><button id="nb-add">＋ Add latest observation</button></div>
+        </section>
+        <section>
+          <h2>Green chemistry <span class="zone green">sustainability</span></h2>
+          <dl id="green" class="readings"></dl>
+          <p id="green-tip" class="hint"></p>
+        </section>
+        <section class="row">
+          <button id="undo" title="Undo last step (Ctrl+Z)">↶ Undo</button>
+          <button id="reset">Dispose &amp; new beaker</button>
+          <button id="export">Export session log</button>
+        </section>
+        <p class="note">Level 1 simulation for school chemistry. Reactions are awaiting chemistry-teacher verification. A simulation is practice, not a replacement for real lab work.</p>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
