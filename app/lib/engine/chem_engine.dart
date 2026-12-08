@@ -66,6 +66,9 @@ class Vessel {
   /// Time boiling started (for the observation), or null.
   double? boilingSince;
 
+  /// True after centrifuging: the precipitate is packed at the bottom.
+  bool centrifuged = false;
+
   double amount(String s) => species[s] ?? 0;
 
   bool get hasSolids =>
@@ -80,7 +83,8 @@ class Vessel {
       ..eqPH = eqPH
       ..heatW = heatW
       ..bathC = bathC
-      ..boilingSince = boilingSince;
+      ..boilingSince = boilingSince
+      ..centrifuged = centrifuged;
     v.indicatorDrops.addAll(indicatorDrops);
     v.species.addAll(species);
     v.indicators.addAll(indicators);
@@ -168,6 +172,7 @@ bool addVolume(Vessel v, LabItem item, double volumeMl, double t,
 bool addItem(Vessel v, LabItem item, double t,
     {String? shown, bool quiet = false}) {
   final addVol = item.volumeMl;
+  v.centrifuged = false; // adding anything stirs up a packed pellet
   if (v.volumeMl + addVol > v.capacityMl) {
     v.note(
         t,

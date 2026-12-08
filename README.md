@@ -110,6 +110,18 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.12: Phase 2d, separation
+
+Collect the kit from the equipment store, then use the **Separation** panel:
+
+- **Test tubes**: five 20 cm³ tubes in a rack on your bench. Pour a set volume from the working vessel into any tube, and tap a tube (in the scene or on its chip) to work in it.
+- **Filtration**: filter the working vessel into a receiver. Solids stay on the paper and are named in the residue line. The paper keeps 1.0 cm³ of liquid.
+- **Centrifuge and decant**: spin a test tube so its precipitate packs into a pellet, then pour the clear liquid off, leaving 0.3 cm³ behind.
+- **Separating funnel**: shows the two layers with their volumes and densities, and runs off the lower layer. Hexane on water forms two layers. Acetone mixes with water, so it forms one.
+- **Distillation**: collects everything that boils below the chosen still-head temperature. For example, acetone at 56 °C separates from water.
+
+Solvent densities, boiling points and water solubilities are in `src/data/separation.json`, with sources listed there; the kerosene figures are estimates. The TypeScript engine (`src/engine/separation.ts`) and its Dart mirror (`app/lib/engine/separation.dart`) are tested against the same data.
+
 ## v0.11: Phase 2c, meters
 
 Collect them from the equipment store; each one reads the working vessel (Meters panel). The pH and conductivity probes stand in the vessel in 3D.

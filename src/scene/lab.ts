@@ -10,11 +10,15 @@ import { World, type InfoKey } from "./world";
 import { Walker } from "./walk";
 import { FLASK_H, TitrationRig, type VesselLook } from "./titration-rig";
 import { makeApparatus, setScreenText } from "./apparatus-models";
+import { TUBE_H, TubeRack, type TubeLook } from "./tube-rack";
 import { BENCH_ORIGIN, BENCH_SCALE, colliders, roomAt, SPOTS, type RoomId } from "./layout";
 
 export type { InfoKey };
 export type ViewMode = "bench" | "walk";
-export type VesselId = "beaker" | "flask";
+export type TubeId = "tube0" | "tube1" | "tube2" | "tube3" | "tube4";
+export type VesselId = "beaker" | "flask" | TubeId;
+export const TUBE_IDS: TubeId[] = ["tube0", "tube1", "tube2", "tube3", "tube4"];
+export const isTube = (id: string): id is TubeId => id.startsWith("tube");
 
 /** Where the titration rig stands on your bench (bench units): front-left. */
 const RIG_POS = new THREE.Vector3(-2.75, 0, 0.45);
@@ -26,7 +30,9 @@ const BATH_FLOOR = 0.03;
 
 export type Place = "bench" | "hotplate" | "tripod" | "bath";
 /** Where the hot plate waits on the bench when nothing stands on it (bench units). */
-const HOTPLATE_PARK = new THREE.Vector3(-1.3, 0, 1.0);
+const HOTPLATE_PARK = new THREE.Vector3(-1.75, 0, 1.0);
+/** Test-tube rack (bench units): front, left of the beaker. */
+const RACK_POS = new THREE.Vector3(-0.85, 0, 1.3);
 
 /** Bench-scene units (0.25 m) to world metres. */
 const S = BENCH_SCALE;
@@ -110,7 +116,9 @@ export class LabScene {
   private hotplateTop!: THREE.MeshStandardMaterial;
   private tripod = new THREE.Group();
   private bath = new THREE.Group();
-  private placeOf: Record<VesselId, Place> = { beaker: "bench", flask: "bench" };
+  private placeOf: Record<"beaker" | "flask", Place> = { beaker: "bench", flask: "bench" };
+  readonly rack = new TubeRack();
+  onTube: (k: number) => void = () => {};
   private beakerTarget = BEAKER_POS.clone();
   /** pH and conductivity probes dipped into the working vessel. */
   private probes: { ph: THREE.Group; cond: THREE.Group } = { ph: new THREE.Group(), cond: new THREE.Group() };
@@ -188,6 +196,9 @@ export class LabScene {
     this.buildRig();
     this.buildHeatKit();
     this.buildProbes();
+    this.rack.group.position.copy(RACK_POS);
+    this.rack.group.scale.setScalar(1 / S);
+    this.root.add(this.rack.group);
     this.bindPointer();
     this.resize();
     window.addEventListener("resize", () => this.resize());
@@ -486,6 +497,9 @@ export class LabScene {
     if (this.activeVessel === "flask" && this.rig.flask.visible) {
       return [this.toWorld(RIG_POS.x + 0.9, 2.4, RIG_POS.z + 4.4), this.toWorld(RIG_POS.x, 1.25, RIG_POS.z - 0.1)];
     }
+    if (isTube(this.activeVessel)) {
+      return [this.toWorld(RACK_POS.x * 0.6, 1.7, RACK_POS.z + 3.2), this.toWorld(RACK_POS.x * 0.8, 0.45, RACK_POS.z - 0.3)];
+    }
     if (this.activeVessel === "beaker" && this.placeOf.beaker !== "bench" && this.placeOf.beaker !== "hotplate") {
       const p = this.beakerTarget;
       return [this.toWorld(p.x * 0.8, 2.5 + p.y * 0.6, 5.0), this.toWorld(p.x * 0.8, 0.6 + p.y * 0.6, -0.3)];
@@ -607,14 +621,17 @@ export class LabScene {
 
   private placeProbes() {
     const v = this.vesselAt(this.activeVessel);
-    const r = this.activeVessel === "beaker" ? BEAKER_R * 0.55 : 0.06 / S * 0.25;
-    const bottom = this.activeVessel === "beaker" ? this.beaker.position.y + 0.08 : this.rig.flask.position.y / S + 0.06;
+    const tube = isTube(this.activeVessel);
+    const r = this.activeVessel === "beaker" ? BEAKER_R * 0.55 : tube ? 0.0 : 0.06 / S * 0.25;
+    const bottom = this.activeVessel === "beaker" ? this.beaker.position.y + 0.08 : tube ? 0.1 : this.rig.flask.position.y / S + 0.06;
     this.probes.ph.position.set(v.pos.x - r, bottom, v.pos.z - r * 0.3);
     this.probes.cond.position.set(v.pos.x + r, bottom, v.pos.z - r * 0.3);
     // Thin probes for the narrow flask neck
-    const k = this.activeVessel === "flask" ? 0.6 : 1;
+    const k = this.activeVessel === "flask" ? 0.6 : tube ? 0.28 : 1;
     this.probes.ph.scale.set(k, 1, k);
     this.probes.cond.scale.set(k, 1, k);
+    // Only one probe fits in a test tube at a time
+    if (tube) this.probes.cond.position.x += 0.12;
   }
 
   /** Show the heating kit that has been collected. */
@@ -626,7 +643,7 @@ export class LabScene {
   }
 
   /** Stand a vessel on the bench, the hot plate, the tripod (beaker only) or in the water bath. */
-  setPlace(id: VesselId, place: Place) {
+  setPlace(id: "beaker" | "flask", place: Place) {
     this.placeOf[id] = place;
     const lift = HOTPLATE_H / S;
     if (place === "hotplate") {
@@ -678,7 +695,7 @@ export class LabScene {
   setRig(p: { beaker: boolean; burette: boolean; flask: boolean; tile: boolean }) {
     this.rig.setParts(p);
     this.beaker.visible = p.beaker;
-    this.activeRing.visible = p.beaker && p.flask;
+    this.activeRing.visible = [p.beaker, p.flask, this.rack.group.visible].filter(Boolean).length > 1;
   }
 
   /** Choose the working vessel (pours, pipettes and readings go here). */
@@ -687,16 +704,26 @@ export class LabScene {
     this.activeVessel = id;
     const at = this.vesselAt(id).pos;
     this.activeRing.position.set(at.x, 0.004, at.z);
-    this.activeRing.scale.setScalar(id === "beaker" ? 1 : 0.42);
-    this.activeRing.visible = this.rig.flask.visible && this.beaker.visible; // only needed when there is a choice
+    this.activeRing.scale.setScalar(id === "beaker" ? 1 : id === "flask" ? 0.42 : 0.16);
+    // Only needed when there is a choice of vessel
+    this.activeRing.visible = [this.rig.flask.visible, this.beaker.visible, this.rack.group.visible].filter(Boolean).length > 1;
     if (changed && this.mode === "bench" && !this.benchView) {
       const [pos, target] = this.benchCam();
       this.startTween(pos, target);
     }
   }
 
+  /** Show the test-tube rack (once collected). */
+  setTubes(visible: boolean) {
+    this.rack.group.visible = visible;
+  }
+
   /** Bench-local position of a vessel and its rim height (bench units). */
   private vesselAt(id: VesselId): { pos: THREE.Vector3; top: number } {
+    if (isTube(id)) {
+      const k = Number(id.slice(4));
+      return { pos: RACK_POS.clone().add(new THREE.Vector3(this.rack.tubeX(k) / S, 0, 0)), top: TUBE_H / S };
+    }
     return id === "beaker"
       ? { pos: this.beaker.position.clone().setY(0), top: BEAKER_H + this.beaker.position.y }
       : { pos: RIG_POS.clone().add(this.rig.flask.position.clone().setY(0).multiplyScalar(1 / S)), top: (this.rig.flask.position.y + FLASK_H) / S };
@@ -860,6 +887,7 @@ export class LabScene {
       else if (hit.userData.buretteTap) this.onBuretteTap();
       else if (hit.userData.buretteTube) this.onBuretteTube();
       else if (hit.userData.isFlask) this.onFlask();
+      else if (hit.userData.tube !== undefined) this.onTube(hit.userData.tube);
       else if (hit.userData.isBeaker) this.onBeaker();
       else if (hit.userData.info) this.onInfo(hit.userData.info);
       else if (hit.userData.isBurner) this.onBurner();
@@ -911,12 +939,12 @@ export class LabScene {
   private pick(e: PointerEvent): THREE.Object3D | null {
     this.ray(e);
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
-    const targets = [this.beaker, this.burner, this.rig.group, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
+    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
     const hits = this.raycaster.intersectObjects(targets, true);
     for (const h of hits) {
       if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube) o = o.parent;
+      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined) o = o.parent;
       if (o) return o;
     }
     return null;
@@ -1011,8 +1039,9 @@ export class LabScene {
   }
 
   /** Called every frame with the latest engine readings. */
-  frame(dt: number, r: Readings, flask?: VesselLook, bur?: { filled: boolean; scale: number; color: string }) {
+  frame(dt: number, r: Readings, flask?: VesselLook, bur?: { filled: boolean; scale: number; color: string }, tubes?: TubeLook[]) {
     if (flask && bur) this.rig.update(dt, flask, bur);
+    if (tubes) this.rack.update(dt, tubes);
     if (!this.anim) this.beaker.position.lerp(this.beakerTarget, Math.min(1, dt * 4));
     if (this.probes.ph.visible || this.probes.cond.visible) this.placeProbes();
     if (this.activeRing.visible) {

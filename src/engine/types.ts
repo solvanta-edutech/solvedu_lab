@@ -123,6 +123,8 @@ export interface Vessel {
   bathC?: number | null;
   /** Time boiling started (for the observation), or undefined. */
   boilingSince?: number;
+  /** True after centrifuging: the precipitate is packed at the bottom (until stirred or poured). */
+  centrifuged?: boolean;
 }
 
 export interface Readings {

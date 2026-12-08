@@ -136,8 +136,19 @@ def instruments_json() -> str:
     return f"const String instrumentsJson = r{TRIPLE}\n{text}\n{TRIPLE};"
 
 
+SEP_DART = ROOT / "app/lib/engine/separation.dart"
+
+
+def separation_json() -> str:
+    """Separation data (densities, boiling points, volumes) as a raw Dart string."""
+    spec = json.loads((ROOT / "src/data/separation.json").read_text(encoding="utf-8"))
+    text = json.dumps(spec, ensure_ascii=False, indent=1)
+    assert TRIPLE not in text
+    return f"const String separationJson = r{TRIPLE}\n{text}\n{TRIPLE};"
+
+
 def main() -> int:
-    for path, blocks in ((DART, BLOCKS), (INSTR_DART, {"instruments-json": instruments_json})):
+    for path, blocks in ((DART, BLOCKS), (INSTR_DART, {"instruments-json": instruments_json}), (SEP_DART, {"separation-json": separation_json})):
         if regenerate(path, blocks):
             return 1
     return 0

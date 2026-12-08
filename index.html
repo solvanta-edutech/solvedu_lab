@@ -112,6 +112,33 @@
             <ol class="laps small" id="sw-laps"></ol>
           </div>
         </section>
+        <section id="sep-sec">
+          <h2>Separation <span class="zone">test tubes · filter · centrifuge · funnel · distil</span></h2>
+          <p id="sep-need" class="hint need"><span>Collect test tubes, a filter funnel, a centrifuge, a separating funnel or the distillation set from the equipment store.</span> <button id="sep-fetch" class="link">🧰 Go to the equipment store</button></p>
+          <div id="tube-box" hidden>
+            <div class="tube-row" id="tube-row" role="group" aria-label="Test tubes: tap to work in one"></div>
+            <div class="inst-row">
+              <label class="small">Pour <input id="tube-ml" type="number" min="0.5" max="20" step="0.5" value="2" aria-label="Volume to pour, cm³" /> cm³ of the working vessel into</label>
+              <select id="tube-pick" aria-label="Which test tube"></select>
+              <button id="tube-pour">Pour</button>
+            </div>
+          </div>
+          <div class="inst-row">
+            <label class="small">Collect into <select id="sep-into" aria-label="Receiving vessel"></select></label>
+          </div>
+          <div class="sep-actions">
+            <button id="sep-filter" data-need="filtration">Filter the working vessel</button>
+            <button id="sep-centrifuge" data-need="centrifuge">Centrifuge it</button>
+            <button id="sep-decant" data-need="centrifuge">Decant the clear liquid</button>
+            <button id="sep-drain" data-need="sepfunnel">Separating funnel: run off the lower layer</button>
+            <div class="inst-row">
+              <button id="sep-distil" data-need="distillation">Distil until the still head reads</button>
+              <select id="sep-head" aria-label="Still-head temperature"><option value="60">60 °C</option><option value="72">72 °C</option><option value="80">80 °C</option><option value="100" selected>100 °C</option></select>
+            </div>
+          </div>
+          <p class="hint" id="sep-layers"></p>
+          <p class="hint" id="sep-residue" aria-live="polite"></p>
+        </section>
         <section>
           <h2>2 · Readings</h2>
           <dl class="readings">

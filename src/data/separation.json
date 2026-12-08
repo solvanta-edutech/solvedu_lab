@@ -1,0 +1,21 @@
+{
+  "_about": "Physical data used by the separation engine (filtration, centrifuge, separating funnel, distillation). Water is the solvent for everything else.",
+  "water": { "density": 0.998, "bp": 100, "_basis": "Standard values (0.998 g/mL at 20 °C, 100 °C at 1 atm)" },
+  "liquids": {
+    "C6H14(l)": { "name": "hexane", "density": 0.659, "bp": 69, "molarMass": 86.18, "waterSolubility_g_per_100g": 0.0014,
+      "_basis": "Merck/Avantor n-hexane EMSURE: density 0.659 g/cm³ (20 °C), bp 69 °C; solubility 0.0014 g/100 g (CSU Stanislaus solvent table)" },
+    "CH3COOC2H5(l)": { "name": "ethyl ethanoate", "density": 0.902, "bp": 77, "molarMass": 88.11, "waterSolubility_g_per_100g": 8.7,
+      "_basis": "Density 0.902 g/mL, bp 77 °C (ODU solvent table); solubility 8.7 g/100 g water (LibreTexts / CSU Stanislaus solvent tables)" },
+    "CH3COCH3(l)": { "name": "propanone (acetone)", "density": 0.791, "bp": 56, "molarMass": 58.08, "miscible": true,
+      "_basis": "Density 0.791 g/mL (20 °C), bp 56 °C, miscible with water (CRC via ATSDR/PubChem; Parchem spec)" },
+    "kerosene(l)": { "name": "kerosene", "density": 0.8, "bp": 150, "molarMass": 167, "waterSolubility_g_per_100g": 0,
+      "_basis": "EduLabs estimate, not checked against a supplier value: kerosene is a mixture (≈0.78–0.81 g/mL, boils over ≈150–300 °C); bp is the start of the range; molar mass implied by the bench item (5 mL = 0.024 mol)" }
+  },
+  "settledSolids": ["Mg(s)", "CaCO3(s)", "Na2CO3(s)", "KMnO4(s)", "H2C2O4·2H2O(s)", "(NH4)2Fe(SO4)2·6H2O(s)", "CO(NH2)2(s)", "CaCl2(s)", "KHC8H4O4(s)", "EBT(s)"],
+  "_settledSolids": "Pieces and crystals that stay behind when you pour (ribbon, chips, undissolved crystals). Fine precipitates are suspended and pour with the liquid unless centrifuged or filtered.",
+  "filterPaperRetainsMl": 1.0,
+  "decantLeavesMl": 0.3,
+  "distilLeavesMl": 2.0,
+  "testTubeMl": 20,
+  "_volumes": "EduLabs display values: liquid held by a wet filter paper, liquid left over a packed centrifuge pellet, and the volume left in the flask so it is never distilled to dryness; a 150 × 16 mm test tube holds about 20 cm³."
+}
