@@ -76,6 +76,7 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number): b
   note(v, t, `${item.name} ${verb}${amountText}.`, "info");
   if (item.kind === "solid" && v.volumeMl === 0) note(v, t, "The solid sits in an empty beaker. Add a liquid to see any reaction.", "info");
 
+  if (item.caution) note(v, t, `⚠ ${item.caution}`, "warning");
   if (unmodelled) {
     note(
       v,
@@ -263,6 +264,7 @@ export function readings(v: Vessel, data: ReactionData): Readings {
   for (const c of data.colours ?? []) {
     const m = litres > 0 ? amount(v, c.species) / litres : 0;
     if (m <= c.minM) continue;
+    if (c.with && !(amount(v, c.with) > EPS)) continue;
     const w = Math.min(1, m / c.fullM);
     color = mix(color, c.color, 0.35 + 0.65 * w);
     alpha = Math.max(alpha, 0.45 + 0.35 * w);
@@ -276,11 +278,18 @@ export function readings(v: Vessel, data: ReactionData): Readings {
       label = range.label;
     }
   }
-  const precipitate = amount(v, "Cu(OH)2(s)");
-  if (precipitate > 1e-5) {
-    color = mix(color, "#8ec5f0", 0.5);
+  // Precipitates: the largest one sets the cloudiness colour and label.
+  let precipitate = 0;
+  let main: { color: string; label: string; n: number } | null = null;
+  for (const p of data.precipitates ?? []) {
+    const n = amount(v, p.species);
+    precipitate += n;
+    if (n > 1e-5 && (!main || n > main.n)) main = { color: p.color, label: p.label, n };
+  }
+  if (main) {
+    color = mix(color, main.color, 0.5);
     alpha = Math.max(alpha, 0.8);
-    label = `${label}, cloudy pale blue precipitate`;
+    label = `${label}, cloudy ${main.label} precipitate`;
   }
 
   const bubbleRate = Object.values(v.gasRate).reduce((a, b) => a + b, 0);
@@ -293,6 +302,7 @@ export function readings(v: Vessel, data: ReactionData): Readings {
     colourLabel: label,
     bubbleRate,
     solids: { mg: amount(v, "Mg(s)"), caco3: amount(v, "CaCO3(s)"), cu: amount(v, "Cu(s)"), precipitate },
+    precipitateColor: main?.color ?? "#8ec5f0",
     hasLiquid: v.volumeMl > 0,
   };
 }

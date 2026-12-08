@@ -352,9 +352,10 @@ BATCH_7_9 = [
             "wassce_relevance": ["Drying agents for gases"],
             "exam_questions": ["Why is calcium chloride not used to dry ammonia?"],
         },
-        "simulation": {"engine_item_id": "cacl2", "interactions": [],
-                       "observable_effects": [], "reaction_conditions": [],
-                       "risk_level": "Low to moderate (eye irritant)", "modelled": False},
+        "simulation": {"engine_item_id": "cacl2", "interactions": [
+            {"with": "water", "type": "dissolving (exothermic)", "kind": "instant", "equation": "CaCl₂ → Ca²⁺ + 2Cl⁻", "delta_h_kj_per_mol": -81.3, "status": "validated (engine test)"}],
+                       "observable_effects": ["Water warms as it dissolves"], "reaction_conditions": [],
+                       "risk_level": "Low to moderate (eye irritant)"},
         "sources": ["cacl2_roth", "cacl2_farnell", "cacl2_flinn", "pictograms"],
     },
     # ================================================================ Batch 8: advanced standards
@@ -406,9 +407,10 @@ BATCH_7_9 = [
             "wassce_relevance": ["Preparation of dilute acids; laboratory preparation of chlorine"],
             "exam_questions": ["Calculate the volume of 12 mol/dm³ HCl needed to make 1 dm³ of 0.1 mol/dm³ acid"],
         },
-        "simulation": {"engine_item_id": "hclc", "interactions": [],
-                       "observable_effects": [], "reaction_conditions": [],
-                       "risk_level": "High (corrosive, fuming): teacher-only", "modelled": False},
+        "simulation": {"engine_item_id": "hclc", "interactions": [
+            {"with": "any", "type": "strong acid", "kind": "instant", "equation": "as dilute HCl (H⁺ + Cl⁻)", "status": "validated (engine acid rules); heat of dilution not modelled"}],
+                       "observable_effects": ["Teacher-only warning on every pour"], "reaction_conditions": [],
+                       "risk_level": "High (corrosive, fuming): teacher-only"},
         "sources": ["hcl37_merck", "hcl37_merck_product", "pictograms"],
     },
     {
@@ -458,8 +460,9 @@ BATCH_7_9 = [
             "exam_questions": ["Name the brown gas formed when copper reacts with concentrated nitric acid"],
         },
         "simulation": {"engine_item_id": "hno3c", "interactions": [],
-                       "observable_effects": [], "reaction_conditions": [],
-                       "risk_level": "High (oxidiser, corrosive, toxic fumes): teacher-only", "modelled": False},
+                       "observable_effects": ["Teacher-only warning on every pour"], "reaction_conditions": [],
+                       "risk_level": "High (oxidiser, corrosive, toxic fumes): teacher-only", "modelled": False,
+                       "unmodelled_reason": "an oxidising acid: metals give NO₂, not hydrogen, so the engine's dilute-acid rules must not apply"},
         "sources": ["hno3_merck", "hno3_inrs", "hno3_chemlab", "pictograms"],
     },
     {
@@ -804,9 +807,10 @@ BATCH_7_9 = [
             "wassce_relevance": ["Tests for elements in organic compounds; fertilisers"],
             "exam_questions": ["How would you show that urea contains nitrogen?"],
         },
-        "simulation": {"engine_item_id": "urea", "interactions": [],
-                       "observable_effects": [], "reaction_conditions": [],
-                       "risk_level": "Very low", "modelled": False},
+        "simulation": {"engine_item_id": "urea", "interactions": [
+            {"with": "water", "type": "dissolving (endothermic)", "kind": "instant", "equation": "CO(NH₂)₂(s) → CO(NH₂)₂(aq)", "delta_h_kj_per_mol": 15.2, "status": "validated (engine test)"}],
+                       "observable_effects": ["Water cools as it dissolves"], "reaction_conditions": [],
+                       "risk_level": "Very low"},
         "sources": ["urea_sigma", "urea_sigma_eu"],
     },
     {
@@ -856,9 +860,11 @@ BATCH_7_9 = [
             "wassce_relevance": ["Tests for functional groups (extension)"],
             "exam_questions": ["What is observed when Brady's reagent is added to propanone?"],
         },
-        "simulation": {"engine_item_id": "brady", "interactions": [],
-                       "observable_effects": [], "reaction_conditions": [],
-                       "risk_level": "Moderate (corrosive): teacher-prepared", "modelled": False},
+        "simulation": {"engine_item_id": "brady", "interactions": [
+            {"with": "CHEM-0025", "type": "condensation", "kind": "instant", "equation": "(CH₃)₂C=O + 2,4-DNPH → orange-yellow hydrazone(s) + H₂O", "status": "validated (engine test)"}],
+                       "observable_effects": ["Orange-yellow precipitate with carbonyl compounds"], "reaction_conditions": [],
+                       "risk_level": "Moderate (corrosive): teacher-prepared", "modelled": False,
+                       "unmodelled_reason": "the phosphoric acid content (pH) is not modelled"},
         "sources": ["dnph_sigma_sol", "dnph_rsc", "dnph_wetted", "pictograms"],
     },
 ]

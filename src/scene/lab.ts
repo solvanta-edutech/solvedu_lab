@@ -689,6 +689,7 @@ export class LabScene {
     this.bubbles.instanceMatrix.needsUpdate = true;
 
     // Precipitate particles drift down and settle
+    (this.precip.material as THREE.MeshStandardMaterial).color.set(r.precipitateColor);
     const want = Math.min(220, Math.round(r.solids.precipitate * 44000));
     while (this.precipShown < want) {
       const a = Math.random() * Math.PI * 2;

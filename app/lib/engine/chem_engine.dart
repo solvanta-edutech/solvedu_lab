@@ -96,6 +96,7 @@ class LabReadings {
     required this.caco3,
     required this.cu,
     required this.precipitate,
+    this.precipitateColor = 0xFF8EC5F0,
   });
 
   final double volumeMl;
@@ -109,6 +110,9 @@ class LabReadings {
   final double caco3;
   final double cu;
   final double precipitate;
+
+  /// Colour of the main precipitate (for drawing the particles).
+  final int precipitateColor;
 
   bool get hasLiquid => volumeMl > 0;
 }
@@ -167,6 +171,8 @@ bool addItem(Vessel v, LabItem item, double t) {
     v.note(t, 'The solid sits in an empty beaker. Add a liquid to see any '
         'reaction.', ObsKind.info);
   }
+  final caution = item.caution;
+  if (caution != null) v.note(t, '⚠ $caution', ObsKind.warning);
   if (!item.modelled) {
     v.note(
         t,
@@ -379,6 +385,8 @@ LabReadings readings(Vessel v) {
   for (final c in labColours) {
     final m = litres > 0 ? v.amount(c.species) / litres : 0.0;
     if (m <= c.minM) continue;
+    final needs = c.withSpecies;
+    if (needs != null && !(v.amount(needs) > _eps)) continue;
     final w = math.min(1.0, m / c.fullM);
     color = _mix(color, c.color, 0.35 + 0.65 * w);
     alpha = math.max(alpha, 0.45 + 0.35 * w);
@@ -395,11 +403,22 @@ LabReadings readings(Vessel v) {
       label = range.label;
     }
   }
-  final precipitate = v.amount('Cu(OH)2(s)');
-  if (precipitate > 1e-5) {
-    color = _mix(color, 0xFF8EC5F0, 0.5);
+  // Precipitates: the largest one sets the cloudiness colour and label.
+  var precipitate = 0.0;
+  PrecipitateColour? top;
+  var topN = 0.0;
+  for (final pc in labPrecipitates) {
+    final n = v.amount(pc.species);
+    precipitate += n;
+    if (n > 1e-5 && n > topN) {
+      top = pc;
+      topN = n;
+    }
+  }
+  if (top != null) {
+    color = _mix(color, top.color, 0.5);
     alpha = math.max(alpha, 0.8);
-    label = '$label, cloudy pale blue precipitate';
+    label = '$label, cloudy ${top.label} precipitate';
   }
   final bubbleRate = v.gasRate.values.fold<double>(0, (a, b) => a + b);
   return LabReadings(
@@ -414,6 +433,7 @@ LabReadings readings(Vessel v) {
     caco3: v.amount('CaCO3(s)'),
     cu: v.amount('Cu(s)'),
     precipitate: precipitate,
+    precipitateColor: top?.color ?? 0xFF8EC5F0,
   );
 }
 

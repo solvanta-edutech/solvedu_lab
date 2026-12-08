@@ -219,4 +219,115 @@ void main() {
       expect(v.observations.any((o) => o.text.contains('no verified data for I- with H+')), isTrue);
     });
   });
+
+  // Same checks as tests/chemistry.test.ts ("Batch 2 and Batches 7–9 reactions").
+  group('Batch 2 and Batches 7–9 reactions', () {
+    String label(Vessel v) => readings(v).colourLabel;
+
+    test('the app reaction data matches the web reactions.json exactly', () {
+      final web = jsonDecode(File('../src/data/reactions.json').readAsStringSync()) as Map<String, dynamic>;
+      final rx = (web['reactions'] as List).cast<Map<String, dynamic>>();
+      expect(labReactions.map((r) => r.id).toList(), rx.map((r) => r['id']).toList());
+      Map<String, double> m(Object? o) =>
+          {for (final e in (o as Map<String, dynamic>).entries) e.key: (e.value as num).toDouble()};
+      for (final w in rx) {
+        final r = labReactions.firstWhere((x) => x.id == w['id']);
+        expect(r.reactants, m(w['reactants']), reason: r.id);
+        expect(r.products, m(w['products']), reason: r.id);
+        expect(r.deltaHkJ, (w['deltaH_kJ'] as num).toDouble(), reason: r.id);
+        expect(r.mode.name, w['mode'], reason: r.id);
+        if (w.containsKey('rateK')) expect(r.rateK, (w['rateK'] as num).toDouble(), reason: r.id);
+      }
+      expect(labSpectators.toList()..sort(), (web['spectators'] as List).cast<String>().toList()..sort());
+      expect(labNoReaction.map((p) => '${p.$1}|${p.$2}').toList(),
+          (web['noReaction'] as List).map((p) => '${p[0]}|${p[1]}').toList());
+      expect(labColours.map((c) => '${c.species}|${c.label}|${c.withSpecies}').toList(),
+          (web['colours'] as List).map((c) => '${c['species']}|${c['label']}|${c['with']}').toList());
+      expect(labPrecipitates.map((p) => p.species).toList(),
+          (web['precipitates'] as List).map((p) => p['species']).toList());
+    });
+
+    test('acidified permanganate is decolourised by iron(II), then purple in excess', () {
+      final v = Vessel();
+      addItem(v, item('fas'), 0);
+      addItem(v, item('kmno4'), 1);
+      run(v, .5, 1);
+      expect(v.amount('MnO4-'), lessThan(1e-9));
+      expect(v.amount('Fe3+'), closeTo(0.001, 1e-6));
+      expect(label(v), 'pale yellow');
+      addItem(v, item('kmno4'), 2);
+      run(v, .5, 2);
+      expect(label(v), 'purple');
+    });
+
+    test('iodometry: iodine from KI, blue-black with starch, cleared by thiosulphate', () {
+      final v = Vessel();
+      addItem(v, item('h2so4b'), 0);
+      addItem(v, item('ki'), 1);
+      addItem(v, item('kmno4'), 2);
+      run(v, .5, 2);
+      expect(v.amount('I2(aq)'), closeTo(0.0005, 1e-6));
+      expect(label(v), 'yellow-brown');
+      addItem(v, item('starch'), 3);
+      expect(label(v), 'blue-black');
+      addItem(v, item('thio'), 4);
+      run(v, .5, 4);
+      expect(v.amount('I2(aq)'), lessThan(1e-9));
+      expect(label(v), 'colourless');
+    });
+
+    test('permanganate and oxalic acid react only slowly when cold', () {
+      final v = Vessel();
+      addItem(v, item('h2so4b'), 0);
+      addItem(v, item('oxa'), 0);
+      addItem(v, item('kmno4'), 0);
+      run(v, 1);
+      final after1 = v.amount('MnO4-');
+      expect(after1, greaterThan(0.00019));
+      run(v, 60, 1);
+      expect(v.amount('MnO4-'), lessThan(after1));
+    });
+
+    test('thiosulphate and acid give a pale yellow sulphur precipitate', () {
+      final v = Vessel();
+      addItem(v, item('thio'), 0);
+      addItem(v, item('h2so4b'), 0);
+      run(v, 60);
+      final r = readings(v);
+      expect(r.precipitate, greaterThan(1e-5));
+      expect(r.colourLabel, contains('cloudy pale yellow precipitate'));
+      expect(r.precipitateColor, 0xFFF2E6A0);
+    });
+
+    test('anhydrous calcium chloride warms the water; urea cools it', () {
+      final hot = Vessel();
+      addItem(hot, item('water'), 0);
+      addItem(hot, item('cacl2'), 0);
+      run(hot, .1);
+      expect(hot.tempC, greaterThan(26.5));
+      final cold = Vessel();
+      addItem(cold, item('water'), 0);
+      addItem(cold, item('urea'), 0);
+      run(cold, .1);
+      expect(cold.tempC, lessThan(24.8));
+    });
+
+    test("Brady's reagent gives an orange-yellow precipitate with propanone", () {
+      final v = Vessel();
+      addItem(v, item('acetone'), 0);
+      addItem(v, item('brady'), 1);
+      run(v, .5, 1);
+      expect(readings(v).colourLabel, contains('orange-yellow precipitate'));
+    });
+
+    test('teacher-only warning; conc. nitric acid never makes hydrogen with magnesium', () {
+      final v = Vessel();
+      addItem(v, item('water'), 0);
+      addItem(v, item('hno3c'), 1);
+      addItem(v, item('mg'), 2);
+      run(v, 5, 2);
+      expect(v.observations.any((o) => o.kind == ObsKind.warning && o.text.contains('teacher-only')), isTrue);
+      expect(v.lastGasAt['H2(g)'], isNull);
+    });
+  });
 }

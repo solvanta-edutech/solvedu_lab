@@ -3302,7 +3302,7 @@
             "type": "acidifying (no reaction alone)",
             "kind": "none",
             "equation": "—",
-            "status": "not modelled yet"
+            "status": "validated (engine no-reaction pair)"
           }
         ],
         "observable_effects": [
@@ -3536,11 +3536,18 @@
         "engine_item_id": "oxs",
         "interactions": [
           {
+            "with": "water",
+            "type": "dissolving",
+            "kind": "instant",
+            "equation": "H₂C₂O₄·2H₂O → H₂C₂O₄(aq)",
+            "status": "validated (engine test)"
+          },
+          {
             "with": "CHEM-0020",
             "type": "redox",
             "kind": "slow (needs heat)",
-            "equation": "2MnO₄⁻ + 5C₂O₄²⁻ + 16H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O",
-            "status": "not modelled yet"
+            "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O",
+            "status": "partly modelled (slow when cold; no heating or Mn²⁺ autocatalysis yet)"
           }
         ],
         "observable_effects": [],
@@ -3548,7 +3555,8 @@
           "Titration done at 60–70 °C"
         ],
         "risk_level": "Moderate (harmful; serious eye damage)",
-        "modelled": false
+        "modelled": false,
+        "unmodelled_reason": "pH of a weak diprotic acid needs an equilibrium solver (not built yet)"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -3734,15 +3742,18 @@
             "type": "redox",
             "kind": "slow (needs heat)",
             "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O",
-            "status": "not modelled yet"
+            "status": "partly modelled (slow when cold; no heating or Mn²⁺ autocatalysis yet)"
           }
         ],
-        "observable_effects": [],
+        "observable_effects": [
+          "Decolourises acidified permanganate slowly when cold"
+        ],
         "reaction_conditions": [
           "60–70 °C, acidified"
         ],
         "risk_level": "Low",
-        "modelled": false
+        "modelled": false,
+        "unmodelled_reason": "pH of a weak diprotic acid needs an equilibrium solver (not built yet)"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -3959,19 +3970,29 @@
         "engine_item_id": "fass",
         "interactions": [
           {
+            "with": "water",
+            "type": "dissolving",
+            "kind": "instant",
+            "equation": "(NH₄)₂Fe(SO₄)₂·6H₂O → Fe²⁺ + 2NH₄⁺ + 2SO₄²⁻",
+            "status": "validated (engine test)"
+          },
+          {
             "with": "CHEM-0020",
             "type": "redox",
             "kind": "instant",
             "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O",
-            "status": "not modelled yet"
+            "status": "validated (engine test, after acidifying)"
           }
         ],
-        "observable_effects": [],
+        "observable_effects": [
+          "Dissolves to a pale green solution"
+        ],
         "reaction_conditions": [
           "Room temperature, acidified"
         ],
         "risk_level": "Low to moderate (irritant)",
-        "modelled": false
+        "modelled": false,
+        "unmodelled_reason": "pH of the salt in water (hydrolysis, pH ≈ 3.5) is not modelled"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -4055,15 +4076,15 @@
       "category": "C Salts",
       "physical_state": "Liquid",
       "appearance": "Very pale green, clear liquid",
-      "concentration": "0.1 mol/dm³ (39.2 g hexahydrate per dm³, calculated), made up in dilute sulphuric acid",
+      "concentration": "0.1 mol/dm³ (39.2 g hexahydrate per dm³, calculated), made up in 1.0 mol/dm³ sulphuric acid (EduLabs recipe)",
       "properties": {
         "density_g_per_ml": {
           "value": "≈1.04",
           "basis": "calculated from composition; not measured"
         },
         "pH": {
-          "value": "strongly acidic (contains sulphuric acid); value not verified",
-          "basis": "unverified"
+          "value": "≈0 (calculated for the 1.0 mol/dm³ sulphuric acid in the EduLabs recipe)",
+          "basis": "calculated, strong acid"
         },
         "solubility": "Fully miscible with water",
         "odour": "Odourless"
@@ -4204,15 +4225,16 @@
             "type": "redox",
             "kind": "instant",
             "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O",
-            "status": "not modelled yet"
+            "status": "validated (engine test)"
           }
         ],
-        "observable_effects": [],
+        "observable_effects": [
+          "Decolourises acidified permanganate"
+        ],
         "reaction_conditions": [
           "Room temperature, acidified"
         ],
-        "risk_level": "Low to moderate (irritant, acidic)",
-        "modelled": false
+        "risk_level": "Low to moderate (irritant, acidic)"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -4460,11 +4482,20 @@
       },
       "simulation": {
         "engine_item_id": "kmno4s",
-        "interactions": [],
-        "observable_effects": [],
+        "interactions": [
+          {
+            "with": "water",
+            "type": "dissolving",
+            "kind": "instant",
+            "equation": "KMnO₄ → K⁺ + MnO₄⁻",
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "Purple solution"
+        ],
         "reaction_conditions": [],
-        "risk_level": "High (oxidiser, corrosive, reproductive hazard): teacher-only",
-        "modelled": false
+        "risk_level": "High (oxidiser, corrosive, reproductive hazard): teacher-only"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -4684,14 +4715,14 @@
             "type": "redox",
             "kind": "instant",
             "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O",
-            "status": "not modelled yet"
+            "status": "validated (engine test)"
           },
           {
             "with": "CHEM-0016",
             "type": "redox",
             "kind": "slow (needs heat)",
             "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O",
-            "status": "not modelled yet"
+            "status": "partly modelled (slow when cold; no heating yet)"
           }
         ],
         "observable_effects": [
@@ -4912,7 +4943,7 @@
             "type": "redox",
             "kind": "instant",
             "equation": "2MnO₄⁻ + 10I⁻ + 16H⁺ → 2Mn²⁺ + 5I₂ + 8H₂O",
-            "status": "not modelled yet"
+            "status": "validated (engine test)"
           }
         ],
         "observable_effects": [],
@@ -5108,7 +5139,7 @@
             "type": "redox",
             "kind": "instant",
             "equation": "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻",
-            "status": "not modelled yet"
+            "status": "validated (engine test)"
           }
         ],
         "observable_effects": [],
@@ -5291,7 +5322,7 @@
             "type": "complex",
             "kind": "colour",
             "equation": "starch + I₃⁻ → blue-black",
-            "status": "not modelled yet"
+            "status": "validated (engine colour table)"
           }
         ],
         "observable_effects": [],
@@ -5504,14 +5535,14 @@
             "type": "redox",
             "kind": "instant",
             "equation": "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻",
-            "status": "not modelled yet"
+            "status": "validated (engine test)"
           },
           {
             "with": "CHEM-0023",
             "type": "complex",
             "kind": "colour",
             "equation": "starch + I₃⁻ → blue-black",
-            "status": "not modelled yet"
+            "status": "validated (engine colour table)"
           }
         ],
         "observable_effects": [
@@ -6659,11 +6690,21 @@
       },
       "simulation": {
         "engine_item_id": "cacl2",
-        "interactions": [],
-        "observable_effects": [],
+        "interactions": [
+          {
+            "with": "water",
+            "type": "dissolving (exothermic)",
+            "kind": "instant",
+            "equation": "CaCl₂ → Ca²⁺ + 2Cl⁻",
+            "delta_h_kj_per_mol": -81.3,
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "Water warms as it dissolves"
+        ],
         "reaction_conditions": [],
-        "risk_level": "Low to moderate (eye irritant)",
-        "modelled": false
+        "risk_level": "Low to moderate (eye irritant)"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -6894,11 +6935,20 @@
       },
       "simulation": {
         "engine_item_id": "hclc",
-        "interactions": [],
-        "observable_effects": [],
+        "interactions": [
+          {
+            "with": "any",
+            "type": "strong acid",
+            "kind": "instant",
+            "equation": "as dilute HCl (H⁺ + Cl⁻)",
+            "status": "validated (engine acid rules); heat of dilution not modelled"
+          }
+        ],
+        "observable_effects": [
+          "Teacher-only warning on every pour"
+        ],
         "reaction_conditions": [],
-        "risk_level": "High (corrosive, fuming): teacher-only",
-        "modelled": false
+        "risk_level": "High (corrosive, fuming): teacher-only"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -7129,10 +7179,13 @@
       "simulation": {
         "engine_item_id": "hno3c",
         "interactions": [],
-        "observable_effects": [],
+        "observable_effects": [
+          "Teacher-only warning on every pour"
+        ],
         "reaction_conditions": [],
         "risk_level": "High (oxidiser, corrosive, toxic fumes): teacher-only",
-        "modelled": false
+        "modelled": false,
+        "unmodelled_reason": "an oxidising acid: metals give NO₂, not hydrogen, so the engine's dilute-acid rules must not apply"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -8473,11 +8526,21 @@
       },
       "simulation": {
         "engine_item_id": "urea",
-        "interactions": [],
-        "observable_effects": [],
+        "interactions": [
+          {
+            "with": "water",
+            "type": "dissolving (endothermic)",
+            "kind": "instant",
+            "equation": "CO(NH₂)₂(s) → CO(NH₂)₂(aq)",
+            "delta_h_kj_per_mol": 15.2,
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "Water cools as it dissolves"
+        ],
         "reaction_conditions": [],
-        "risk_level": "Very low",
-        "modelled": false
+        "risk_level": "Very low"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -8675,11 +8738,22 @@
       },
       "simulation": {
         "engine_item_id": "brady",
-        "interactions": [],
-        "observable_effects": [],
+        "interactions": [
+          {
+            "with": "CHEM-0025",
+            "type": "condensation",
+            "kind": "instant",
+            "equation": "(CH₃)₂C=O + 2,4-DNPH → orange-yellow hydrazone(s) + H₂O",
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "Orange-yellow precipitate with carbonyl compounds"
+        ],
         "reaction_conditions": [],
         "risk_level": "Moderate (corrosive): teacher-prepared",
-        "modelled": false
+        "modelled": false,
+        "unmodelled_reason": "the phosphoric acid content (pH) is not modelled"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
