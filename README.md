@@ -110,6 +110,25 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.13: full-screen bench
+
+The 3D lab now fills the whole window, and the side panel is gone. Its controls appear as floating cards that you open by tapping things in the lab:
+
+- a **bottle** opens Reagents (with its label and the Add button)
+- the **hot plate, tripod or water bath** opens Heating
+- a **meter probe** opens Meters
+- the **test-tube rack** opens Separation
+- the **burette tube** opens Measure, as well as the eye-level reading view
+
+A dock along the bottom opens any card directly (Reagents, Measure, Heat, Meters, Separate, Vessel, Seen, Notebook, Safety, Green). Press Esc or ✕ to close a card.
+
+Other changes:
+- The guided practical sits in a small card at the top left. It collapses to show only the current step.
+- A chip at the bottom left shows the working vessel's volume, temperature and colour. Tap it to open the vessel's readings, gas tests, Undo and Dispose.
+- Each new observation appears briefly over the scene.
+- ⛶ switches the browser to true full screen.
+- On a phone, cards open as a bottom sheet.
+
 ## v0.12: Phase 2d, separation
 
 Collect the kit from the equipment store, then use the **Separation** panel:

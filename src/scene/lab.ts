@@ -15,6 +15,7 @@ import { BENCH_ORIGIN, BENCH_SCALE, colliders, roomAt, SPOTS, type RoomId } from
 
 export type { InfoKey };
 export type ViewMode = "bench" | "walk";
+export type ToolKey = "heating" | "meters" | "separation" | "instruments";
 export type TubeId = "tube0" | "tube1" | "tube2" | "tube3" | "tube4";
 export type VesselId = "beaker" | "flask" | TubeId;
 export const TUBE_IDS: TubeId[] = ["tube0", "tube1", "tube2", "tube3", "tube4"];
@@ -117,8 +118,14 @@ export class LabScene {
   private tripod = new THREE.Group();
   private bath = new THREE.Group();
   private placeOf: Record<"beaker" | "flask", Place> = { beaker: "bench", flask: "bench" };
-  readonly rack = new TubeRack();
+  readonly rack = (() => {
+    const r = new TubeRack();
+    r.group.userData.tool = "separation";
+    return r;
+  })();
   onTube: (k: number) => void = () => {};
+  /** A tap on a piece of bench kit that has its own controls (hot plate, bath, meter probes, tube rack). */
+  onTool: (tool: ToolKey) => void = () => {};
   private beakerTarget = BEAKER_POS.clone();
   /** pH and conductivity probes dipped into the working vessel. */
   private probes: { ph: THREE.Group; cond: THREE.Group } = { ph: new THREE.Group(), cond: new THREE.Group() };
@@ -576,6 +583,7 @@ export class LabScene {
       }
     });
     this.hotplate.add(hp);
+    for (const g of [this.hotplate, this.tripod, this.bath]) g.userData.tool = "heating";
     this.hotplate.visible = false;
     this.root.add(this.hotplate);
     // Tripod and gauze over the Bunsen burner, sized for the bench beaker.
@@ -611,6 +619,7 @@ export class LabScene {
     };
     this.probes.ph = mk("#2b3a46", "#cfe8ff"); // glass bulb electrode
     this.probes.cond = mk("#9aa5ae", "#555"); // conductivity cell
+    this.probes.ph.userData.tool = this.probes.cond.userData.tool = "meters";
   }
 
   /** Show the probes of the meters that have been collected (in the working vessel). */
@@ -891,6 +900,7 @@ export class LabScene {
       else if (hit.userData.isBeaker) this.onBeaker();
       else if (hit.userData.info) this.onInfo(hit.userData.info);
       else if (hit.userData.isBurner) this.onBurner();
+      else if (hit.userData.tool) this.onTool(hit.userData.tool);
     });
     el.addEventListener("pointermove", (e) => {
       if (this.mode === "walk" && this.dragging) {
@@ -939,12 +949,18 @@ export class LabScene {
   private pick(e: PointerEvent): THREE.Object3D | null {
     this.ray(e);
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
-    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
+    const kit = [this.hotplate, this.tripod, this.bath, this.probes.ph, this.probes.cond].filter((g) => g.visible);
+    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
     const hits = this.raycaster.intersectObjects(targets, true);
+    // A meter probe stands inside the glass: let a tap on it win over the vessel wall in front.
+    for (const h of hits) {
+      if (!shown(h.object)) continue;
+      for (let o: THREE.Object3D | null = h.object; o; o = o.parent) if (o === this.probes.ph || o === this.probes.cond) return o;
+    }
     for (const h of hits) {
       if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined) o = o.parent;
+      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined && !o.userData.tool) o = o.parent;
       if (o) return o;
     }
     return null;

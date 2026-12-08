@@ -11,6 +11,7 @@ import { InstrumentPanel } from "./ui/instruments";
 import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
 import { isTube, LabScene, TRAY_SLOTS, TUBE_IDS, type InfoKey, type Place, type VesselId } from "./scene/lab";
+import { Immersive } from "./ui/immersive";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Residue } from "./engine/separation";
 import { APPARATUS } from "./scene/world";
 import { ROOMS, STOCK_UNITS } from "./scene/layout";
@@ -123,6 +124,7 @@ function setActive(id: VesselId) {
   if (id === activeId) return;
   activeId = id;
   vessel = vessels[id];
+  ui.mute();
   scene.setActiveVessel(id);
   panel.setVesselName(vesselName(id));
   instruments.setTarget(vesselName(id));
@@ -162,6 +164,7 @@ function showInfo(key: InfoKey) {
   note(INFO_TEXT[key]);
   recorder.log(t, "safety-info", { item: key });
   if (key === "notebook") {
+    ui.open("notebook");
     const nb = $<HTMLTextAreaElement>("nb");
     nb.scrollIntoView({ behavior: "smooth", block: "center" });
     nb.focus();
@@ -761,7 +764,20 @@ const panel = new Panel(items, {
   },
 });
 
-const scene = new LabScene($("stage"), items, select, add, showInfo, () => setBurner(!burnerOn));
+/* ---------- full-screen bench: floating cards instead of a side panel ---------- */
+const ui = new Immersive();
+const scene = new LabScene(
+  $("stage"),
+  items,
+  (id) => {
+    select(id);
+    ui.open("reagent");
+  },
+  add,
+  showInfo,
+  () => setBurner(!burnerOn),
+);
+scene.onTool = (tool) => ui.toggle(tool);
 
 scene.onBeaker = () => (activeId === "beaker" ? void add() : setActive("beaker"));
 scene.onFlask = () => (activeId === "flask" ? void add() : setActive("flask"));
@@ -772,6 +788,7 @@ scene.onTube = (k) => {
 };
 scene.onBuretteTap = () => instruments.tapDrop();
 scene.onBuretteTube = () => {
+  ui.open("instruments");
   if (scene.focusMeniscus(set.burette.scale)) {
     note(set.burette.readsTop() ? "Eye level with the meniscus. Dark solution: read the TOP of the meniscus." : "Eye level with the meniscus. Read the bottom of the meniscus.");
     recorder.log(t, "read-burette-eye-level", {});
@@ -787,6 +804,8 @@ const hud = new Hud($("stage"), scene.walker, {
   setMode: (mode) => (mode === "bench" ? scene.goTo("bench") : scene.setMode("walk")),
 });
 scene.onPlace = (room, mode) => {
+  document.body.classList.toggle("walking", mode === "walk");
+  if (mode === "walk") ui.close();
   const name = ROOMS.find((r) => r.id === room)?.name ?? "Corridor";
   hud.setPlace(mode === "bench" ? "Your bench" : name, mode === "walk");
   if (mode === "walk") recorder.log(t, "enter-room", { room: room ?? "none" });
@@ -889,6 +908,11 @@ function loop(now: number) {
   const rb = activeId === "beaker" ? r : readings(vessels.beaker, data);
   const rf = activeId === "flask" ? r : readings(vessels.flask, data);
   if (frameCount % 6 === 0) {
+    ui.setReadout(
+      `<span class="sw" style="background:${r.hasLiquid ? r.liquidColor : "transparent"}"></span><b>${vesselName(activeId)}</b>` +
+        `<span>${vessel.volumeMl.toFixed(1)} cm³</span><span>${r.tempC.toFixed(1)} °C</span>` +
+        `<span class="dim">${r.hasLiquid ? r.colourLabel : "empty"}${r.bubbleRate > 0 ? " · bubbling" : ""}${r.boiling ? " · boiling" : ""}</span>`,
+    );
     updateMeters(r.pH);
     updateLayers();
   }

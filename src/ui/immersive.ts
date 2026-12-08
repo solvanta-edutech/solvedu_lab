@@ -1,0 +1,176 @@
+/**
+ * Full-screen bench: the 3D lab fills the window and the old side panel becomes
+ * floating cards. A card opens when the learner taps the matching kit in the
+ * scene (a bottle, the burette, the hot plate, a meter probe, the tube rack) or a
+ * button in the dock. The guided practical sits in its own small card that
+ * collapses to the current step, and each new observation shows briefly as a toast.
+ */
+export type CardKey =
+  | "safety"
+  | "reagent"
+  | "instruments"
+  | "heating"
+  | "meters"
+  | "separation"
+  | "vessel"
+  | "observations"
+  | "notebook"
+  | "green";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+export class Immersive {
+  current: CardKey | null = null;
+  private toastTimer = 0;
+  private panel = $("panel");
+
+  constructor() {
+    document.body.classList.add("immersive");
+    this.buildGuide();
+    this.panel.hidden = true;
+    $("card-x").onclick = () => this.close();
+    document.querySelectorAll<HTMLButtonElement>("#dock [data-open]").forEach((b) => {
+      b.onclick = () => this.toggle(b.dataset.open as CardKey);
+    });
+    $("readout").onclick = () => this.toggle("vessel");
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.current) this.close();
+    });
+    this.watchObservations();
+    this.setupFullscreen();
+  }
+
+  /** Show one card (closing any other). */
+  open(key: CardKey) {
+    let title = "";
+    this.panel.querySelectorAll<HTMLElement>("[data-card]").forEach((el) => {
+      const on = el.dataset.card === key;
+      el.hidden = !on;
+      // The card's own header names it, so the first section's heading would repeat it.
+      el.classList.toggle("lead", on && !title);
+      if (on && !title) title = el.dataset.title ?? "";
+    });
+    if (this.narrow()) this.setGuide(false);
+    $("card-title").textContent = title;
+    this.panel.hidden = false;
+    this.panel.scrollTop = 0;
+    this.panel.dataset.card = key;
+    this.current = key;
+    document.querySelectorAll<HTMLButtonElement>("#dock [data-open]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.open === key)));
+    // The scene's own info card and a tool card should not sit on top of each other.
+    const info = document.getElementById("hud-card");
+    if (info) info.hidden = true;
+  }
+
+  close() {
+    this.panel.hidden = true;
+    this.current = null;
+    document.querySelectorAll<HTMLButtonElement>("#dock [data-open]").forEach((b) => b.setAttribute("aria-pressed", "false"));
+  }
+
+  toggle(key: CardKey) {
+    if (this.current === key) this.close();
+    else this.open(key);
+  }
+
+  /** Short message over the scene, e.g. the newest observation. */
+  toast(text: string, kind: "info" | "warning" = "info") {
+    const t = $("toast");
+    t.textContent = text;
+    t.className = `toast ${kind}`;
+    t.hidden = false;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => (t.hidden = true), kind === "warning" ? 5200 : 3800);
+  }
+
+  /** The compact readings chip over the scene. */
+  setReadout(html: string) {
+    $("readout").innerHTML = html;
+  }
+
+  /** Move the practical out of the panel into a floating card that collapses to the current step. */
+  private buildGuide() {
+    const sec = this.panel.querySelector<HTMLElement>('[data-card="practical"]');
+    if (!sec) return;
+    const guide = document.createElement("div");
+    guide.className = "guide collapsed";
+    guide.id = "guide";
+    guide.innerHTML = `<button class="guide-head" id="guide-head" aria-expanded="false" title="Show or hide the practical's steps">
+      <span aria-hidden="true">📋</span><span class="guide-step" id="guide-step">Free practice</span><span class="chev" aria-hidden="true">▾</span></button>
+      <div class="guide-body" id="guide-body"></div>`;
+    this.panel.parentElement!.appendChild(guide);
+    sec.querySelector("h2")?.remove();
+    sec.removeAttribute("data-card");
+    $("guide-body").appendChild(sec);
+    const head = $("guide-head");
+    head.onclick = () => this.setGuide(guide.classList.contains("collapsed"));
+    const sync = () => {
+      const task = $<HTMLSelectElement>("task");
+      const next = document.querySelector("#task-body li.next");
+      const done = document.querySelector("#task-body .done");
+      const label = task.value ? task.selectedOptions[0]?.textContent ?? "" : "";
+      $("guide-step").textContent = !task.value
+        ? "Free practice · choose a practical"
+        : done
+          ? `✅ ${label}: complete`
+          : next
+            ? `Step ${next.textContent?.trim().replace(/^(\d+)\s*/, "$1 · ")}`
+            : label;
+    };
+    new MutationObserver(sync).observe($("task-body"), { childList: true, subtree: true, characterData: true });
+    $("task").addEventListener("change", () => {
+      sync();
+      if ($<HTMLSelectElement>("task").value) this.setGuide(true);
+    });
+    sync();
+  }
+
+  private narrow = () => window.matchMedia("(max-width: 760px)").matches;
+
+  /** Open or collapse the practical card. On a phone only one card shows at a time. */
+  setGuide(open: boolean) {
+    const guide = document.getElementById("guide");
+    if (!guide) return;
+    guide.classList.toggle("collapsed", !open);
+    $("guide-head").setAttribute("aria-expanded", String(open));
+    if (open && this.narrow() && this.current) this.close();
+  }
+
+  private mutedUntil = 0;
+  /** Skip toasts for a moment, e.g. while the list is redrawn for another vessel. */
+  mute(ms = 600) {
+    this.mutedUntil = performance.now() + ms;
+  }
+
+  /** The newest observation (top of the list) also appears briefly over the scene. */
+  private watchObservations() {
+    const obs = $("obs");
+    let last = obs.firstElementChild?.textContent ?? "";
+    new MutationObserver(() => {
+      const top = obs.firstElementChild as HTMLElement | null;
+      const text = top?.textContent ?? "";
+      if (text === last) return;
+      last = text;
+      if (!top || performance.now() < this.mutedUntil) return;
+      const body = top.cloneNode(true) as HTMLElement;
+      body.querySelector(".t")?.remove();
+      this.toast(body.textContent?.trim() ?? "", top.classList.contains("warning") ? "warning" : "info");
+    }).observe(obs, { childList: true });
+  }
+
+  private setupFullscreen() {
+    const b = $("fs-btn");
+    if (!document.fullscreenEnabled) {
+      b.hidden = true;
+      return;
+    }
+    b.onclick = () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.documentElement.requestFullscreen().catch(() => {});
+    };
+    document.addEventListener("fullscreenchange", () => {
+      b.textContent = document.fullscreenElement ? "🗗" : "⛶";
+      b.title = document.fullscreenElement ? "Leave full screen" : "Full screen";
+    });
+  }
+}
