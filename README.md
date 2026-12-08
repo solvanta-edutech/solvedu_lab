@@ -110,6 +110,16 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.8: walkable lab (Phase 1): main lab, stockroom and equipment store
+
+The bench now stands in a real-scale building (1 unit = 1 m) that you can walk around.
+
+- **Moving:** press "Walk around", then use WASD or the arrow keys (computer) or the joystick (phone), and drag to look around. Tap the floor to walk there, or use the go-to buttons (My bench, Stockroom, Equipment, Safety, Fume cupboards). Routes go round benches and through doorways (grid A* path-finding with collisions, in `src/scene/collide.ts`).
+- **Main lab:** your bench (the detailed bench scene, unchanged), a side bench for apparatus, four island benches with sinks, gas taps and stools, two fume cupboards, a safety station (eyewash, safety shower, CO₂ extinguisher, fire blanket, first aid, exit) and write-up desks.
+- **Stockroom:** the 26 stockroom bottles at their real container sizes, with their GHS labels, stored by hazard: acids (corrosives cabinet), flammables (yellow cabinet), oxidisers, salts/bases/standards, indicators/test reagents. Tap a bottle to see its pictograms, H statements and storage, then carry it to your bench tray (6 at most), or put it back.
+- **Equipment store:** 27 items of apparatus in four glass-fronted cupboards (titration and volumetric, heating and measuring, instruments, separation and organic; `src/data/apparatus.json`). Collect what you need; it is set out on the side bench. The burette, pipettes and cylinders in the Measuring instruments panel, the thermometer reading and the balance now work only once collected. Other apparatus can be collected and examined; using it at the bench is Phase 2.
+- **Next:** Phase 2 makes the apparatus work at the bench; Phase 3 adds a clinical and analytical instruments room behind the closed door.
+
 ## v0.7: measuring instruments with real accuracy
 
 Burette, pipettes, measuring cylinders, volumetric flask, thermometer and balance, on the web bench and in the app (same engine, same seeded results).

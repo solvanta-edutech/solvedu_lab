@@ -6,10 +6,12 @@ import { Recorder } from "./engine/recorder";
 import type { Item, ReactionData, Vessel } from "./engine/types";
 import { PRACTICALS, stepContext, type TaskFlags } from "./features/practicals";
 import { GREEN_TIPS, INFO_TEXT, type GreenTally, type PPEKey } from "./features/safety";
-import { isFlammable, portionMassG, withInventory } from "./data/inventory";
+import { assetUrl, isFlammable, portionMassG, recordFor, withInventory } from "./data/inventory";
 import { InstrumentPanel } from "./ui/instruments";
-import { LabScene } from "./scene/lab";
-import type { InfoKey } from "./scene/room";
+import { LabScene, TRAY_SLOTS, type InfoKey } from "./scene/lab";
+import { APPARATUS } from "./scene/world";
+import { ROOMS, STOCK_UNITS } from "./scene/layout";
+import { Hud } from "./ui/hud";
 import { Panel } from "./ui/panel";
 
 const items = withInventory(itemsJson as Item[]);
@@ -206,20 +208,92 @@ recorder.extra = () => ({
 const flameWarning = (item: Item) =>
   `${item.name} is highly flammable (GHS02). P210: keep away from heat, sparks and open flames. Turn the Bunsen burner off before you open it.`;
 
-/** Stockroom bottle currently standing in the stock slot, if any. */
-let stockOut: string | null = null;
+/* ---------- stockroom: bottles carried to the bench tray ---------- */
+/** Bench tray: which stockroom bottle stands in each of the 6 slots. */
+const tray: (string | null)[] = TRAY_SLOTS.map(() => null);
+const onTray = (id: string) => tray.includes(id);
+
+/** Carry a stockroom bottle to your bench. False (with a message) when the tray is full. */
+function takeStock(id: string): boolean {
+  if (onTray(id)) return true;
+  const slot = tray.indexOf(null);
+  const item = items.find((i) => i.id === id)!;
+  if (slot < 0) {
+    const msg = "Your bench tray is full (6 bottles). Put a bottle back in the stockroom first.";
+    note(msg, "warning");
+    hud.flash(msg);
+    return false;
+  }
+  tray[slot] = id;
+  scene.placeStock(id, slot);
+  scene.world.setStockOnShelf(id, false);
+  recorder.log(t, "fetch-stock", { item: id, chemId: item.chemId });
+  note(`${item.name} carried from the stockroom to your bench.`);
+  renderTray();
+  return true;
+}
+
+function returnStock(id: string) {
+  const slot = tray.indexOf(id);
+  if (slot < 0) return;
+  tray[slot] = null;
+  if (selected === id) {
+    selected = null;
+    scene.setSelected(null);
+    panel.setSelected(null);
+  }
+  scene.placeStock(id, null);
+  scene.world.setStockOnShelf(id, true);
+  recorder.log(t, "return-stock", { item: id });
+  renderTray();
+}
+
+/* ---------- equipment store: apparatus collected to the side bench ---------- */
+const collected = new Set<string>();
+
+function takeApparatus(id: string) {
+  const a = APPARATUS.find((x) => x.id === id)!;
+  if (collected.has(id)) return;
+  if (!scene.world.setApparatusOnBench(id, true)) {
+    hud.flash("The side bench is full. Return something to the equipment store first.");
+    return;
+  }
+  collected.add(id);
+  recorder.log(t, "take-apparatus", { item: id });
+  note(`${a.name} collected and set out on the side bench.`);
+  renderTray();
+}
+
+function returnApparatus(id: string) {
+  if (!collected.delete(id)) return;
+  scene.world.setApparatusOnBench(id, false);
+  recorder.log(t, "return-apparatus", { item: id });
+  renderTray();
+}
+
+/** Does the learner have this instrument at the bench? */
+function hasInstrument(kind: "burette" | "pipette" | "cylinder" | "thermometer" | "balance", size?: number) {
+  return APPARATUS.some((a) => collected.has(a.id) && a.instrument === kind && (size === undefined || a.size === undefined || a.size === size || a.id === `pipette${size}`));
+}
+
+function renderTray() {
+  const bottles = tray.filter(Boolean).length;
+  hud.setTray(`On your bench: ${bottles}/6 stockroom bottles · ${collected.size} apparatus`);
+  instruments.setAvailable({
+    burette: hasInstrument("burette"),
+    pipettes: [25, 20].filter((n) => collected.has(`pipette${n}`)),
+    cylinders: [10, 25, 50, 100].filter((n) => collected.has(`cyl${n}`)),
+  });
+  panel.markOnBench([...tray.filter((x): x is string => !!x)]);
+}
 
 const select = (id: string) => {
   if (scene.busy) return;
   // Tapping the selected reagent again keeps it selected, so repeat pours are one tap on "Add".
   if (selected === id) return;
   const item = items.find((i) => i.id === id);
-  // A stockroom bottle is fetched to the stock slot on the bench (replacing the last one fetched).
-  if (item?.shelf === "stock" && stockOut !== id) {
-    stockOut = id;
-    scene.showStock(id);
-    recorder.log(t, "fetch-stock", { item: id, chemId: item.chemId });
-  }
+  // Choosing a stockroom bottle from the list fetches it to the bench tray first.
+  if (item?.shelf === "stock" && !takeStock(id)) return;
   selected = id;
   scene.setSelected(selected);
   panel.setSelected(selected);
@@ -262,7 +336,7 @@ const add = async () => {
   panel.setBusy(true);
   snapshot();
   await scene.pour(item, () => {
-    const mass = portionMassG(item);
+    const mass = hasInstrument("balance") ? portionMassG(item) : null;
     const ok = addItem(vessel, item, data, t, mass !== null ? { shown: `${set.balance.reading(mass)!.toFixed(2)} g on the balance` } : {});
     recorder.log(t, ok ? "pour" : "warning", { item: item.id, volumeMl: item.dispense.volumeMl, accepted: ok });
     afterPour(item, ok);
@@ -288,6 +362,7 @@ const instruments = new InstrumentPanel(items, {
   },
   log: (type, detail) => recorder.log(t, type, detail),
   note,
+  fetch: () => scene.goTo("store"),
 });
 const set = instruments.set;
 recorder.log(0, "instruments", { seed: set.seed });
@@ -327,6 +402,61 @@ const panel = new Panel(items, {
 });
 
 const scene = new LabScene($("stage"), items, select, add, showInfo, () => setBurner(!burnerOn));
+
+/* ---------- walking the building ---------- */
+const hud = new Hud($("stage"), scene.walker, {
+  goTo: (spot) => {
+    recorder.log(t, "walk-to", { spot });
+    scene.goTo(spot);
+  },
+  setMode: (mode) => (mode === "bench" ? scene.goTo("bench") : scene.setMode("walk")),
+});
+scene.onPlace = (room, mode) => {
+  const name = ROOMS.find((r) => r.id === room)?.name ?? "Corridor";
+  hud.setPlace(mode === "bench" ? "Your bench" : name, mode === "walk");
+  if (mode === "walk") recorder.log(t, "enter-room", { room: room ?? "none" });
+};
+
+renderTray();
+// Test hook (headless checks only): ?debug exposes the scene.
+if (new URLSearchParams(location.search).has("debug")) (window as unknown as { __lab: LabScene }).__lab = scene;
+
+const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+scene.onWorldPick = (kind, id) => {
+  if (kind === "stock") {
+    const item = items.find((i) => i.id === id)!;
+    const rec = recordFor(item);
+    const unit = STOCK_UNITS.find((u) => rec && u.categories.includes(rec.category));
+    const pics = (rec?.label.ghs_pictograms ?? []).map((p) => `<img class="ghs" src="${assetUrl(`pictograms/${p}.png`)}" alt="${p}">`).join("");
+    const signal = rec?.label.signal_word && rec.label.signal_word !== "None" ? `<span class="signal ${rec.label.signal_word.toLowerCase()}">${rec.label.signal_word}</span>` : "";
+    const hz = (rec?.label.hazard_statements ?? []).map((h) => `<li><b>${h.code}</b> ${esc(h.text)}</li>`).join("");
+    const body = `<p class="muted small">${esc(item.chemId ?? "")} · ${esc(unit?.name ?? "")}</p>
+      <div class="ghs-row">${pics}${signal}</div>${hz ? `<ul class="hlist">${hz}</ul>` : ""}
+      <p class="small">${esc(rec?.label.storage_information ?? "")}</p>`;
+    const there = onTray(id);
+    hud.showCard(esc(item.name), body, [
+      there
+        ? { label: "↩ Put back on the shelf", run: () => (returnStock(id), hud.hideCard()) }
+        : { label: "Carry to my bench", primary: true, run: () => takeStock(id) && hud.hideCard() },
+      ...(there ? [{ label: "Use it at my bench", primary: true, run: () => (hud.hideCard(), select(id), scene.goTo("bench")) }] : []),
+    ]);
+    recorder.log(t, "inspect-stock", { item: id });
+  } else {
+    const a = APPARATUS.find((x) => x.id === id)!;
+    const status =
+      a.status === "works"
+        ? '<p class="good small">✔ Works at your bench now (Measuring instruments panel).</p>'
+        : '<p class="muted small">You can collect it now; using it at the bench comes in Phase 2.</p>';
+    const there = collected.has(id);
+    hud.showCard(esc(a.name), `<p>${esc(a.use)}</p><p class="small"><b>Safety:</b> ${esc(a.safety)}</p>${status}`, [
+      there
+        ? { label: "↩ Return to the store", run: () => (returnApparatus(id), hud.hideCard()) }
+        : { label: "Collect for my bench", primary: true, run: () => (takeApparatus(id), hud.hideCard()) },
+    ]);
+    recorder.log(t, "inspect-apparatus", { item: id });
+  }
+};
 $<HTMLButtonElement>("burner").addEventListener("click", () => setBurner(!burnerOn));
 panel.setSelected(null);
 
@@ -385,7 +515,11 @@ function loop(now: number) {
     uiAcc = 0;
     panel.update(r, vessel.observations);
     const th = set.thermometer.reading(r.tempC);
-    $("r-temp").textContent = th === null ? "off the scale" : `${th.toFixed(1)} °C`;
+    $("r-temp").textContent = !hasInstrument("thermometer")
+      ? "no thermometer (equipment store)"
+      : th === null
+        ? "off the scale"
+        : `${th.toFixed(1)} °C`;
   }
   if (taskAcc > 0.3) {
     taskAcc = 0;

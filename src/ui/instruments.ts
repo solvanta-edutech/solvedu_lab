@@ -15,6 +15,15 @@ export interface InstrumentHooks {
   deliver(item: Item, trueCm3: number, how: "pipette" | "cylinder" | "burette", shown?: string): boolean;
   log(type: LabEvent["type"], detail: Record<string, unknown>): void;
   note(text: string, kind?: "info" | "warning"): void;
+  /** Walk to the equipment store (from a "collect it first" hint). */
+  fetch(): void;
+}
+
+/** Which instruments the learner has collected from the equipment store. */
+export interface Available {
+  burette: boolean;
+  pipettes: number[];
+  cylinders: number[];
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -27,6 +36,7 @@ export class InstrumentPanel {
   private rows: TitrationRow[] = [];
   private pendingInitial: number | null = null;
   private announced = false;
+  private avail: Available = { burette: false, pipettes: [], cylinders: [] };
 
   constructor(items: Item[], hooks: InstrumentHooks, seed = (Date.now() >>> 0) % 1_000_000) {
     this.items = items;
@@ -51,6 +61,7 @@ export class InstrumentPanel {
     $("bur-drop").onclick = () => this.drop();
     $("bur-init").onclick = () => this.record("initial");
     $("bur-final").onclick = () => this.record("final");
+    $("inst-fetch").onclick = () => this.hooks.fetch();
     $("titr-clear").onclick = () => {
       this.rows = [];
       this.pendingInitial = null;
@@ -73,6 +84,29 @@ export class InstrumentPanel {
 
   private msg(text: string) {
     $("bur-msg").textContent = text;
+  }
+
+  /** Enable only what has been collected; otherwise point to the equipment store. */
+  setAvailable(a: Available) {
+    this.avail = a;
+    const pip = $<HTMLSelectElement>("pip-size");
+    const cyl = $<HTMLSelectElement>("cyl-size");
+    [...pip.options].forEach((o) => (o.disabled = !a.pipettes.includes(this.set.pipettes[Number(o.value)].spec.capacityCm3)));
+    [...cyl.options].forEach((o) => (o.disabled = !a.cylinders.includes(this.set.cylinders[Number(o.value)].spec.capacityCm3)));
+    const firstOk = (sel: HTMLSelectElement) => {
+      if (sel.selectedOptions[0]?.disabled) {
+        const ok = [...sel.options].find((o) => !o.disabled);
+        if (ok) sel.value = ok.value;
+      }
+    };
+    firstOk(pip);
+    firstOk(cyl);
+    $<HTMLButtonElement>("pip-go").disabled = !a.pipettes.length;
+    $<HTMLButtonElement>("cyl-go").disabled = !a.cylinders.length;
+    for (const id of ["bur-fill", "bur-run", "bur-drop", "bur-init", "bur-final"]) $<HTMLButtonElement>(id).disabled = !a.burette;
+    const missing = [!a.pipettes.length && "a pipette", !a.cylinders.length && "a measuring cylinder", !a.burette && "a burette"].filter(Boolean);
+    $("inst-need").hidden = !missing.length;
+    $("inst-need-text").textContent = missing.length ? `Collect ${missing.join(", ")} from the equipment store to use ${missing.length > 1 ? "them" : "it"} here.` : "";
   }
 
   private pipette() {
