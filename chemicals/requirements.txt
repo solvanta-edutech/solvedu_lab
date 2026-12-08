@@ -1,5 +1,8 @@
 # Pinned to the versions the committed inventory was generated with,
-# so CI rebuilds produce the same JSON.
+# so CI rebuilds produce the same JSON. trimesh needs scipy and networkx
+# for normals and connected components.
 trimesh==5.2.2
 pillow==13.0.0
 numpy==2.5.3
+scipy==1.18.1
+networkx==3.7
