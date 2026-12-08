@@ -68,6 +68,24 @@
           <div class="row"><button id="titr-clear">Clear results table</button></div>
           <p class="hint">Burette ±0.10 cm³ (read to 0.05), pipette 25 cm³ ±0.06, cylinders ISO 4788 Class B, thermometer ±1 °C read to 0.5 °C, balance 0.01 g. Each item has its own small calibration error, like real glassware.</p>
         </section>
+        <section id="heating-sec">
+          <h2>Heating <span class="zone">hot plate · Bunsen · water bath</span></h2>
+          <p id="heat-need" class="hint need" hidden><span id="heat-need-text"></span> <button id="heat-fetch" class="link">🧰 Go to the equipment store</button></p>
+          <p class="hint">Where the <b id="heat-vessel">beaker</b> (your working vessel) stands:</p>
+          <div class="place-row" role="group" aria-label="Where the working vessel stands">
+            <button data-place="bench" aria-pressed="true">On the bench</button>
+            <button data-place="hotplate">On the hot plate</button>
+            <button data-place="tripod">On the tripod (Bunsen)</button>
+            <button data-place="bath">In the water bath</button>
+          </div>
+          <div class="inst-row">
+            <label class="small">Hot plate
+              <select id="hp-level"><option value="off">Off</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+            </label>
+            <label class="small">Water bath <input id="bath-set" type="number" min="30" max="95" step="1" value="65" aria-label="Water bath set temperature, °C" /> °C</label>
+          </div>
+          <p id="heat-status" class="hint" aria-live="polite"></p>
+        </section>
         <section>
           <h2>2 · Readings</h2>
           <dl class="readings">

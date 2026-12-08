@@ -39,6 +39,7 @@ export interface InstrumentSpecs {
   thermometer: ThermometerSpec;
   balance: BalanceSpec;
   titration: { concordanceCm3: number; recordDecimals: number };
+  heating: { hotplateW: Record<"off" | "low" | "medium" | "high", number>; bunsenW: number; bathMinC: number; bathMaxC: number };
 }
 export const instrumentSpecs = specJson as unknown as InstrumentSpecs;
 

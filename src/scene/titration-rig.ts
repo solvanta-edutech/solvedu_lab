@@ -92,6 +92,8 @@ interface Drop {
 export class TitrationRig {
   readonly group = new THREE.Group();
   readonly stand = new THREE.Group();
+  /** Boss head, clamp arm and jaws: move up with the burette when a hot plate goes under the flask. */
+  private clamp = new THREE.Group();
   readonly burette = new THREE.Group();
   readonly tap: THREE.Mesh;
   readonly tile: THREE.Mesh;
@@ -108,16 +110,22 @@ export class TitrationRig {
   private stream: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
   private streamFor = 0;
   private swirl = 0;
+  /** Where the flask stands (rig coords, metres) and how far the burette is raised. */
+  private flaskTarget = new THREE.Vector3(0, 0.008, 0);
+  private raise = 0;
+  private raiseShown = 0;
+  private tileOn = true;
   private tool: { obj: THREE.Group; t: number; dur: number; kind: "pipette" | "cylinder"; at: THREE.Vector3; top: number; color: string; done: () => void } | null = null;
 
   constructor() {
     // Retort stand: base plate, rod, boss head and clamp
     this.stand.add(boxAt(0.2, 0.015, 0.14, dark, 0, 0, -0.04));
     this.stand.add(cylAt(0.006, 0.006, 0.86, steel, -0.075, 0.015, -0.07, 8));
-    this.stand.add(boxAt(0.03, 0.03, 0.03, dark, -0.075, 0.6, -0.07));
-    this.stand.add(boxAt(0.012, 0.012, 0.075, steel, -0.075, 0.609, -0.035));
-    this.stand.add(boxAt(0.075, 0.012, 0.012, steel, -0.037, 0.609, 0));
-    this.stand.add(boxAt(0.02, 0.032, 0.02, new THREE.MeshStandardMaterial({ color: "#c0392b", roughness: 0.6 }), 0, 0.6, 0));
+    this.clamp.add(boxAt(0.03, 0.03, 0.03, dark, -0.075, 0.6, -0.07));
+    this.clamp.add(boxAt(0.012, 0.012, 0.075, steel, -0.075, 0.609, -0.035));
+    this.clamp.add(boxAt(0.075, 0.012, 0.012, steel, -0.037, 0.609, 0));
+    this.clamp.add(boxAt(0.02, 0.032, 0.02, new THREE.MeshStandardMaterial({ color: "#c0392b", roughness: 0.6 }), 0, 0.6, 0));
+    this.stand.add(this.clamp);
     this.group.add(this.stand);
 
     // Burette: tube, jet, tap, scale
@@ -217,12 +225,39 @@ export class TitrationRig {
     this.burette.visible = p.burette;
     this.flask.visible = p.flask;
     this.tile.visible = p.tile;
-    this.flask.position.y = p.tile ? 0.008 : 0;
+    this.tileOn = p.tile;
+    this.place(this.flaskTarget.x === 0 && this.flaskTarget.z === 0 ? "rig" : "away", this.raise, this.flaskTarget);
+  }
+
+  /**
+   * Stand the flask under the burette ("rig", on the tile, raised by `lift` metres when a hot
+   * plate is under it; the burette and clamp move up by the same amount) or somewhere else
+   * ("away", e.g. in a water bath, at `at`).
+   */
+  place(where: "rig" | "away", lift = 0, at?: THREE.Vector3) {
+    this.raise = where === "rig" ? lift : 0;
+    if (where === "rig") {
+      this.flaskTarget.set(0, lift + (this.tileOn ? 0.008 : 0), 0);
+      this.tile.position.y = lift;
+    } else if (at) {
+      this.flaskTarget.copy(at);
+      this.tile.position.y = 0;
+    }
+  }
+
+  /** True when the flask stands under the burette jet. */
+  get underBurette() {
+    return Math.abs(this.flaskTarget.x) < 1e-6 && Math.abs(this.flaskTarget.z) < 1e-6;
   }
 
   /** Rig y of the burette meniscus for a scale reading (cm³). */
   meniscusY(scaleCm3: number) {
-    return BY + ZERO_Y - scaleCm3 * PER_CM3;
+    return this.raise + BY + ZERO_Y - scaleCm3 * PER_CM3;
+  }
+
+  /** Rig y of the burette jet. */
+  get tipY() {
+    return this.raise + TIP_Y;
   }
 
   /** Rig y of the flask liquid surface. */
@@ -233,9 +268,9 @@ export class TitrationRig {
   /** A drop falls from the jet into the flask; onLand fires when it reaches the liquid. */
   drop(color: string, onLand?: () => void) {
     const m = new THREE.Mesh(this.dropGeo, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.85 }));
-    m.position.set(0, TIP_Y - 0.003, 0);
+    m.position.set(0, this.tipY - 0.003, 0);
     this.group.add(m);
-    this.drops.push({ mesh: m, y: TIP_Y - 0.003, v: 0, onLand });
+    this.drops.push({ mesh: m, y: this.tipY - 0.003, v: 0, onLand });
   }
 
   /** Tap fully open: a thin stream for `seconds`. */
@@ -278,6 +313,11 @@ export class TitrationRig {
   }
 
   update(dt: number, flask: VesselLook, bur: { filled: boolean; scale: number; color: string }) {
+    const k = Math.min(1, dt * 4);
+    this.flask.position.lerp(this.flaskTarget, k);
+    this.raiseShown += (this.raise - this.raiseShown) * k;
+    this.burette.position.y = BY + this.raiseShown;
+    this.clamp.position.y = this.raiseShown;
     // Burette column: from the tap up to the meniscus
     this.column.visible = bur.filled;
     this.tipFill.visible = bur.filled;
@@ -309,7 +349,8 @@ export class TitrationRig {
     }
     this.flaskLiquid.visible = flask.volumeMl > 0;
     this.flaskLiquid.material.color.lerp(new THREE.Color(flask.color), Math.min(1, dt * 3));
-    this.flaskLiquid.material.opacity += (Math.max(0.25, flask.alpha) - this.flaskLiquid.material.opacity) * Math.min(1, dt * 3);
+    // At least 45 % opaque so a pale-pink end point shows against the white tile, as it does by eye.
+    this.flaskLiquid.material.opacity += (Math.max(0.45, flask.alpha) - this.flaskLiquid.material.opacity) * Math.min(1, dt * 3);
 
     // Swirl: a small circular wobble
     if (this.swirl > 0) {
@@ -339,8 +380,8 @@ export class TitrationRig {
     this.streamFor = Math.max(0, this.streamFor - dt);
     this.stream.visible = this.streamFor > 0 && bur.filled;
     if (this.stream.visible) {
-      this.stream.position.set(0, TIP_Y, 0);
-      this.stream.scale.y = Math.max(0.005, TIP_Y - surface);
+      this.stream.position.set(0, this.tipY, 0);
+      this.stream.scale.y = Math.max(0.005, this.tipY - surface);
     }
 
     // Pipette / cylinder delivery

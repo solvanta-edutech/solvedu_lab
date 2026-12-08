@@ -57,6 +57,15 @@ class Vessel {
   /// Names of substances in the vessel the engine does not model (pH withheld).
   final List<String> unmodelled = [];
 
+  /// Heating: power delivered into the liquid (W), e.g. a hot plate.
+  double heatW = 0;
+
+  /// Water-bath set temperature (°C) while standing in one; null = not in a bath.
+  double? bathC;
+
+  /// Time boiling started (for the observation), or null.
+  double? boilingSince;
+
   double amount(String s) => species[s] ?? 0;
 
   bool get hasSolids =>
@@ -68,7 +77,10 @@ class Vessel {
       ..volumeMl = volumeMl
       ..tempC = tempC
       ..gasRate = Map.of(gasRate)
-      ..eqPH = eqPH;
+      ..eqPH = eqPH
+      ..heatW = heatW
+      ..bathC = bathC
+      ..boilingSince = boilingSince;
     v.indicatorDrops.addAll(indicatorDrops);
     v.species.addAll(species);
     v.indicators.addAll(indicators);
@@ -97,6 +109,7 @@ class LabReadings {
     required this.cu,
     required this.precipitate,
     this.precipitateColor = 0xFF8EC5F0,
+    this.boiling = false,
   });
 
   final double volumeMl;
@@ -113,6 +126,9 @@ class LabReadings {
 
   /// Colour of the main precipitate (for drawing the particles).
   final int precipitateColor;
+
+  /// True while the liquid is at its boiling point with heat going in.
+  final bool boiling;
 
   bool get hasLiquid => volumeMl > 0;
 }
@@ -281,6 +297,58 @@ double _aqueousConcProduct(Vessel v, LabReaction r) {
   return p;
 }
 
+const _gasR = 8.314; // J/(mol K)
+const _boilC = 100.0;
+const _latentJPerG = 2260.0; // water, at 100 °C
+
+/// Arrhenius factor from 25 °C: exp(−Ea/R · (1/T − 1/298.15)).
+double arrhenius(double? eaKJ, double tempC) {
+  if (eaKJ == null || eaKJ == 0) return 1;
+  return math.exp(-eaKJ * 1000 / _gasR * (1 / (tempC + 273.15) - 1 / 298.15));
+}
+
+/// Rate constant for a surface reaction at the vessel's temperature (with autocatalysis).
+double rateConstant(Vessel v, LabReaction r) {
+  var k = r.rateK * arrhenius(r.eaKJ, v.tempC);
+  final a = r.autocatSpecies;
+  if (a != null && r.autocatHalfConc > 0) {
+    final litres = math.max(v.volumeMl / 1000, _eps);
+    k *= 1 + v.amount(a) / litres / r.autocatHalfConc;
+  }
+  return k;
+}
+
+/// Heating and cooling: power in, a water bath, and loss to the room. Water approximation
+/// (1 mL = 1 g, 4.18 J/g K); at 100 °C extra heat boils water away (2260 J/g).
+void heatStep(Vessel v, double dt, double t) {
+  if (!(v.volumeMl > 0)) return;
+  final heatCap = v.volumeMl * _waterHeatCapacity;
+  if (v.heatW > 0) v.tempC += v.heatW * dt / heatCap;
+  final bath = v.bathC;
+  if (bath != null) {
+    final tau = 40 + v.volumeMl * 1.2;
+    v.tempC += (bath - v.tempC) * (1 - math.exp(-dt / tau));
+  } else {
+    v.tempC += (_roomTempC - v.tempC) * (1 - math.exp(-dt / 180));
+  }
+  if (v.tempC > _boilC) {
+    final excessJ = (v.tempC - _boilC) * heatCap;
+    v.volumeMl = math.max(0, v.volumeMl - excessJ / _latentJPerG);
+    v.tempC = _boilC;
+  }
+  final boiling = v.tempC >= _boilC - 0.05 && v.heatW > 0;
+  if (boiling && v.boilingSince == null) {
+    v.boilingSince = t;
+    v.note(
+        t,
+        'The liquid is boiling: steam rises and water is boiling away, so the '
+        'solution is getting more concentrated.',
+        ObsKind.info);
+  } else if (!boiling) {
+    v.boilingSince = null;
+  }
+}
+
 /// Advances the vessel by [dt] seconds; [t] is the session clock.
 void step(Vessel v, double dt, double t) {
   v.gasRate = {};
@@ -293,9 +361,10 @@ void step(Vessel v, double dt, double t) {
 
       var extent = maxExtent;
       if (r.mode == ReactionMode.surface) {
-        extent = math.min(maxExtent, r.rateK * _aqueousConcProduct(v, r) * dt);
+        extent = math.min(maxExtent, rateConstant(v, r) * _aqueousConcProduct(v, r) * dt);
       }
-      if (extent <= _eps) continue;
+      // Slow reactions can move less than _eps per step and still matter over a minute.
+      if (!(extent > 0)) continue;
 
       r.reactants.forEach(
           (s, c) => v.species[s] = math.max(0.0, v.amount(s) - c * extent));
@@ -323,11 +392,11 @@ void step(Vessel v, double dt, double t) {
   }
   if (v.volumeMl > 0) {
     _equilibrateCarbonate(v, dt, t);
+    heatStep(v, dt, t);
   } else {
     v.eqPH = null;
+    v.tempC += (_roomTempC - v.tempC) * (1 - math.exp(-dt / 180));
   }
-  // Newton cooling back towards room temperature.
-  v.tempC += (_roomTempC - v.tempC) * (1 - math.exp(-dt / 180));
 }
 
 /// Weak acid/base step for dissolved carbonate (same model as the web
@@ -477,6 +546,7 @@ LabReadings readings(Vessel v) {
     cu: v.amount('Cu(s)'),
     precipitate: precipitate,
     precipitateColor: top?.color ?? 0xFF8EC5F0,
+    boiling: v.boilingSince != null,
   );
 }
 

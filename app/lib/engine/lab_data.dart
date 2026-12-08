@@ -126,6 +126,9 @@ class LabReaction {
     required this.deltaHkJ,
     required this.observations,
     this.rateK = 0.001,
+    this.eaKJ,
+    this.autocatSpecies,
+    this.autocatHalfConc = 0,
     this.verifiedBy = 'pending',
   });
 
@@ -136,8 +139,15 @@ class LabReaction {
   final Map<String, double> products;
   final ReactionMode mode;
 
-  /// mol/s per (mol/L) of aqueous reactants, for surface reactions.
+  /// mol/s per (mol/L) of aqueous reactants, for surface reactions, at 25 °C.
   final double rateK;
+
+  /// Activation energy (kJ/mol): surface rates follow the Arrhenius equation from 25 °C.
+  final double? eaKJ;
+
+  /// Autocatalysis: rate × (1 + [autocatSpecies]/autocatHalfConc).
+  final String? autocatSpecies;
+  final double autocatHalfConc;
 
   /// kJ per mole of reaction extent (negative = exothermic).
   final double deltaHkJ;
@@ -825,15 +835,18 @@ const labReactions = <LabReaction>[
   ),
   LabReaction(
     id: 'rxn-redox-mno4-oxalate',
-    name: 'Redox: permanganate + ethanedioic acid (slow when cold)',
+    name: 'Redox: permanganate + ethanedioic acid (slow when cold, fast hot)',
     equation: '2MnO4- + 5H2C2O4 + 6H+ -> 2Mn2+ + 10CO2 + 8H2O',
     reactants: {'MnO4-': 2.0, 'H2C2O4(aq)': 5.0, 'H+': 6.0},
     products: {'Mn2+': 2.0, 'CO2(g)': 10.0},
     mode: ReactionMode.surface,
     deltaHkJ: 0.0,
     observations: ['Cold, the purple colour fades only very slowly. In the WASSCE titration the flask is heated to 60–70 °C first (heating comes with the apparatus update).'],
-    rateK: 0.005,
-    verifiedBy: 'pending (rate is a display value, not measured)',
+    rateK: 0.025,
+    eaKJ: 80.0,
+    autocatSpecies: 'Mn2+',
+    autocatHalfConc: 0.0002,
+    verifiedBy: 'pending (Ea estimated from lab results; rate and autocatalysis are display values)',
   ),
   LabReaction(
     id: 'rxn-thiosulphate-acid',
@@ -845,6 +858,7 @@ const labReactions = <LabReaction>[
     deltaHkJ: 0.0,
     observations: ['The solution slowly turns cloudy pale yellow as sulphur forms (the \'disappearing cross\' reaction).'],
     rateK: 4e-05,
+    eaKJ: 45.0,
     verifiedBy: 'pending (rate is a display value, not measured)',
   ),
   LabReaction(

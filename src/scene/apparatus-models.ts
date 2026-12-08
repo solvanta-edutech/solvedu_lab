@@ -69,7 +69,26 @@ function screen(w: number, h: number, text: string) {
   x.fillText(text, 64, 34);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
+  m.userData.screen = { canvas: c, tex };
+  return m;
+}
+
+/** Change the digits on an apparatus display (water bath, balance, meters). */
+export function setScreenText(obj: THREE.Object3D, text: string) {
+  obj.traverse((o) => {
+    const sc = o.userData.screen as { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture } | undefined;
+    if (!sc) return;
+    const x = sc.canvas.getContext("2d")!;
+    x.fillStyle = "#1b2a1f";
+    x.fillRect(0, 0, 128, 64);
+    x.fillStyle = "#7dff9a";
+    x.font = "bold 34px monospace";
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.fillText(text, 64, 34);
+    sc.tex.needsUpdate = true;
+  });
 }
 
 const builders: Record<string, (size?: number) => THREE.Group> = {

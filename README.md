@@ -110,6 +110,22 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.10: Phase 2b, heating and temperature-dependent rates
+
+- **The beaker comes from the equipment store.** Your bench starts with no vessel, as in a real lab; every guided practical begins with "Collect a 250 cm³ beaker".
+- **Heating kit** (collect from the equipment store; it is set up on your bench):
+  - **Hot plate**: Off / Low / Medium / High under the beaker, or under the conical flask in the titration rig. When the flask stands on it, the burette and clamp move up, so you can titrate hot on the plate.
+  - **Tripod and gauze over the Bunsen**: the beaker sits on the gauze; it heats while the burner is lit.
+  - **Thermostatic water bath** (30–95 °C, set on its display) for the beaker or the flask.
+  - Heating panel: choose where the working vessel stands; the status line shows the heat source, and the thermometer reading (±1 °C, read to 0.5 °C) shows the temperature.
+- **Engine (web and app, same model):**
+  - Heat into the liquid (W) with water's heat capacity (4.18 J/g K), loss to the room, a water-bath time constant, and **boiling at 100 °C** with water boiling away (2260 J/g), so solutions concentrate.
+  - **Arrhenius rates** from 25 °C for slow reactions: permanganate–ethanedioic acid Ea ≈ 80 kJ/mol, thiosulphate–acid Ea ≈ 45 kJ/mol. Both are estimated from school and university lab results, not reviewed literature values, and are marked so in `reactions.json`.
+  - **Mn²⁺ autocatalysis** for the permanganate–oxalate reaction (qualitative model): slow first drops, then fast.
+  - Fixed a bug where slow reactions were skipped once their per-step change fell below 10⁻⁹ mol.
+- **Checks:** a first drop of 0.02 M KMnO₄ in acidified ethanedioic acid takes about 1–2 minutes to decolourise cold, and over ten times faster at 65 °C. The hot oxalate titration (25.0 cm³ of 0.05 M ethanedioic acid, 0.02 M KMnO₄) ends between 24.9 and 25.2 cm³ (theory 25.0) using a "pale pink still visible after 30 s" end point, in both engines.
+- Heating powers (hot plate 40/100/220 W, Bunsen 300 W reaching the liquid) are EduLabs estimates, marked in `instruments.json`.
+
 ## v0.9: Phase 2a, a titration rig at your bench
 
 Collect a **burette**, **conical flask** and **white tile** from the equipment store and they are set up on your bench (front-left): retort stand, boss and clamp, burette over the flask on the tile.

@@ -9,6 +9,7 @@ import { assetUrl, recordFor } from "../data/inventory";
 import { World, type InfoKey } from "./world";
 import { Walker } from "./walk";
 import { FLASK_H, TitrationRig, type VesselLook } from "./titration-rig";
+import { makeApparatus, setScreenText } from "./apparatus-models";
 import { BENCH_ORIGIN, BENCH_SCALE, colliders, roomAt, SPOTS, type RoomId } from "./layout";
 
 export type { InfoKey };
@@ -17,6 +18,15 @@ export type VesselId = "beaker" | "flask";
 
 /** Where the titration rig stands on your bench (bench units): front-left. */
 const RIG_POS = new THREE.Vector3(-2.75, 0, 0.45);
+/** Water bath position (bench units): front-right. */
+const BATH_POS = new THREE.Vector3(2.6, 0, 1.0);
+/** Heights (metres) of the heating kit, as built in apparatus-models. */
+const HOTPLATE_H = 0.1;
+const BATH_FLOOR = 0.03;
+
+export type Place = "bench" | "hotplate" | "tripod" | "bath";
+/** Where the hot plate waits on the bench when nothing stands on it (bench units). */
+const HOTPLATE_PARK = new THREE.Vector3(-1.3, 0, 1.0);
 
 /** Bench-scene units (0.25 m) to world metres. */
 const S = BENCH_SCALE;
@@ -95,6 +105,13 @@ export class LabScene {
   activeVessel: VesselId = "beaker";
   private activeRing!: THREE.Mesh;
   onFlask: () => void = () => {};
+  /** Heating kit (shown when collected) and where each vessel stands. */
+  private hotplate = new THREE.Group();
+  private hotplateTop!: THREE.MeshStandardMaterial;
+  private tripod = new THREE.Group();
+  private bath = new THREE.Group();
+  private placeOf: Record<VesselId, Place> = { beaker: "bench", flask: "bench" };
+  private beakerTarget = BEAKER_POS.clone();
   onBuretteTap: () => void = () => {};
   onBuretteTube: () => void = () => {};
   private camera: THREE.PerspectiveCamera;
@@ -167,6 +184,7 @@ export class LabScene {
     this.buildShelf(items);
     this.buildBurner();
     this.buildRig();
+    this.buildHeatKit();
     this.bindPointer();
     this.resize();
     window.addEventListener("resize", () => this.resize());
@@ -465,6 +483,10 @@ export class LabScene {
     if (this.activeVessel === "flask" && this.rig.flask.visible) {
       return [this.toWorld(RIG_POS.x + 0.9, 2.4, RIG_POS.z + 4.4), this.toWorld(RIG_POS.x, 1.25, RIG_POS.z - 0.1)];
     }
+    if (this.activeVessel === "beaker" && this.placeOf.beaker !== "bench" && this.placeOf.beaker !== "hotplate") {
+      const p = this.beakerTarget;
+      return [this.toWorld(p.x * 0.8, 2.5 + p.y * 0.6, 5.0), this.toWorld(p.x * 0.8, 0.6 + p.y * 0.6, -0.3)];
+    }
     return [this.toWorld(0, 2.5, 5.0), this.toWorld(0, 0.6, -0.3)];
   }
 
@@ -523,6 +545,95 @@ export class LabScene {
     this.root.add(this.activeRing);
   }
 
+  private buildHeatKit() {
+    const big = 1 / S; // apparatus models are in metres
+    // Hot plate: the plate glows when it is on.
+    const hp = makeApparatus("hotplate");
+    hp.scale.setScalar(big);
+    hp.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (m && "metalness" in m && m.metalness === 0.4) {
+        const own = m.clone();
+        (o as THREE.Mesh).material = own;
+        this.hotplateTop = own;
+      }
+    });
+    this.hotplate.add(hp);
+    this.hotplate.visible = false;
+    this.root.add(this.hotplate);
+    // Tripod and gauze over the Bunsen burner, sized for the bench beaker.
+    const tri = makeApparatus("tripod");
+    tri.scale.set(big * 1.35, big * 1.05, big * 1.35);
+    this.tripod.add(tri);
+    this.tripod.position.copy(this.burner.position);
+    this.tripod.visible = false;
+    this.root.add(this.tripod);
+    // Thermostatic water bath at the front right.
+    const wb = makeApparatus("waterbath");
+    wb.scale.set(big * 1.15, big, big * 1.1);
+    this.bath.add(wb);
+    this.bath.position.copy(BATH_POS);
+    this.bath.visible = false;
+    this.root.add(this.bath);
+  }
+
+  /** Show the heating kit that has been collected. */
+  setHeatKit(k: { hotplate: boolean; tripod: boolean; bath: boolean }) {
+    this.hotplate.visible = k.hotplate;
+    this.tripod.visible = k.tripod;
+    this.bath.visible = k.bath;
+    if (!this.hotplate.userData.placed) this.hotplate.position.copy(HOTPLATE_PARK); // parked, front-left of the beaker
+  }
+
+  /** Stand a vessel on the bench, the hot plate, the tripod (beaker only) or in the water bath. */
+  setPlace(id: VesselId, place: Place) {
+    this.placeOf[id] = place;
+    const lift = HOTPLATE_H / S;
+    if (place === "hotplate") {
+      const at = id === "beaker" ? BEAKER_POS : RIG_POS;
+      this.hotplate.position.set(at.x, 0, at.z);
+      this.hotplate.userData.placed = true;
+    } else if (this.placeOf.beaker !== "hotplate" && this.placeOf.flask !== "hotplate") {
+      this.hotplate.userData.placed = false;
+      this.hotplate.position.copy(HOTPLATE_PARK);
+    }
+    if (id === "beaker") {
+      this.beakerTarget =
+        place === "hotplate"
+          ? new THREE.Vector3(BEAKER_POS.x, lift, BEAKER_POS.z)
+          : place === "tripod"
+            ? new THREE.Vector3(this.burner.position.x, 0.215 * 1.05 / S, this.burner.position.z)
+            : place === "bath"
+              ? new THREE.Vector3(BATH_POS.x, BATH_FLOOR / S, BATH_POS.z)
+              : BEAKER_POS.clone();
+    } else {
+      if (place === "bath") this.rig.place("away", 0, BATH_POS.clone().sub(RIG_POS).multiplyScalar(S).setY(BATH_FLOOR));
+      else this.rig.place("rig", place === "hotplate" ? HOTPLATE_H : 0);
+    }
+    // Keep the working vessel in view
+    if (id === this.activeVessel && this.mode === "bench" && !this.benchView && id === "beaker") {
+      const [pos, target] = this.benchCam();
+      this.startTween(pos, target);
+    }
+  }
+
+  /** Water-bath display (set temperature). */
+  setBathDisplay(c: number) {
+    setScreenText(this.bath, c.toFixed(1));
+  }
+
+  /** Hot plate glow (0 = off … 1 = high). */
+  setHotplateLevel(level: number) {
+    if (!this.hotplateTop) return;
+    this.hotplateTop.emissive = new THREE.Color("#ff3b1f");
+    this.hotplateTop.emissiveIntensity = level * 0.9;
+  }
+
+  /** Does the flask stand under the burette jet? */
+  get flaskUnderBurette() {
+    return this.rig.underBurette;
+  }
+
   /** Show the rig parts that have been collected. */
   setRig(p: { beaker: boolean; burette: boolean; flask: boolean; tile: boolean }) {
     this.rig.setParts(p);
@@ -534,7 +645,7 @@ export class LabScene {
   setActiveVessel(id: VesselId) {
     const changed = id !== this.activeVessel;
     this.activeVessel = id;
-    const at = id === "beaker" ? BEAKER_POS : RIG_POS;
+    const at = this.vesselAt(id).pos;
     this.activeRing.position.set(at.x, 0.004, at.z);
     this.activeRing.scale.setScalar(id === "beaker" ? 1 : 0.42);
     this.activeRing.visible = this.rig.flask.visible && this.beaker.visible; // only needed when there is a choice
@@ -547,8 +658,8 @@ export class LabScene {
   /** Bench-local position of a vessel and its rim height (bench units). */
   private vesselAt(id: VesselId): { pos: THREE.Vector3; top: number } {
     return id === "beaker"
-      ? { pos: BEAKER_POS.clone(), top: BEAKER_H }
-      : { pos: RIG_POS.clone(), top: (this.rig.flask.position.y + FLASK_H) / S };
+      ? { pos: this.beaker.position.clone().setY(0), top: BEAKER_H + this.beaker.position.y }
+      : { pos: RIG_POS.clone().add(this.rig.flask.position.clone().setY(0).multiplyScalar(1 / S)), top: (this.rig.flask.position.y + FLASK_H) / S };
   }
 
   /** A drop from the burette (onLand fires as it reaches the flask). */
@@ -862,6 +973,11 @@ export class LabScene {
   /** Called every frame with the latest engine readings. */
   frame(dt: number, r: Readings, flask?: VesselLook, bur?: { filled: boolean; scale: number; color: string }) {
     if (flask && bur) this.rig.update(dt, flask, bur);
+    if (!this.anim) this.beaker.position.lerp(this.beakerTarget, Math.min(1, dt * 4));
+    if (this.activeRing.visible) {
+      const at = this.vesselAt(this.activeVessel).pos;
+      this.activeRing.position.set(at.x, 0.004, at.z);
+    }
     if (this.camTween && this.mode === "bench") {
       const tw = this.camTween;
       tw.t = Math.min(1, tw.t + dt / 0.7);
