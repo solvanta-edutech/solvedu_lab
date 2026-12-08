@@ -110,6 +110,16 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.11: Phase 2c, meters
+
+Collect them from the equipment store; each one reads the working vessel (Meters panel). The pH and conductivity probes stand in the vessel in 3D.
+
+- **pH meter** (0.01 pH): reads with a seeded offset and slope error until you calibrate it with the pH 7 and pH 4 buffers, then to within ±0.02 pH, the typical spec for school and lab meters. Shows "---" for an empty vessel or a substance the engine does not model.
+- **Conductivity meter** (µS/cm or mS/cm, 3 significant figures): Kohlrausch's law, κ = Σ λᵢcᵢ, with CRC Handbook limiting ionic conductivities at 25 °C and +2 %/K. A conductometric titration of HCl with NaOH traces the V-shape with its minimum at the equivalence point. Lists any ion it has no data for instead of hiding it. These are infinite-dilution (ideal) values: concentrated solutions read high, and the meter says so.
+- **Colorimeter** (430–635 nm filters, 1 cm cuvette, A to 3 d.p. and %T): Beer–Lambert with permanganate ε(525 nm) ≈ 2530 L mol⁻¹ cm⁻¹ (APHA 4500-KMnO₄). It must be zeroed on a blank, and shows "---" for coloured species without a sourced ε rather than guess. Sulphur cloudiness (thiosulphate + acid) gives an apparent absorbance, scaled with an EduLabs display value.
+- **Stopwatch** (0.01 s) on lab time, with laps; its time also shows over the 3D view.
+- Engine: `src/engine/meters.ts` and `app/lib/engine/meters.dart`, data in `instruments.json` → "meters"; 14 web and 6 app tests.
+
 ## v0.10: Phase 2b, heating and temperature-dependent rates
 
 - **The beaker comes from the equipment store.** Your bench starts with no vessel, as in a real lab; every guided practical begins with "Collect a 250 cm³ beaker".

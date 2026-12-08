@@ -112,6 +112,8 @@ export class LabScene {
   private bath = new THREE.Group();
   private placeOf: Record<VesselId, Place> = { beaker: "bench", flask: "bench" };
   private beakerTarget = BEAKER_POS.clone();
+  /** pH and conductivity probes dipped into the working vessel. */
+  private probes: { ph: THREE.Group; cond: THREE.Group } = { ph: new THREE.Group(), cond: new THREE.Group() };
   onBuretteTap: () => void = () => {};
   onBuretteTube: () => void = () => {};
   private camera: THREE.PerspectiveCamera;
@@ -185,6 +187,7 @@ export class LabScene {
     this.buildBurner();
     this.buildRig();
     this.buildHeatKit();
+    this.buildProbes();
     this.bindPointer();
     this.resize();
     window.addEventListener("resize", () => this.resize());
@@ -575,6 +578,43 @@ export class LabScene {
     this.bath.position.copy(BATH_POS);
     this.bath.visible = false;
     this.root.add(this.bath);
+  }
+
+  private buildProbes() {
+    const mk = (body: string, tip: string) => {
+      const g = new THREE.Group();
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.1, 12), new THREE.MeshStandardMaterial({ color: body, roughness: 0.5 }));
+      rod.position.y = 0.55;
+      const end = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), new THREE.MeshStandardMaterial({ color: tip, transparent: true, opacity: 0.8 }));
+      const cable = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 1.1, 0), new THREE.Vector3(0.1, 1.35, -0.2), new THREE.Vector3(0.3, 1.2, -0.9)]), 12, 0.012, 6),
+        new THREE.MeshStandardMaterial({ color: "#222" }),
+      );
+      g.add(rod, end, cable);
+      g.visible = false;
+      this.root.add(g);
+      return g;
+    };
+    this.probes.ph = mk("#2b3a46", "#cfe8ff"); // glass bulb electrode
+    this.probes.cond = mk("#9aa5ae", "#555"); // conductivity cell
+  }
+
+  /** Show the probes of the meters that have been collected (in the working vessel). */
+  setProbes(p: { ph: boolean; cond: boolean }) {
+    this.probes.ph.visible = p.ph;
+    this.probes.cond.visible = p.cond;
+  }
+
+  private placeProbes() {
+    const v = this.vesselAt(this.activeVessel);
+    const r = this.activeVessel === "beaker" ? BEAKER_R * 0.55 : 0.06 / S * 0.25;
+    const bottom = this.activeVessel === "beaker" ? this.beaker.position.y + 0.08 : this.rig.flask.position.y / S + 0.06;
+    this.probes.ph.position.set(v.pos.x - r, bottom, v.pos.z - r * 0.3);
+    this.probes.cond.position.set(v.pos.x + r, bottom, v.pos.z - r * 0.3);
+    // Thin probes for the narrow flask neck
+    const k = this.activeVessel === "flask" ? 0.6 : 1;
+    this.probes.ph.scale.set(k, 1, k);
+    this.probes.cond.scale.set(k, 1, k);
   }
 
   /** Show the heating kit that has been collected. */
@@ -974,6 +1014,7 @@ export class LabScene {
   frame(dt: number, r: Readings, flask?: VesselLook, bur?: { filled: boolean; scale: number; color: string }) {
     if (flask && bur) this.rig.update(dt, flask, bur);
     if (!this.anim) this.beaker.position.lerp(this.beakerTarget, Math.min(1, dt * 4));
+    if (this.probes.ph.visible || this.probes.cond.visible) this.placeProbes();
     if (this.activeRing.visible) {
       const at = this.vesselAt(this.activeVessel).pos;
       this.activeRing.position.set(at.x, 0.004, at.z);

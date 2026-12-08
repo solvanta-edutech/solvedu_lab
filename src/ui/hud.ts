@@ -36,6 +36,7 @@ export class Hud {
         <button data-go="fume" title="Fume cupboards">🌬 Fume cupboards</button>
       </nav>
       <div class="hud-tray" id="hud-tray"></div>
+      <div class="hud-sw" id="hud-sw" hidden></div>
       <div class="hud-help" id="hud-help">Drag to look · tap the floor to walk there · WASD / arrow keys</div>
       <div class="joy" id="joy" aria-hidden="true"><div class="joy-knob" id="joy-knob"></div></div>
       <div class="hud-card" id="hud-card" role="dialog" aria-modal="false" hidden></div>`;
@@ -56,6 +57,13 @@ export class Hud {
     m.textContent = walking ? "🧪 Work at bench" : "🚶 Walk around";
     m.title = walking ? "Walk back to your bench and work there" : "Walk around the lab";
     if (!walking) this.hideCard();
+  }
+
+  /** Stopwatch digits over the 3D view (null hides them). */
+  setStopwatch(text: string | null) {
+    const el = $("#hud-sw", this.el);
+    el.hidden = text === null;
+    if (text !== null) el.textContent = `⏱ ${text}`;
   }
 
   setTray(text: string) {
