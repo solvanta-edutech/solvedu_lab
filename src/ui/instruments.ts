@@ -22,6 +22,8 @@ export interface InstrumentHooks {
 /** Which instruments the learner has collected from the equipment store. */
 export interface Available {
   burette: boolean;
+  /** A conical flask to titrate into. */
+  flask: boolean;
   pipettes: number[];
   cylinders: number[];
 }
@@ -36,7 +38,7 @@ export class InstrumentPanel {
   private rows: TitrationRow[] = [];
   private pendingInitial: number | null = null;
   private announced = false;
-  private avail: Available = { burette: false, pipettes: [], cylinders: [] };
+  private avail: Available = { burette: false, flask: false, pipettes: [], cylinders: [] };
 
   constructor(items: Item[], hooks: InstrumentHooks, seed = (Date.now() >>> 0) % 1_000_000) {
     this.items = items;
@@ -103,8 +105,9 @@ export class InstrumentPanel {
     firstOk(cyl);
     $<HTMLButtonElement>("pip-go").disabled = !a.pipettes.length;
     $<HTMLButtonElement>("cyl-go").disabled = !a.cylinders.length;
-    for (const id of ["bur-fill", "bur-run", "bur-drop", "bur-init", "bur-final"]) $<HTMLButtonElement>(id).disabled = !a.burette;
-    const missing = [!a.pipettes.length && "a pipette", !a.cylinders.length && "a measuring cylinder", !a.burette && "a burette"].filter(Boolean);
+    $<HTMLButtonElement>("bur-fill").disabled = !a.burette;
+    for (const id of ["bur-run", "bur-drop", "bur-init", "bur-final"]) $<HTMLButtonElement>(id).disabled = !a.burette || !a.flask;
+    const missing = [!a.pipettes.length && "a pipette", !a.cylinders.length && "a measuring cylinder", !a.burette && "a burette", !a.flask && "a conical flask"].filter(Boolean);
     $("inst-need").hidden = !missing.length;
     $("inst-need-text").textContent = missing.length ? `Collect ${missing.join(", ")} from the equipment store to use ${missing.length > 1 ? "them" : "it"} here.` : "";
   }
@@ -159,6 +162,17 @@ export class InstrumentPanel {
 
   private run() {
     this.deliverFromBurette(this.set.burette.run(1), "run");
+  }
+
+  /** Tap on the burette in 3D: one drop. */
+  tapDrop() {
+    if (this.avail.burette && this.avail.flask) this.drop();
+    else this.msg(this.avail.burette ? "Collect a conical flask to titrate into." : "Collect a burette first.");
+  }
+
+  /** Where pipettes and cylinders deliver (the working vessel). */
+  setTarget(name: "beaker" | "flask") {
+    $("pip-go").textContent = `Pipette into ${name === "flask" ? "flask" : "beaker"}`;
   }
 
   private drop() {

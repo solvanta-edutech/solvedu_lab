@@ -95,6 +95,11 @@ def reactions() -> str:
                  "    observations: [" + ", ".join(s(o) for o in r["observations"]) + "],"]
         if "rateK" in r:
             lines.append(f"    rateK: {num(r['rateK'])},")
+        if "Ea_kJ" in r:
+            lines.append(f"    eaKJ: {num(r['Ea_kJ'])},")
+        if "autocat" in r:
+            lines.append(f"    autocatSpecies: {s(r['autocat']['species'])},")
+            lines.append(f"    autocatHalfConc: {num(r['autocat']['halfConc'])},")
         lines.append(f"    verifiedBy: {s(r['verifiedBy'])},")
         lines.append("  ),")
         out.append("\n".join(lines))

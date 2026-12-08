@@ -206,3 +206,10 @@ button.link { min-height: 30px; padding: 2px 8px; border-color: #e0b84a; backgro
   .hud-help { bottom: 34px; white-space: normal; text-align: center; max-width: 86%; font-size: 11px; }
   .hud-tray { font-size: 11px; }
 }
+
+/* heating */
+.place-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
+.place-row button[aria-pressed="true"] { background: #e6f4ea; border-color: #2e9a4a; font-weight: 600; }
+.place-row button:disabled { opacity: .45; }
+#heating-sec .inst-row label { display: flex; gap: 4px; align-items: center; }
+#bath-set { width: 60px; }

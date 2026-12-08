@@ -42,10 +42,13 @@ export const APPARATUS = apparatusJson.items as Apparatus[];
 export const APPARATUS_CATEGORIES = apparatusJson.categories;
 
 /** The side bench beside yours, where collected apparatus is set out. */
+/** Collected items that are set up on your own bench (titration rig, beaker, heating kit), not the side bench. */
+export const RIG_ITEMS = new Set(["beaker250", "burette", "conical", "tile", "hotplate", "tripod", "waterbath"]);
+
 export const SIDE_BENCH = { cx: 1.7, cz: -5.525, w: 1.5, d: 0.85 };
 
 /** Bench footprint (width along the bench, metres) of each model, for laying out the side bench. */
-const FOOTPRINT: Record<string, number> = { pipette: 0.52, burette: 0.24, hotplate: 0.24, waterbath: 0.4, balance: 0.24, distillation: 0.38, testtubes: 0.24, centrifuge: 0.28, thermometer: 0.32, phmeter: 0.26, meter: 0.26, colorimeter: 0.22, tile: 0.18, sepfunnel: 0.14 };
+const FOOTPRINT: Record<string, number> = { beaker: 0.1, pipette: 0.52, burette: 0.24, hotplate: 0.24, waterbath: 0.4, balance: 0.24, distillation: 0.38, testtubes: 0.24, centrifuge: 0.28, thermometer: 0.32, phmeter: 0.26, meter: 0.26, colorimeter: 0.22, tile: 0.18, sepfunnel: 0.14 };
 const footprint = (model: string) => FOOTPRINT[model] ?? 0.14;
 
 const mat = (color: string, o: THREE.MeshStandardMaterialParameters = {}) =>
@@ -555,6 +558,10 @@ export class World {
     const store = this.apparatus.get(id);
     const a = APPARATUS.find((x) => x.id === id);
     if (!store || !a) return false;
+    if (RIG_ITEMS.has(id)) {
+      store.visible = !onBench;
+      return true;
+    }
     if (onBench) {
       if (this.onBench.has(id)) return true;
       const m = makeApparatus(a.model, a.size);

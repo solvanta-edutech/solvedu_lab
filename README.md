@@ -110,6 +110,33 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.10: Phase 2b, heating and temperature-dependent rates
+
+- **The beaker comes from the equipment store.** Your bench starts with no vessel, as in a real lab; every guided practical begins with "Collect a 250 cm³ beaker".
+- **Heating kit** (collect from the equipment store; it is set up on your bench):
+  - **Hot plate**: Off / Low / Medium / High under the beaker, or under the conical flask in the titration rig. When the flask stands on it, the burette and clamp move up, so you can titrate hot on the plate.
+  - **Tripod and gauze over the Bunsen**: the beaker sits on the gauze; it heats while the burner is lit.
+  - **Thermostatic water bath** (30–95 °C, set on its display) for the beaker or the flask.
+  - Heating panel: choose where the working vessel stands; the status line shows the heat source, and the thermometer reading (±1 °C, read to 0.5 °C) shows the temperature.
+- **Engine (web and app, same model):**
+  - Heat into the liquid (W) with water's heat capacity (4.18 J/g K), loss to the room, a water-bath time constant, and **boiling at 100 °C** with water boiling away (2260 J/g), so solutions concentrate.
+  - **Arrhenius rates** from 25 °C for slow reactions: permanganate–ethanedioic acid Ea ≈ 80 kJ/mol, thiosulphate–acid Ea ≈ 45 kJ/mol. Both are estimated from school and university lab results, not reviewed literature values, and are marked so in `reactions.json`.
+  - **Mn²⁺ autocatalysis** for the permanganate–oxalate reaction (qualitative model): slow first drops, then fast.
+  - Fixed a bug where slow reactions were skipped once their per-step change fell below 10⁻⁹ mol.
+- **Checks:** a first drop of 0.02 M KMnO₄ in acidified ethanedioic acid takes about 1–2 minutes to decolourise cold, and over ten times faster at 65 °C. The hot oxalate titration (25.0 cm³ of 0.05 M ethanedioic acid, 0.02 M KMnO₄) ends between 24.9 and 25.2 cm³ (theory 25.0) using a "pale pink still visible after 30 s" end point, in both engines.
+- Heating powers (hot plate 40/100/220 W, Bunsen 300 W reaching the liquid) are EduLabs estimates, marked in `instruments.json`.
+
+## v0.9: Phase 2a, a titration rig at your bench
+
+Collect a **burette**, **conical flask** and **white tile** from the equipment store and they are set up on your bench (front-left): retort stand, boss and clamp, burette over the flask on the tile.
+
+- **Two working vessels.** The beaker and the conical flask each hold their own solution and react independently. Tap a vessel to work in it (a green ring marks it); pours, pipettes, cylinders, readings and observations follow the working vessel. The camera moves to a titration view when you work in the flask.
+- **The burette delivers into the flask.** The liquid column in the burette falls as you titrate (driven by the instrument engine), drops fall from the jet (each drop is added when it lands), the tap gives a stream, and the flask swirls after each addition and changes colour at the end point. Tap the burette tap in 3D for one drop.
+- **Read at eye level.** Tap the burette tube to bring your eye level with the meniscus: 0.1 cm³ graduations, numbers every 1 cm³ and a curved meniscus, so the reading can be taken to 0.05 cm³. Tap again to go back.
+- **Pipette and measuring cylinder** deliveries are animated: the pipette drains into the flask with its tip against the neck; the cylinder is tipped over the rim.
+- The flask liquid follows the real conical shape (volume → height table, tested).
+- Check: 25.0 cm³ of 0.1 M HCl titrated with 0.1 M NaOH through the rig reached the phenolphthalein end point at 25.02 cm³ (pH 9.8).
+
 ## v0.8: walkable lab (Phase 1): main lab, stockroom and equipment store
 
 The bench now stands in a real-scale building (1 unit = 1 m) that you can walk around.

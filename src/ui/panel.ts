@@ -169,6 +169,16 @@ export class Panel {
     document.querySelectorAll<HTMLButtonElement>("#stock-list .chip").forEach((b) => b.classList.toggle("onbench", ids.includes(b.dataset.id!)));
   }
 
+  private vesselName = "beaker";
+
+  /** The working vessel's name, for the Add and Dispose buttons. */
+  setVesselName(name: "beaker" | "flask") {
+    this.vesselName = name === "flask" ? "conical flask" : "beaker";
+    $<HTMLButtonElement>("#reset").textContent = name === "flask" ? "Dispose & wash flask" : "Dispose & new beaker";
+    const cur = document.querySelector<HTMLButtonElement>('#shelf .chip[aria-pressed="true"], #stock-list .chip[aria-pressed="true"]');
+    this.setSelected(cur?.dataset.id ?? null);
+  }
+
   setSelected(id: string | null, busy = false) {
     document.querySelectorAll<HTMLButtonElement>("#shelf .chip, #stock-list .chip").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === id)));
     const item = this.items.find((i) => i.id === id);
@@ -177,7 +187,7 @@ export class Panel {
     if (!item) {
       info.innerHTML = `<p class="muted">Tap a bottle on the bench or a button above.</p>`;
       add.disabled = true;
-      add.textContent = "Add to beaker";
+      add.textContent = `Add to ${this.vesselName}`;
       return;
     }
     const drops = Math.max(1, Math.round(item.dispense.volumeMl / 0.05));
@@ -187,7 +197,7 @@ export class Panel {
       rec ? sheetHtml(rec) : item.hazard ? `<p class="hazard">⚠ ${item.hazard}</p>` : ""
     }`;
     add.disabled = busy;
-    add.textContent = `Add ${amount} to beaker`;
+    add.textContent = `Add ${amount} to ${this.vesselName}`;
   }
 
   /** Force the observation list to redraw (after undo replaces the vessel). */

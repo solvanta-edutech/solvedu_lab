@@ -125,6 +125,18 @@ const String instrumentsJson = r'''
   "concordanceCm3": 0.1,
   "recordDecimals": 2,
   "_basis": "WAEC asks for burette readings to 2 decimal places and an average of concordant (consistent) titres (WAEC instructions and chief examiner's reports); the 0.10 cm³ concordance limit follows RSC and UK exam-board guidance because no WAEC figure was found (unverified for WAEC)"
+ },
+ "heating": {
+  "hotplateW": {
+   "off": 0,
+   "low": 40,
+   "medium": 100,
+   "high": 220
+  },
+  "bunsenW": 300,
+  "bathMinC": 30,
+  "bathMaxC": 95,
+  "_basis": "EduLabs estimates of the heat that actually reaches the liquid (a 500 W hot plate or a 1–2 kW Bunsen loses most of its heat to the air), chosen so 50 cm³ of water warms by about 1 K every 2 s on 'medium' and boils in roughly 2–3 minutes over a Bunsen; not measured. Water-bath range is a typical thermostatic bath (ambient + 5 to 95 °C)."
  }
 }
 ''';

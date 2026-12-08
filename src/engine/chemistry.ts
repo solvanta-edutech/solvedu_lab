@@ -155,6 +155,57 @@ function aqueousConcProduct(v: Vessel, r: Reaction) {
   return p;
 }
 
+const GAS_R = 8.314; // J/(mol K)
+const BOIL_C = 100;
+const LATENT_J_PER_G = 2260; // water, at 100 °C
+
+/** Arrhenius factor from 25 °C: exp(−Ea/R · (1/T − 1/298.15)). */
+export function arrhenius(Ea_kJ: number | undefined, tempC: number): number {
+  if (!Ea_kJ) return 1;
+  return Math.exp(((-Ea_kJ * 1000) / GAS_R) * (1 / (tempC + 273.15) - 1 / 298.15));
+}
+
+/** Rate constant for a surface-mode reaction at the vessel's temperature (with any autocatalysis). */
+export function rateConstant(v: Vessel, r: Reaction): number {
+  let k = (r.rateK ?? 0.001) * arrhenius(r.Ea_kJ, v.tempC);
+  if (r.autocat) {
+    const litres = Math.max(v.volumeMl / 1000, EPS);
+    k *= 1 + amount(v, r.autocat.species) / litres / r.autocat.halfConc;
+  }
+  return k;
+}
+
+/**
+ * Heating and cooling: power in (hot plate, Bunsen), a water bath, and loss to the room.
+ * Water approximation (1 mL = 1 g, 4.18 J/g K). At 100 °C extra heat boils water away
+ * (2260 J/g), so solutions get more concentrated, as on a real bench.
+ */
+export function heatStep(v: Vessel, dt: number, t: number) {
+  if (!(v.volumeMl > 0)) return;
+  const heatCap = v.volumeMl * WATER_HEAT_CAPACITY;
+  if (v.heatW) v.tempC += (v.heatW * dt) / heatCap;
+  if (v.bathC !== undefined && v.bathC !== null) {
+    // A conical flask or beaker in a stirred bath: time constant grows with the volume.
+    const tau = 40 + v.volumeMl * 1.2;
+    v.tempC += (v.bathC - v.tempC) * (1 - Math.exp(-dt / tau));
+  } else {
+    // Newton cooling back towards room temperature (a water bath sets the temperature instead).
+    v.tempC += (ROOM_TEMP_C - v.tempC) * (1 - Math.exp(-dt / 180));
+  }
+  if (v.tempC > BOIL_C) {
+    const excessJ = (v.tempC - BOIL_C) * heatCap;
+    v.volumeMl = Math.max(0, v.volumeMl - excessJ / LATENT_J_PER_G);
+    v.tempC = BOIL_C;
+  }
+  const boiling = v.tempC >= BOIL_C - 0.05 && !!v.heatW;
+  if (boiling && v.boilingSince === undefined) {
+    v.boilingSince = t;
+    note(v, t, "The liquid is boiling: steam rises and water is boiling away, so the solution is getting more concentrated.", "info");
+  } else if (!boiling) {
+    v.boilingSince = undefined;
+  }
+}
+
 /** Advance the vessel by dt seconds. */
 export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
   v.gasRate = {};
@@ -168,8 +219,9 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
     if (!(maxExtent > EPS)) continue;
 
     let extent = maxExtent;
-    if (r.mode === "surface") extent = Math.min(maxExtent, (r.rateK ?? 0.001) * aqueousConcProduct(v, r) * dt);
-    if (extent <= EPS) continue;
+    if (r.mode === "surface") extent = Math.min(maxExtent, rateConstant(v, r) * aqueousConcProduct(v, r) * dt);
+    // Slow reactions can move less than EPS per step and still matter over a minute, so only skip nothing.
+    if (!(extent > 0)) continue;
 
     for (const [s, c] of Object.entries(r.reactants)) v.species[s] = Math.max(0, amount(v, s) - c * extent);
     for (const [s, c] of Object.entries(r.products)) {
@@ -197,8 +249,8 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
   if (hasLiquid) equilibrateCarbonate(v, data, dt, t);
   else v.eqPH = undefined;
 
-  // Newton cooling back towards room temperature.
-  v.tempC += (ROOM_TEMP_C - v.tempC) * (1 - Math.exp(-dt / 180));
+  if (hasLiquid) heatStep(v, dt, t);
+  else v.tempC += (ROOM_TEMP_C - v.tempC) * (1 - Math.exp(-dt / 180));
 }
 
 /**
@@ -327,6 +379,7 @@ export function readings(v: Vessel, data: ReactionData): Readings {
   return {
     volumeMl: v.volumeMl,
     tempC: v.tempC,
+    boiling: v.boilingSince !== undefined,
     pH: p,
     liquidColor: color,
     liquidAlpha: alpha,

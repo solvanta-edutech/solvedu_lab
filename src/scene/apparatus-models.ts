@@ -69,7 +69,26 @@ function screen(w: number, h: number, text: string) {
   x.fillText(text, 64, 34);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
+  m.userData.screen = { canvas: c, tex };
+  return m;
+}
+
+/** Change the digits on an apparatus display (water bath, balance, meters). */
+export function setScreenText(obj: THREE.Object3D, text: string) {
+  obj.traverse((o) => {
+    const sc = o.userData.screen as { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture } | undefined;
+    if (!sc) return;
+    const x = sc.canvas.getContext("2d")!;
+    x.fillStyle = "#1b2a1f";
+    x.fillRect(0, 0, 128, 64);
+    x.fillStyle = "#7dff9a";
+    x.font = "bold 34px monospace";
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.fillText(text, 64, 34);
+    sc.tex.needsUpdate = true;
+  });
 }
 
 const builders: Record<string, (size?: number) => THREE.Group> = {
@@ -109,6 +128,18 @@ const builders: Record<string, (size?: number) => THREE.Group> = {
     g.add(at(box(0.04, 0.03, 0.06, plastic("#c9ced3")), -0.18, 0, 0));
     g.add(at(box(0.04, 0.03, 0.06, plastic("#c9ced3")), 0.18, 0, 0));
     g.userData.height = 0.05;
+    return g;
+  },
+  beaker() {
+    const g = new THREE.Group();
+    g.add(lathe([[0, 0], [0.035, 0], [0.037, 0.003], [0.037, 0.09], [0.039, 0.093]]));
+    // pouring spout
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.012, 3), glass);
+    sp.rotation.z = Math.PI / 2;
+    sp.position.set(0.04, 0.088, 0);
+    g.add(sp);
+    ticks(g, 0.037, 0.02, 0.08, 4);
+    g.userData.height = 0.095;
     return g;
   },
   conical() {

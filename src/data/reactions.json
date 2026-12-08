@@ -282,7 +282,7 @@
     },
     {
       "id": "rxn-redox-mno4-oxalate",
-      "name": "Redox: permanganate + ethanedioic acid (slow when cold)",
+      "name": "Redox: permanganate + ethanedioic acid (slow when cold, fast hot)",
       "equation": "2MnO4- + 5H2C2O4 + 6H+ -> 2Mn2+ + 10CO2 + 8H2O",
       "reactants": {
         "MnO4-": 2,
@@ -299,9 +299,14 @@
         "Cold, the purple colour fades only very slowly. In the WASSCE titration the flask is heated to 60–70 °C first (heating comes with the apparatus update)."
       ],
       "level": 1,
-      "verifiedBy": "pending (rate is a display value, not measured)",
-      "rateK": 0.005,
-      "_basis": "Slow at room temperature (textbook behaviour); EduLabs display rate, not a measured rate constant. No Mn2+ autocatalysis or temperature dependence yet."
+      "verifiedBy": "pending (Ea estimated from lab results; rate and autocatalysis are display values)",
+      "rateK": 0.025,
+      "_basis": "rateK at 25 °C is an EduLabs display value, chosen so a first drop of 0.02 M permanganate in acidified 0.05 M ethanedioic acid takes about 1–2 minutes to decolourise when cold. Ea ≈ 80 kJ/mol is estimated from school and university lab results (≈76–83 kJ/mol), not a reviewed literature value. Mn²⁺ autocatalysis (rate × (1 + [Mn²⁺]/0.0002 M)) is a qualitative model of the textbook behaviour: slow first drops, then fast.",
+      "Ea_kJ": 80,
+      "autocat": {
+        "species": "Mn2+",
+        "halfConc": 0.0002
+      }
     },
     {
       "id": "rxn-thiosulphate-acid",
@@ -323,7 +328,8 @@
       "level": 1,
       "verifiedBy": "pending (rate is a display value, not measured)",
       "rateK": 4e-05,
-      "_basis": "Textbook rate-of-reaction practical; EduLabs display rate chosen so a typical school mixture clouds in about a minute, not a measured rate constant."
+      "_basis": "Textbook rate-of-reaction practical; EduLabs display rate chosen so a typical school mixture clouds in about a minute, not a measured rate constant. Ea ≈ 45 kJ/mol is estimated from school lab results (≈37–52 kJ/mol), not a reviewed literature value.",
+      "Ea_kJ": 45
     },
     {
       "id": "rxn-brady-carbonyl",

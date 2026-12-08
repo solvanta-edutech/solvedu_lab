@@ -56,7 +56,11 @@ export interface Reaction {
   reactants: Record<Species, number>; // stoichiometric coefficients
   products: Record<Species, number>;
   mode: "instant" | "surface"; // surface = rate-limited (solid surface or slow reaction)
-  rateK?: number; // mol/s per (mol/L) of aqueous reactants, for surface mode
+  rateK?: number; // mol/s per (mol/L) of aqueous reactants, for surface mode, at 25 °C
+  /** Activation energy (kJ/mol): surface-mode rates follow the Arrhenius equation from 25 °C. */
+  Ea_kJ?: number;
+  /** Autocatalysis: rate × (1 + [species]/halfConc), e.g. Mn²⁺ speeding up the permanganate–oxalate reaction. */
+  autocat?: { species: Species; halfConc: number };
   deltaH_kJ: number; // per mole of reaction extent
   observations: string[];
   level: number;
@@ -113,6 +117,12 @@ export interface Vessel {
   eqPH?: number;
   /** Names of substances in the vessel that the engine does not model (pH is withheld). */
   unmodelled: string[];
+  /** Heating: power delivered into the liquid (W), e.g. a hot plate or Bunsen on a tripod. */
+  heatW?: number;
+  /** Water bath set temperature (°C) when the vessel stands in one; null/undefined = not in a bath. */
+  bathC?: number | null;
+  /** Time boiling started (for the observation), or undefined. */
+  boilingSince?: number;
 }
 
 export interface Readings {
@@ -127,4 +137,6 @@ export interface Readings {
   /** Colour of the main precipitate (for drawing the particles). */
   precipitateColor: string;
   hasLiquid: boolean;
+  /** True while the liquid is at its boiling point with heat going in. */
+  boiling: boolean;
 }
