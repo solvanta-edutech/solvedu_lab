@@ -19,6 +19,8 @@ export interface ChemicalRecord {
   concentration: string;
   appearance: string;
   physical_state: string;
+  category: string;
+  simulation: { engine_item_id: string; modelled?: boolean };
   batch: string;
   container: { container_type: string; material: string; capacity_ml: number; asset_id: string };
   label: {
@@ -62,6 +64,8 @@ const PROP_NAMES: Record<string, string> = {
   melting_point_c: "Melting point (°C)",
   boiling_point_c: "Boiling point (°C)",
   decomposition_c: "Decomposition (°C)",
+  molar_mass_g_per_mol: "Molar mass (g/mol)",
+  appearance: "Appearance",
   ignition: "Ignition",
   flammability: "Flammability",
   solubility: "Solubility",
@@ -113,7 +117,9 @@ export function recordFor(item: Item | undefined): ChemicalRecord | undefined {
 function hazardLine(r: ChemicalRecord): string | undefined {
   const h = r.label.hazard_statements;
   if (!h.length) return undefined;
-  return `${r.label.signal_word}: ${h.map((s) => s.text).join(" ")}`;
+  const text = h.map((s) => s.text).join(" ");
+  // Some labels (e.g. aquatic-only hazards) carry a pictogram but no signal word.
+  return r.label.signal_word && r.label.signal_word !== "None" ? `${r.label.signal_word}: ${text}` : text;
 }
 
 export function withInventory(items: Item[]): Item[] {

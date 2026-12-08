@@ -67,6 +67,7 @@ export class Panel {
   constructor(private items: Item[], h: PanelHandlers) {
     const shelf = $("#shelf");
     for (const item of items) {
+      if (item.shelf === "stock") continue;
       const b = document.createElement("button");
       b.className = "chip";
       b.dataset.id = item.id;
@@ -75,6 +76,7 @@ export class Panel {
       b.addEventListener("click", () => h.select(item.id));
       shelf.appendChild(b);
     }
+    this.buildStockroom(shelf, h.select);
     $("#add").addEventListener("click", h.add);
     $("#splint").addEventListener("click", () => h.test("splint"));
     $("#limewater").addEventListener("click", () => h.test("limewater"));
@@ -88,6 +90,71 @@ export class Panel {
     });
   }
 
+  /**
+   * Stockroom: every other inventory bottle, grouped by category with a search box.
+   * Picking one fetches it to the stock slot on the bench (the 3D scene loads its model then).
+   */
+  private buildStockroom(after: HTMLElement, select: (id: string) => void) {
+    const stock = this.items.filter((i) => i.shelf === "stock");
+    if (!stock.length) return;
+    const box = document.createElement("details");
+    box.id = "stockroom";
+    box.className = "stockroom";
+    box.innerHTML = `<summary>📦 Stockroom <span class="muted">(${stock.length} more bottles)</span></summary>
+      <input type="search" id="stock-q" placeholder="Search name, formula or CHEM number" aria-label="Search the stockroom" autocomplete="off">
+      <div id="stock-list"></div>
+      <p class="muted small" id="stock-none" hidden>No bottle matches.</p>`;
+    after.insertAdjacentElement("afterend", box);
+
+    const groups = new Map<string, Item[]>();
+    for (const item of stock) {
+      const cat = recordFor(item)?.category ?? "Other";
+      groups.set(cat, [...(groups.get(cat) ?? []), item]);
+    }
+    const list = box.querySelector<HTMLElement>("#stock-list")!;
+    for (const [cat, its] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+      const g = document.createElement("div");
+      g.className = "stock-group";
+      g.innerHTML = `<h3>${esc(cat)}</h3>`;
+      const row = document.createElement("div");
+      row.className = "shelf";
+      for (const item of its) {
+        const rec = recordFor(item);
+        const b = document.createElement("button");
+        b.className = "chip";
+        b.dataset.id = item.id;
+        b.dataset.search = [item.name, item.label, item.formula, rec?.chemical_id, rec?.chemical_name, rec?.formula]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        b.setAttribute("aria-pressed", "false");
+        const signal = rec?.label.signal_word;
+        const flag = signal === "Danger" ? `<span class="sig danger" title="Danger">!</span>` : signal === "Warning" ? `<span class="sig warning" title="Warning">!</span>` : "";
+        b.innerHTML = `<span class="swatch" style="background:${item.color}"></span>${esc(item.label)}${flag}`;
+        b.title = `${item.name}${rec ? ` (${rec.chemical_id})` : ""}`;
+        b.addEventListener("click", () => select(item.id));
+        row.appendChild(b);
+      }
+      g.appendChild(row);
+      list.appendChild(g);
+    }
+    box.querySelector<HTMLInputElement>("#stock-q")!.addEventListener("input", (e) => {
+      const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
+      let any = false;
+      list.querySelectorAll<HTMLElement>(".stock-group").forEach((g) => {
+        let shown = 0;
+        g.querySelectorAll<HTMLButtonElement>(".chip").forEach((b) => {
+          const hit = !q || b.dataset.search!.includes(q);
+          b.hidden = !hit;
+          if (hit) shown++;
+        });
+        g.hidden = shown === 0;
+        any ||= shown > 0;
+      });
+      box.querySelector<HTMLElement>("#stock-none")!.hidden = any;
+    });
+  }
+
   /** Show whether the 3D view is in a label close-up. */
   setLabelFocus(on: boolean) {
     const b = document.querySelector<HTMLButtonElement>("#selected .read-label");
@@ -97,7 +164,7 @@ export class Panel {
   }
 
   setSelected(id: string | null, busy = false) {
-    document.querySelectorAll<HTMLButtonElement>("#shelf .chip").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === id)));
+    document.querySelectorAll<HTMLButtonElement>("#shelf .chip, #stock-list .chip").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === id)));
     const item = this.items.find((i) => i.id === id);
     const info = $("#selected");
     const add = $<HTMLButtonElement>("#add");
@@ -123,13 +190,14 @@ export class Panel {
   }
 
   setBusy(busy: boolean) {
-    $<HTMLButtonElement>("#add").disabled = busy || !document.querySelector('#shelf .chip[aria-pressed="true"]');
+    $<HTMLButtonElement>("#add").disabled = busy || !document.querySelector('#shelf .chip[aria-pressed="true"], #stock-list .chip[aria-pressed="true"]');
   }
 
   update(r: Readings, obs: Observation[]) {
     $("#r-vol").textContent = `${r.volumeMl.toFixed(1)} mL`;
     $("#r-temp").textContent = `${r.tempC.toFixed(1)} °C`;
-    $("#r-ph").textContent = r.hasLiquid ? r.pH.toFixed(1) : "–";
+    // pH is NaN when the beaker holds a substance the engine does not model yet.
+    $("#r-ph").textContent = r.hasLiquid && Number.isFinite(r.pH) ? r.pH.toFixed(1) : r.hasLiquid ? "not modelled" : "–";
     $("#r-col").textContent = r.hasLiquid ? r.colourLabel : "empty";
     $("#r-gas").textContent = r.bubbleRate > 0 ? "yes, bubbling" : "none";
 

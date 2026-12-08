@@ -54,6 +54,9 @@ class Vessel {
   /// pH from the equilibrium solver while dissolved carbonate is present.
   double? eqPH;
 
+  /// Names of substances in the vessel the engine does not model (pH withheld).
+  final List<String> unmodelled = [];
+
   double amount(String s) => species[s] ?? 0;
 
   bool get hasSolids =>
@@ -72,6 +75,7 @@ class Vessel {
     v.lastGasAt.addAll(lastGasAt);
     v.lastActiveAt.addAll(lastActiveAt);
     v.observations.addAll(observations);
+    v.unmodelled.addAll(unmodelled);
     return v;
   }
 
@@ -149,6 +153,9 @@ bool addItem(Vessel v, LabItem item, double t) {
     }
   }
 
+  if (!item.modelled && !v.unmodelled.contains(item.name)) {
+    v.unmodelled.add(item.name);
+  }
   final verb = item.kind == ItemKind.liquid ? 'poured in' : 'added';
   final vol = item.kind == ItemKind.indicator
       ? ' (${_drops(addVol)} drops)'
@@ -160,7 +167,15 @@ bool addItem(Vessel v, LabItem item, double t) {
     v.note(t, 'The solid sits in an empty beaker. Add a liquid to see any '
         'reaction.', ObsKind.info);
   }
-  _warnIfUnsupported(v, item, before, t);
+  if (!item.modelled) {
+    v.note(
+        t,
+        'EduLabs does not model ${item.name} yet: no reactions or pH are shown '
+        'while it is in the beaker. Its label, hazards and handling are real.',
+        ObsKind.warning);
+  } else {
+    _warnIfUnsupported(v, item, before, t);
+  }
   return true;
 }
 
@@ -330,9 +345,12 @@ void _equilibrateCarbonate(Vessel v, double dt, double t) {
   }
 }
 
+/// pH of the liquid; NaN when empty or when it holds a substance the engine
+/// does not model.
 double pH(Vessel v) {
   final litres = v.volumeMl / 1000;
   if (litres <= 0) return double.nan;
+  if (v.unmodelled.isNotEmpty) return double.nan;
   final eq = v.eqPH;
   if (eq != null) return eq;
   final h = v.amount('H+') / litres;
@@ -358,12 +376,14 @@ LabReadings readings(Vessel v) {
   var alpha = 0.35;
   var label = 'colourless';
 
-  final cu = litres > 0 ? v.amount('Cu2+') / litres : 0.0;
-  if (cu > 0.002) {
-    final w = math.min(1.0, cu / 0.25);
-    color = _mix(color, 0xFF1F6FD6, 0.35 + 0.65 * w);
-    alpha = 0.45 + 0.35 * w;
-    label = 'blue';
+  for (final c in labColours) {
+    final m = litres > 0 ? v.amount(c.species) / litres : 0.0;
+    if (m <= c.minM) continue;
+    final w = math.min(1.0, m / c.fullM);
+    color = _mix(color, c.color, 0.35 + 0.65 * w);
+    alpha = math.max(alpha, 0.45 + 0.35 * w);
+    final below = c.diluteBelowM;
+    label = below != null && m < below ? c.diluteLabel! : c.label;
   }
   for (final id in v.indicators) {
     final ranges = labIndicators[id];

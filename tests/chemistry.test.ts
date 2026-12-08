@@ -176,12 +176,70 @@ describe("Batch 1 titration set", () => {
     expect(v.observations.some((o) => /drops of indicator/.test(o.text))).toBe(true);
   });
 
-  it("every Batch 1 bottle links to an inventory record", async () => {
-    const inv = (await import("../src/data/chemicals_inventory.json")).default as { chemicals: { chemical_id: string }[] };
-    const ids = new Set(inv.chemicals.map((c) => c.chemical_id));
+  it("every bottle links to an inventory record, and every record has a bottle", async () => {
+    type Rec = { chemical_id: string; simulation: { engine_item_id: string; modelled?: boolean } };
+    const inv = (await import("../src/data/chemicals_inventory.json")).default as { chemicals: Rec[] };
+    const byId = new Map(inv.chemicals.map((c) => [c.chemical_id, c]));
     const linked = items.filter((i) => i.chemId);
-    expect(linked.length).toBe(13);
-    expect(linked.length).toBe(items.length); // every bench bottle is now an inventory record
-    for (const i of linked) expect(ids.has(i.chemId!)).toBe(true);
+    expect(linked.length).toBe(items.length); // every bench bottle is an inventory record
+    expect(linked.length).toBe(inv.chemicals.length); // and the stockroom holds the rest
+    for (const i of linked) {
+      const rec = byId.get(i.chemId!)!;
+      expect(rec, i.id).toBeDefined();
+      expect(rec.simulation.engine_item_id, i.chemId).toBe(i.id);
+      // An item is flagged "not modelled" exactly when its record says so.
+      expect(i.modelled === false, i.id).toBe(rec.simulation.modelled === false);
+    }
+  });
+});
+
+describe("Batch 2 redox set (stockroom)", () => {
+  it("puts the 11 Batch 2 bottles in the stockroom", () => {
+    const stock = items.filter((i) => i.shelf === "stock").map((i) => i.chemId);
+    expect(stock).toEqual(Array.from({ length: 11 }, (_, k) => `CHEM-00${14 + k}`));
+  });
+
+  it("withholds pH (NaN) once an unmodelled substance is in the beaker, and says why", () => {
+    const v = createVessel(250);
+    addItem(v, item("water"), data, 0);
+    expect(pH(v)).toBe(7);
+    addItem(v, item("oxa"), data, 1);
+    expect(Number.isNaN(pH(v))).toBe(true);
+    expect(v.unmodelled).toEqual(["Oxalic acid 0.05 M"]);
+    expect(v.observations.some((o) => o.kind === "warning" && /does not model Oxalic acid 0.05 M/.test(o.text))).toBe(true);
+    // No invented chemistry: no pair warnings are raised for the unmodelled pour itself.
+    expect(v.observations.filter((o) => /no verified data/.test(o.text))).toHaveLength(0);
+  });
+
+  it("colours permanganate purple, then pale pink when very dilute", () => {
+    const v = createVessel(250);
+    addItem(v, item("kmno4"), data, 0);
+    expect(readings(v, data).colourLabel).toBe("purple");
+    const d = createVessel(10000);
+    d.volumeMl = 2000; // 0.0002 mol in 2 dm³ = 1e-4 M ... still purple
+    addItem(d, item("kmno4"), data, 0);
+    expect(readings(d, data).colourLabel).toBe("purple");
+    const p = createVessel(100000);
+    p.volumeMl = 20000; // 1e-5 M: the faint end-point pink
+    addItem(p, item("kmno4"), data, 0);
+    expect(readings(p, data).colourLabel).toBe("pale pink");
+  });
+
+  it("colours iodine solution yellow-brown and keeps copper(II) blue", () => {
+    const v = createVessel(250);
+    addItem(v, item("iodine"), data, 0);
+    expect(readings(v, data).colourLabel).toBe("yellow-brown");
+    const c = createVessel(250);
+    addItem(c, item("cuso4"), data, 0);
+    expect(readings(c, data).colourLabel).toBe("blue");
+  });
+
+  it("treats K+ as a spectator, so KI and acid raise no false warning about K+", () => {
+    const v = createVessel(250);
+    addItem(v, item("h2so4b"), data, 0);
+    addItem(v, item("ki"), data, 1);
+    expect(v.observations.some((o) => /K\+ with/.test(o.text))).toBe(false);
+    // I- with H+ has no rule yet, so the engine says so instead of inventing a result.
+    expect(v.observations.some((o) => /no verified data for I- with H\+/.test(o.text))).toBe(true);
   });
 });

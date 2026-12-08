@@ -176,7 +176,7 @@ CHEMICALS = [
             "exam_questions": ["Calculate the concentration of A in mol/dm³ and g/dm³", "Name a suitable indicator and state the colour at the end point"],
         },
         "simulation": {
-            "engine_item_id": "hcl",
+            "engine_item_id": "hcl01",
             "interactions": [
                 {"with": "CHEM-0003", "type": "neutralisation", "kind": "instant", "equation": "H⁺ + OH⁻ → H₂O", "delta_h_kj_per_mol": -57.1, "status": "validated (textbook value; engine test)"},
                 {"with": "CHEM-0004", "type": "acid + carbonate", "kind": "fast", "equation": "2H⁺ + CO₃²⁻ → H₂O + CO₂", "status": "theoretical; gas rate is an engine parameter"},
@@ -322,7 +322,7 @@ CHEMICALS = [
             "exam_questions": ["Calculate the mass of NaOH in 250 cm³ of solution B"],
         },
         "simulation": {
-            "engine_item_id": "naoh",
+            "engine_item_id": "naoh01",
             "interactions": [
                 {"with": "CHEM-0001", "type": "neutralisation", "kind": "instant", "equation": "OH⁻ + H⁺ → H₂O", "delta_h_kj_per_mol": -57.1, "status": "validated (engine test)"},
                 {"with": "CHEM-0005", "type": "indicator", "kind": "colour", "equation": "pH > 4.4 → yellow", "status": "validated"},

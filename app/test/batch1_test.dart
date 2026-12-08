@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -99,10 +100,10 @@ void main() {
     final inv = Inventory.fromJsonString(
         File('assets/chemicals/chemicals_inventory.json').readAsStringSync());
 
-    test('every Batch 1 item links to a record and its hazard line matches the label', () {
+    test('every item links to a record and its hazard line matches the label', () {
       final linked = labItems.where((i) => i.chemId != null).toList();
-      expect(linked.length, 13);
       expect(linked.length, labItems.length); // every bench reagent is an inventory record
+      expect(linked.length, inv.records.length); // and the stockroom holds the rest
       for (final i in linked) {
         final r = inv.forItem(i);
         expect(r, isNotNull, reason: i.id);
@@ -154,6 +155,67 @@ void main() {
           expect(s.url, startsWith('http'), reason: r.id);
         }
       }
+    });
+  });
+
+  // Same checks as tests/chemistry.test.ts ("Batch 2 redox set (stockroom)").
+  group('Batch 2 redox set (stockroom)', () {
+    test('the app items match the web bench items.json exactly', () {
+      final web = (jsonDecode(File('../src/data/items.json').readAsStringSync()) as List)
+          .cast<Map<String, dynamic>>();
+      expect(labItems.map((i) => i.id).toList(), web.map((w) => w['id']).toList());
+      for (final w in web) {
+        final it = labItemById(w['id'] as String)!;
+        final d = w['dispense'] as Map<String, dynamic>;
+        expect(it.chemId, w['chemId'], reason: it.id);
+        expect(it.volumeMl, (d['volumeMl'] as num).toDouble(), reason: it.id);
+        expect(it.adds, {
+          for (final e in (d['adds'] as Map<String, dynamic>).entries) e.key: (e.value as num).toDouble()
+        }, reason: it.id);
+        expect(it.stock, w['shelf'] == 'stock', reason: it.id);
+        expect(it.modelled, w['modelled'] != false, reason: it.id);
+      }
+    });
+
+    test('puts the 11 Batch 2 bottles in the stockroom', () {
+      expect([for (final i in labItems) if (i.stock) i.chemId],
+          [for (var k = 14; k <= 24; k++) 'CHEM-00$k']);
+    });
+
+    test('withholds pH (NaN) once an unmodelled substance is in the beaker, and says why', () {
+      final v = Vessel();
+      addItem(v, item('water'), 0);
+      expect(pH(v), 7);
+      addItem(v, item('oxa'), 1);
+      expect(pH(v).isNaN, isTrue);
+      expect(v.unmodelled, ['Oxalic acid 0.05 M']);
+      expect(v.observations.any((o) => o.kind == ObsKind.warning && o.text.contains('does not model Oxalic acid 0.05 M')), isTrue);
+      expect(v.observations.where((o) => o.text.contains('no verified data')), isEmpty);
+      // Undo keeps the flag with the copy.
+      expect(v.copy().unmodelled, ['Oxalic acid 0.05 M']);
+    });
+
+    test('colours permanganate purple, pale pink when very dilute, iodine yellow-brown', () {
+      final v = Vessel();
+      addItem(v, item('kmno4'), 0);
+      expect(readings(v).colourLabel, 'purple');
+      final p = Vessel(capacityMl: 100000)..volumeMl = 20000;
+      addItem(p, item('kmno4'), 0);
+      expect(readings(p).colourLabel, 'pale pink');
+      final i = Vessel();
+      addItem(i, item('iodine'), 0);
+      expect(readings(i).colourLabel, 'yellow-brown');
+      final c = Vessel();
+      addItem(c, item('cuso4'), 0);
+      expect(readings(c).colourLabel, 'blue');
+    });
+
+    test('treats K+ as a spectator', () {
+      final v = Vessel();
+      addItem(v, item('h2so4b'), 0);
+      addItem(v, item('ki'), 1);
+      expect(v.observations.any((o) => o.text.contains('K+ with')), isFalse);
+      expect(v.observations.any((o) => o.text.contains('no verified data for I- with H+')), isTrue);
     });
   });
 }

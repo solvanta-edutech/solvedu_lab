@@ -205,16 +205,25 @@ recorder.extra = () => ({
 const flameWarning = (item: Item) =>
   `${item.name} is highly flammable (GHS02). P210: keep away from heat, sparks and open flames. Turn the Bunsen burner off before you open it.`;
 
+/** Stockroom bottle currently standing in the stock slot, if any. */
+let stockOut: string | null = null;
+
 const select = (id: string) => {
   if (scene.busy) return;
   // Tapping the selected reagent again keeps it selected, so repeat pours are one tap on "Add".
   if (selected === id) return;
+  const item = items.find((i) => i.id === id);
+  // A stockroom bottle is fetched to the stock slot on the bench (replacing the last one fetched).
+  if (item?.shelf === "stock" && stockOut !== id) {
+    stockOut = id;
+    scene.showStock(id);
+    recorder.log(t, "fetch-stock", { item: id, chemId: item.chemId });
+  }
   selected = id;
   scene.setSelected(selected);
   panel.setSelected(selected);
   recorder.log(t, "select", { item: selected });
   if (scene.labelFocused) scene.unfocusLabel();
-  const item = items.find((i) => i.id === id);
   if (burnerOn && isFlammable(item)) note(flameWarning(item!), "warning");
 };
 

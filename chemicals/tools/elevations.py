@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-from batch1_data import CHEMICALS  # noqa: E402
+from inventory_data import CHEMICALS  # noqa: E402
 from build_batch import body_profile, label_geometry, LABEL_W, LABEL_H  # noqa: E402
 
 S = 2.6                                   # pixels per mm

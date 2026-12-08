@@ -205,7 +205,14 @@ class _LabBenchState extends State<_LabBench>
       '${item.name} is highly flammable (GHS02). P210: keep away from heat, '
       'sparks and open flames. Turn the Bunsen burner off before you open it.';
 
+  /// Stockroom bottle currently fetched to the bench, if any.
+  String? _stockOut;
+
   void _select(LabItem it) {
+    if (it.stock && _stockOut != it.id) {
+      _stockOut = it.id;
+      _log('fetch-stock', {'item': it.id, 'chemId': it.chemId});
+    }
     setState(() => _selected = it.id);
     _log('select', {'item': it.id});
     if (_burnerOn && (_inventory?.isFlammable(it) ?? false)) {
@@ -590,6 +597,22 @@ class _LabBenchState extends State<_LabBench>
     ]);
   }
 
+  /// Stockroom: the rest of the inventory, grouped by category with a search
+  /// box. Picking a bottle fetches it to the bench and selects it.
+  Future<void> _openStockroom() async {
+    final picked = await showModalBottomSheet<LabItem>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => _Stockroom(
+        items: [for (final i in labItems) if (i.stock) i],
+        inventory: _inventory,
+        selectedId: _selected,
+      ),
+    );
+    if (picked != null && mounted) _select(picked);
+  }
+
   Widget _reagentCard() {
     final item = labItemById(_selected ?? '');
     final amount = item == null
@@ -603,12 +626,19 @@ class _LabBenchState extends State<_LabBench>
     return _card('Reagents', [
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (final it in labItems)
-          ChoiceChip(
-            avatar: CircleAvatar(backgroundColor: Color(it.color), radius: 7),
-            label: Text(it.label),
-            selected: _selected == it.id,
-            onSelected: _busy ? null : (_) => _select(it),
-          ),
+          // Stockroom bottles only show here once fetched to the bench.
+          if (!it.stock || it.id == _stockOut)
+            ChoiceChip(
+              avatar: CircleAvatar(backgroundColor: Color(it.color), radius: 7),
+              label: Text(it.label),
+              selected: _selected == it.id,
+              onSelected: _busy ? null : (_) => _select(it),
+            ),
+        ActionChip(
+          avatar: const Icon(Icons.inventory_2_outlined, size: 18),
+          label: Text('Stockroom (${labItems.where((i) => i.stock).length})'),
+          onPressed: _busy ? null : _openStockroom,
+        ),
       ]),
       if (item != null) ...[
         const SizedBox(height: 8),
@@ -653,7 +683,8 @@ class _LabBenchState extends State<_LabBench>
       Wrap(spacing: 6, runSpacing: 6, children: [
         tile('Volume', '${_r.volumeMl.toStringAsFixed(1)} mL'),
         tile('Temperature', '${_r.tempC.toStringAsFixed(1)} °C'),
-        tile('pH meter', _r.hasLiquid ? _r.pH.toStringAsFixed(1) : '–'),
+        // pH is NaN when the beaker holds a substance the engine does not model yet.
+        tile('pH meter', !_r.hasLiquid ? '–' : _r.pH.isNaN ? 'not modelled' : _r.pH.toStringAsFixed(1)),
         tile('Colour', _r.hasLiquid ? _r.colourLabel : 'empty'),
         tile('Gas given off', _r.bubbleRate > 0 ? 'yes, bubbling' : 'none'),
       ]),
@@ -987,6 +1018,91 @@ class _PropertyTile extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _Stockroom extends StatefulWidget {
+  const _Stockroom({required this.items, required this.inventory, required this.selectedId});
+
+  final List<LabItem> items;
+  final Inventory? inventory;
+  final String? selectedId;
+
+  @override
+  State<_Stockroom> createState() => _StockroomState();
+}
+
+class _StockroomState extends State<_Stockroom> {
+  String _q = '';
+
+  String _haystack(LabItem it) {
+    final r = widget.inventory?.forItem(it);
+    return [it.name, it.label, it.formula, it.chemId ?? '', r?.name ?? '']
+        .join(' ')
+        .toLowerCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = <String, List<LabItem>>{};
+    for (final it in widget.items) {
+      if (_q.isNotEmpty && !_haystack(it).contains(_q)) continue;
+      final cat = widget.inventory?.forItem(it)?.category ?? 'Other';
+      groups.putIfAbsent(cat.isEmpty ? 'Other' : cat, () => []).add(it);
+    }
+    final cats = groups.keys.toList()..sort();
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .75),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Stockroom', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              TextField(
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Search name, formula or CHEM number',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: cats.isEmpty
+                    ? const Padding(padding: EdgeInsets.all(12), child: Text('No bottle matches.'))
+                    : ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final cat in cats) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8, bottom: 4),
+                              child: Text(cat.toUpperCase(),
+                                  style: TextStyle(fontSize: 12, letterSpacing: .5, color: LabColors.muted)),
+                            ),
+                            Wrap(spacing: 6, runSpacing: 6, children: [
+                              for (final it in groups[cat]!)
+                                ChoiceChip(
+                                  avatar: CircleAvatar(backgroundColor: Color(it.color), radius: 7),
+                                  label: Text(it.label),
+                                  tooltip: '${it.name} (${it.chemId ?? ''})',
+                                  selected: widget.selectedId == it.id,
+                                  onSelected: (_) => Navigator.of(context).pop(it),
+                                ),
+                            ]),
+                          ],
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

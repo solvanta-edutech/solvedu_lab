@@ -15,8 +15,27 @@ export interface Item {
   hazard?: string;
   /** EduLabs inventory record (CHEM-NNNN) this bottle comes from, if any. */
   chemId?: string;
-  /** Where the bottle sits: lower or upper shelf tier, or on the bench. */
-  shelf?: "lower" | "upper" | "bench";
+  /** Where the bottle sits: lower or upper shelf tier, on the bench, or in the stockroom (fetched when picked). */
+  shelf?: "lower" | "upper" | "bench" | "stock";
+  /**
+   * False when the engine has no verified model of this substance yet (e.g. a weak acid or a redox
+   * reagent before its reactions are added). Its label and handling still work; the pH reading is
+   * withheld rather than shown wrongly.
+   */
+  modelled?: boolean;
+}
+
+/** Colour a dissolved species gives the liquid, scaled by its concentration. */
+export interface SpeciesColour {
+  species: Species;
+  color: string;
+  label: string;
+  /** Below this concentration (mol/dm³) the colour is not noticeable. */
+  minM: number;
+  /** At or above this concentration the colour is at full strength. */
+  fullM: number;
+  /** Label used for dilute solutions (below dilute.belowM), e.g. "pale pink". */
+  dilute?: { belowM: number; label: string };
 }
 
 export interface Reaction {
@@ -50,6 +69,8 @@ export interface CarbonateData {
 
 export interface ReactionData {
   carbonate?: CarbonateData;
+  /** Coloured species, applied in order (later entries tint over earlier ones). */
+  colours?: SpeciesColour[];
   reactions: Reaction[];
   spectators: Species[];
   noReaction: [Species, Species][];
@@ -77,6 +98,8 @@ export interface Vessel {
   indicatorDrops: Record<string, number>;
   /** pH from the equilibrium solver when a weak acid/base system is present. */
   eqPH?: number;
+  /** Names of substances in the vessel that the engine does not model (pH is withheld). */
+  unmodelled: string[];
 }
 
 export interface Readings {

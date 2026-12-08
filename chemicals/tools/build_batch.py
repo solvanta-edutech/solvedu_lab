@@ -1,4 +1,4 @@
-"""Build EduLabs Batch 1: JSON database, label textures and GLB container models.
+"""Build the EduLabs chemical inventory: JSON database, label textures and GLB container models.
 
 Usage:  python3 build_batch.py   (writes into ../data, ../labels, ../models)
 Needs:  pip install trimesh pillow numpy
@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-from batch1_data import CHEMICALS, H, P, SRC, SUPPLIER, PREPARED  # noqa: E402
+from inventory_data import BATCHES, CHEMICALS, H, P, SRC, SUPPLIER, PREPARED  # noqa: E402
 
 # Outputs go to chemicals/build (git-ignored); sync_to_apps.py copies them into the web and Flutter apps.
 for d in ("data", "build/labels", "build/models"):
@@ -97,7 +97,8 @@ def make_label(c):
     T(d, (28, y), sub, F(BOLD, size), "#222")
     y += 44
     s = c["solute"]
-    ids = f'CAS {s["cas_number"]}   ·   EC {s["ec_number"]}   ·   M = {s["molecular_weight"]:.2f} g/mol ({s["formula"]})'
+    mw = f'   ·   M = {s["molecular_weight"]:.2f} g/mol ({s["formula"]})' if s.get("molecular_weight") else ""
+    ids = f'CAS {s["cas_number"]}   ·   EC {s["ec_number"]}{mw}'
     size = 22
     while d.textlength(ids, font=F(FONT, size)) > 960 * K and size > 16:
         size -= 1
@@ -107,24 +108,29 @@ def make_label(c):
     y += 14
 
     px = 28
+    # Up to three pictograms at full size; more shrink so the hazard text keeps its width.
+    n_pic = len(g["pictograms"])
+    ps = 150 if n_pic <= 3 else (118 if n_pic == 4 else 100)
     for code in g["pictograms"]:
-        pic = Image.open(os.path.join(ROOT, "pictograms", f"{code}.png")).convert("RGBA").resize((150 * K, 150 * K), Image.LANCZOS)
+        pic = Image.open(os.path.join(ROOT, "pictograms", f"{code}.png")).convert("RGBA").resize((ps * K, ps * K), Image.LANCZOS)
         img.paste(pic, (px * K, int(y * K)), pic)
-        px += 158
+        px += ps + 8
     if g["pictograms"]:
-        T(d, (px + 10, y + 4), g["signal_word"].upper(), F(BOLD, 44), "#b00020" if g["signal_word"] == "Danger" else "#111")
-        ty = y + 62
+        has_signal = g["signal_word"] not in ("None", "", None)
+        if has_signal:
+            T(d, (px + 10, y + 4), g["signal_word"].upper(), F(BOLD, 44), "#b00020" if g["signal_word"] == "Danger" else "#111")
+        ty = y + (62 if has_signal else 8)
         hs = F(FONT, 21 if len(g["hazard_statements"]) < 4 else 19)
         for hc in g["hazard_statements"]:
             ty = text_block(d, (px + 10, ty), f"{hc}  {H[hc]}", hs, 1000 - px - 30, gap=4)
-        y = max(y + 160, ty + 6)
+        y = max(y + ps + 10, ty + 6)
     else:
         T(d, (28, y + 10), "No GHS hazard classification required", F(BOLD, 28), "#1b6e3a")
         y = text_block(d, (28, y + 52), "Handle with normal laboratory care. Read the information sheet before use.", F(FONT, 22), 960)
         y += 30
     R(d, [0, 640 - 70, 1023, 640], "#f1f3f5")
     if c["physical_state"] == "Solid":
-        vol = {"CHEM-0004": "500 g", "CHEM-0011": "25 g roll", "CHEM-0012": "500 g"}.get(c["chemical_id"], "500 g")
+        vol = ctr.get("pack_label") or {"CHEM-0004": "500 g", "CHEM-0011": "25 g roll", "CHEM-0012": "500 g"}.get(c["chemical_id"], "500 g")
     else:
         vol = f'{ctr["capacity_ml"]} mL'
     lot = f'LOT SIM-{c["chemical_id"][-4:]}-2612'
@@ -445,7 +451,7 @@ def main():
         path, tris, geo = build_model(c, lbl)
         records.append(record(c, tris, geo))
         report.append((c["chemical_id"], os.path.basename(path), tris, geo))
-    db = {"schema_version": "1.1", "batches": {"1": "Acid-base titration set", "1b": "Bench reagents"},
+    db = {"schema_version": "1.2", "batches": BATCHES,
           "generated": "2026-12-08", "supplier_note": SUPPLIER,
           "label_texture": {"width": LABEL_W, "height": LABEL_H, "layout": "front panel | rear panel"},
           "chemicals": records}
