@@ -1,8 +1,9 @@
 // Safety: PPE state and what each piece of safety equipment is for.
 
-import type { InfoKey } from "../scene/room";
+import type { InfoKey } from "../scene/world";
 
 export const INFO_TEXT: Record<InfoKey, string> = {
+  shower: "Safety shower: for large chemical spills on the body or burning clothing. Pull the handle, stand under it for at least 15 minutes and remove contaminated clothing. Call for help.",
   eyewash: "Eyewash station: if a chemical splashes in your eyes, rinse with running water for at least 15 minutes and tell your teacher at once.",
   extinguisher: "Fire extinguisher: for small fires only. Raise the alarm first, and only use it if you have been trained.",
   blanket: "Fire blanket: pull the tapes down and cover the flames to smother them. Used for burning clothing or a small fire.",

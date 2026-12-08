@@ -5,16 +5,29 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Item, Readings } from "../engine/types";
-import { buildRoom as buildLabRoom, type InfoKey } from "./room";
 import { assetUrl, recordFor } from "../data/inventory";
+import { World, type InfoKey } from "./world";
+import { Walker } from "./walk";
+import { BENCH_ORIGIN, BENCH_SCALE, colliders, roomAt, SPOTS, type RoomId } from "./layout";
+
+export type { InfoKey };
+export type ViewMode = "bench" | "walk";
+
+/** Bench-scene units (0.25 m) to world metres. */
+const S = BENCH_SCALE;
 
 /** Inventory GLBs are in metres; the bench is drawn at 1 unit ≈ 0.25 m so bottles stay readable on phones. */
 const MODEL_SCALE = 4;
 const loader = new GLTFLoader();
 
 const BEAKER_POS = new THREE.Vector3(0, 0, 0.55);
-/** Bench spot (right-hand end) where a bottle fetched from the stockroom stands. */
-const STOCK_SLOT = new THREE.Vector3(2.05, 0, -0.35);
+/** Bench tray (right-hand end) where bottles carried from the stockroom stand: up to 6. */
+export const TRAY_SLOTS = [
+  new THREE.Vector3(2.3, 0, -0.5), new THREE.Vector3(2.85, 0, -0.5), new THREE.Vector3(3.35, 0, -0.5),
+  new THREE.Vector3(2.3, 0, 0.15), new THREE.Vector3(2.85, 0, 0.15), new THREE.Vector3(3.35, 0, 0.15),
+];
+/** Where a stockroom bottle waits (hidden) while it is not on the bench. */
+const OFF_BENCH = new THREE.Vector3(0, -50, 0);
 const BEAKER_R = 0.42;
 const BEAKER_H = 0.8;
 const MAX_LIQUID_H = 0.72; // at 250 mL
@@ -28,6 +41,12 @@ interface PourAnim {
   resolve: () => void;
   color: string;
   liquid: boolean;
+}
+
+/** True when the object and all its parents are visible. */
+function shown(o: THREE.Object3D | null): boolean {
+  for (; o; o = o.parent) if (!o.visible) return false;
+  return true;
 }
 
 function labelTexture(text: string) {
@@ -53,6 +72,19 @@ function labelTexture(text: string) {
 export class LabScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
+  /** The detailed bench scene (0.25 m units), standing on your bench in the building. */
+  private root = new THREE.Group();
+  readonly world: World;
+  readonly walker: Walker;
+  mode: ViewMode = "bench";
+  private stockIds = new Set<string>();
+  private dragging = false;
+  private lastDrag = { x: 0, y: 0 };
+  /** Called when the walker enters another room, and when the mode changes. */
+  onPlace: (room: RoomId | undefined, mode: ViewMode) => void = () => {};
+  /** Called when a stockroom bottle or store apparatus is tapped while walking. */
+  onWorldPick: (kind: "stock" | "apparatus", id: string, onBench: boolean) => void = () => {};
+  private lastRoom: RoomId | undefined;
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
   private raycaster = new THREE.Raycaster();
@@ -76,7 +108,6 @@ export class LabScene {
   private dummy = new THREE.Object3D();
   private downAt = { x: 0, y: 0 };
   private ring!: THREE.Mesh;
-  private wall!: THREE.Mesh;
   private infoObjs: THREE.Object3D[] = [];
   private burner = new THREE.Group();
   /** Camera move in progress (label close-up or back to the bench view). */
@@ -99,14 +130,21 @@ export class LabScene {
     host.appendChild(this.renderer.domElement);
 
     this.scene.background = new THREE.Color("#e9eef3");
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 50);
-    this.camera.position.set(0, 2.5, 5.0);
+    this.root.position.set(BENCH_ORIGIN.x, BENCH_ORIGIN.y, BENCH_ORIGIN.z);
+    this.root.scale.setScalar(S);
+    this.scene.add(this.root);
+    this.world = new World(items);
+    this.scene.add(this.world.group);
+    this.walker = new Walker(colliders());
+
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.02, 80);
+    this.camera.position.copy(this.toWorld(0, 2.5, 5.0));
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(0, 0.6, -0.3);
+    this.controls.target.copy(this.toWorld(0, 0.6, -0.3));
     this.controls.enablePan = false;
-    this.controls.minDistance = 1.4; // pinch/scroll in to read labels on the shelf
-    this.controls.maxDistance = 7;
+    this.controls.minDistance = 1.4 * S; // pinch/scroll in to read labels on the shelf
+    this.controls.maxDistance = 7 * S;
     this.controls.maxPolarAngle = 1.45;
     this.controls.minAzimuthAngle = -1;
     this.controls.maxAzimuthAngle = 1;
@@ -132,11 +170,8 @@ export class LabScene {
       new THREE.MeshStandardMaterial({ color: "#2f3b44", roughness: 0.55 }),
     );
     bench.position.set(0, -0.15, -0.1);
-    this.scene.add(bench);
+    this.root.add(bench);
 
-    this.wall = new THREE.Mesh(new THREE.PlaneGeometry(14, 7), new THREE.MeshStandardMaterial({ color: "#f4f6f8" }));
-    this.wall.position.set(0, 3, -1.8);
-    this.scene.add(this.wall);
 
     // Tiled splashback strip
     const tiles = new THREE.Mesh(
@@ -144,7 +179,7 @@ export class LabScene {
       new THREE.MeshStandardMaterial({ color: "#d8e4ec", roughness: 0.4 }),
     );
     tiles.position.set(0, 0.7, -1.79);
-    this.scene.add(tiles);
+    this.root.add(tiles);
 
     this.ring = new THREE.Mesh(
       new THREE.RingGeometry(0.22, 0.27, 40),
@@ -153,9 +188,9 @@ export class LabScene {
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.position.y = 0.005;
     this.ring.visible = false;
-    this.scene.add(this.ring);
+    this.root.add(this.ring);
 
-    this.infoObjs = buildLabRoom(this.scene, this.wall);
+    this.infoObjs = this.world.infoObjs;
   }
 
   private buildBeaker() {
@@ -256,13 +291,13 @@ export class LabScene {
 
     g.userData.isBeaker = true;
     this.beaker = g;
-    this.scene.add(g);
+    this.root.add(g);
 
     const streamGeo = new THREE.CylinderGeometry(0.012, 0.012, 1, 8);
     streamGeo.translate(0, -0.5, 0);
     this.stream = new THREE.Mesh(streamGeo, new THREE.MeshBasicMaterial({ color: "#dff1ff", transparent: true, opacity: 0.7 }));
     this.stream.visible = false;
-    this.scene.add(this.stream);
+    this.root.add(this.stream);
   }
 
   private buildShelf(items: Item[]) {
@@ -275,11 +310,11 @@ export class LabScene {
     for (const tier of tiers) {
       const plank = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.06, 0.5), wood);
       plank.position.set(0, tier.y - 0.03, tier.z);
-      this.scene.add(plank);
+      this.root.add(plank);
       for (const side of [-2.3, 2.3]) {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, tier.y, 0.5), wood);
         leg.position.set(side, tier.y / 2 - 0.03, tier.z);
-        this.scene.add(leg);
+        this.root.add(leg);
       }
     }
     // Slots: five per shelf tier, and a row on the bench in front of the shelf for solids.
@@ -292,12 +327,15 @@ export class LabScene {
       const n = used[where]++;
       const home =
         where === "stock"
-          ? STOCK_SLOT.clone()
+          ? OFF_BENCH.clone()
           : where === "bench"
             ? new THREE.Vector3(benchXs[n % benchXs.length], 0, -0.35)
             : new THREE.Vector3(tierXs[n % 5], tiers[where === "lower" ? 0 : 1].y, tiers[where === "lower" ? 0 : 1].z);
-      // Stockroom bottles stay hidden (and unloaded) until fetched with showStock().
-      if (where === "stock") g.visible = false;
+      // Stockroom bottles stay hidden (and unloaded) until carried to the bench tray.
+      if (where === "stock") {
+        g.visible = false;
+        this.stockIds.add(item.id);
+      }
       g.position.copy(home);
       const glass = new THREE.MeshStandardMaterial({
         color: item.color,
@@ -364,29 +402,90 @@ export class LabScene {
       g.userData.height = h;
       this.bottles.set(item.id, g);
       this.homes.set(item.id, home);
-      this.scene.add(g);
+      this.root.add(g);
     });
   }
 
   /**
-   * Put one stockroom bottle in the stock slot on the bench (null clears the slot).
-   * Its model is fetched the first time it is shown, so the stockroom costs nothing until used.
+   * Stand a stockroom bottle on bench-tray slot `slot` (0–5), or take it off the bench (null).
+   * Its detailed model is fetched the first time it reaches the bench.
    */
-  showStock(id: string | null) {
-    for (const [bid, g] of this.bottles) {
-      if (!this.isStock(bid)) continue;
-      const show = bid === id;
-      g.visible = show;
-      if (show && g.userData.pendingModel) {
-        const load = g.userData.pendingModel as () => void;
-        delete g.userData.pendingModel;
-        load();
-      }
+  placeStock(id: string, slot: number | null) {
+    const g = this.bottles.get(id);
+    if (!g || !this.stockIds.has(id)) return;
+    const home = slot === null ? OFF_BENCH.clone() : TRAY_SLOTS[slot].clone();
+    this.homes.set(id, home);
+    g.position.copy(home);
+    g.visible = slot !== null;
+    if (g.visible && g.userData.pendingModel) {
+      const load = g.userData.pendingModel as () => void;
+      delete g.userData.pendingModel;
+      load();
     }
+    if (slot === null && this.selectedId === id) this.setSelected(null);
   }
 
   private isStock(id: string) {
-    return this.homes.get(id)?.equals(STOCK_SLOT) ?? false;
+    return this.stockIds.has(id);
+  }
+
+  /** Screen position (CSS px within the canvas) of a stockroom bottle or apparatus, for tests. */
+  screenOf(id: string): { x: number; y: number } | null {
+    const o = this.world.stockBottles.get(id) ?? this.world.apparatus.get(id);
+    if (!o) return null;
+    const box = new THREE.Box3().setFromObject(o);
+    const p = box.getCenter(new THREE.Vector3()).project(this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+  }
+
+  /** World position of a bench-scene point. */
+  private toWorld(x: number, y: number, z: number) {
+    return new THREE.Vector3(x, y, z).multiplyScalar(S).add(new THREE.Vector3(BENCH_ORIGIN.x, BENCH_ORIGIN.y, BENCH_ORIGIN.z));
+  }
+
+  /** The default view of your bench (bench mode). */
+  private benchCam(): [THREE.Vector3, THREE.Vector3] {
+    return [this.toWorld(0, 2.5, 5.0), this.toWorld(0, 0.6, -0.3)];
+  }
+
+  /** Switch to walking (from wherever the camera is) or back to the bench. */
+  setMode(mode: ViewMode) {
+    if (mode === this.mode) return;
+    if (this.benchView) {
+      this.benchView = null;
+      this.controls.minDistance = 1.4 * S;
+    }
+    this.mode = mode;
+    if (mode === "walk") {
+      this.controls.enabled = false;
+      this.camTween = null;
+      // Step back from the bench, facing it
+      const bench = SPOTS.find((p) => p.id === "bench")!;
+      this.walker.x = bench.x;
+      this.walker.z = bench.z;
+      this.walker.yaw = 0;
+      this.walker.pitch = -0.25;
+      this.walker.enabled = true;
+      this.camera.fov = this.camera.aspect < 0.9 ? 70 : 62;
+      this.camera.updateProjectionMatrix();
+    } else {
+      this.walker.enabled = false;
+      this.walker.cancelGlide();
+      this.controls.enabled = true;
+      this.resize();
+      const [pos, target] = this.benchCam();
+      this.startTween(pos, target);
+    }
+    this.onPlace(this.walker.room, mode);
+  }
+
+  /** Glide to a named spot ("bench" walks up to your bench, then switches to the bench view). */
+  goTo(spotId: string) {
+    const spot = SPOTS.find((p) => p.id === spotId);
+    if (!spot) return;
+    if (this.mode === "bench") this.setMode("walk");
+    this.walker.glideTo(spot.x, spot.z, spot.yaw, spotId === "bench" ? () => this.setMode("bench") : undefined);
   }
 
   /** Bunsen burner beside the beaker. Tap it to light or turn it off. */
@@ -420,22 +519,22 @@ export class LabScene {
     this.burner.add(base, barrel, collar, inlet, hose, this.flame, this.flameLight);
     this.burner.position.set(1.2, 0, 0.55);
     this.burner.userData.isBurner = true;
-    this.scene.add(this.burner);
+    this.root.add(this.burner);
   }
 
   /** Fly the camera to a bottle's front label (true when a close-up started). */
   focusLabel(id: string): boolean {
     const g = this.bottles.get(id);
-    if (!g || this.busy) return false;
+    if (!g || this.busy || this.mode !== "bench") return false;
     if (!this.benchView) this.benchView = [this.camera.position.clone(), this.controls.target.clone()];
     const box = new THREE.Box3().setFromObject(g);
     const c = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     const labelY = box.min.y + size.y * 0.38; // labels sit in the lower part of the body
     const target = new THREE.Vector3(c.x, labelY, c.z);
-    const dist = Math.max(0.55, size.y * 1.05 + 0.25);
-    this.controls.minDistance = 0.3;
-    this.startTween(new THREE.Vector3(c.x, labelY + 0.05, c.z + dist), target);
+    const dist = Math.max(0.55 * S, size.y * 1.05 + 0.25 * S);
+    this.controls.minDistance = 0.3 * S;
+    this.startTween(new THREE.Vector3(c.x, labelY + 0.05 * S, c.z + dist), target);
     return true;
   }
 
@@ -444,7 +543,7 @@ export class LabScene {
     if (!this.benchView) return;
     const [pos, target] = this.benchView;
     this.benchView = null;
-    this.startTween(pos, target, () => (this.controls.minDistance = 1.4));
+    this.startTween(pos, target, () => (this.controls.minDistance = 1.4 * S));
   }
 
   get labelFocused() {
@@ -498,9 +597,15 @@ export class LabScene {
 
   private bindPointer() {
     const el = this.renderer.domElement;
-    el.addEventListener("pointerdown", (e) => (this.downAt = { x: e.clientX, y: e.clientY }));
+    el.addEventListener("pointerdown", (e) => {
+      this.downAt = { x: e.clientX, y: e.clientY };
+      this.lastDrag = { x: e.clientX, y: e.clientY };
+      this.dragging = true;
+    });
+    window.addEventListener("pointerup", () => (this.dragging = false));
     el.addEventListener("pointerup", (e) => {
       if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 8) return; // it was a drag
+      if (this.mode === "walk") return this.walkTap(e);
       const hit = this.pick(e);
       if (!hit) return;
       if (hit.userData.itemId) this.onPick(hit.userData.itemId);
@@ -509,18 +614,56 @@ export class LabScene {
       else if (hit.userData.isBurner) this.onBurner();
     });
     el.addEventListener("pointermove", (e) => {
+      if (this.mode === "walk" && this.dragging) {
+        this.walker.look(e.clientX - this.lastDrag.x, e.clientY - this.lastDrag.y);
+        this.lastDrag = { x: e.clientX, y: e.clientY };
+        el.style.cursor = "grabbing";
+        return;
+      }
       el.style.cursor = this.pick(e) ? "pointer" : "grab";
     });
   }
 
-  private pick(e: PointerEvent): THREE.Object3D | null {
+  private ray(e: PointerEvent) {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
+  }
+
+  /** A tap while walking: pick something in reach, walk up to something further away, or walk to a floor spot. */
+  private walkTap(e: PointerEvent) {
+    this.ray(e);
+    const hits = this.raycaster.intersectObjects([...this.world.targets, ...this.world.floor, this.root], true);
+    for (const h of hits) {
+      if (!shown(h.object)) continue;
+      let o: THREE.Object3D | null = h.object;
+      while (o && !o.userData.stockId && !o.userData.apparatusId && !o.userData.info && !o.userData.myBench && !o.userData.floor && o !== this.root) o = o.parent;
+      if (!o) continue;
+      if (o === this.root || o.userData.myBench) return this.goTo("bench");
+      if (o.userData.info) return this.onInfo(o.userData.info);
+      if (o.userData.floor) {
+        if (!this.walker.glideTo(h.point.x, h.point.z)) this.onPlace(this.walker.room, "walk");
+        return;
+      }
+      const kind = o.userData.stockId ? "stock" : "apparatus";
+      const id = (o.userData.stockId ?? o.userData.apparatusId) as string;
+      const onBench = !!o.userData.onBench;
+      const p = o.getWorldPosition(new THREE.Vector3());
+      const near = Math.hypot(p.x - this.walker.x, p.z - this.walker.z) < 1.7;
+      const stand = this.world.approach.get(id);
+      if (near || onBench || !stand) this.onWorldPick(kind, id, onBench);
+      else this.walker.glideTo(stand.x, stand.z, stand.yaw, () => this.onWorldPick(kind, id, onBench));
+      return;
+    }
+  }
+
+  private pick(e: PointerEvent): THREE.Object3D | null {
+    this.ray(e);
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
     const targets = [this.beaker, this.burner, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
     const hits = this.raycaster.intersectObjects(targets, true);
     for (const h of hits) {
+      if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
       while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner) o = o.parent;
       if (o) return o;
@@ -533,8 +676,8 @@ export class LabScene {
     const h = this.host.clientHeight || 420;
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
-    // Pull back on narrow (portrait) screens so the whole shelf fits.
-    this.camera.fov = w / h < 0.9 ? 52 : 42;
+    // Pull back on narrow (portrait) screens so the whole shelf fits; wider view when walking.
+    this.camera.fov = this.mode === "walk" ? (w / h < 0.9 ? 70 : 62) : w / h < 0.9 ? 52 : 42;
     this.camera.updateProjectionMatrix();
   }
 
@@ -610,7 +753,7 @@ export class LabScene {
 
   /** Called every frame with the latest engine readings. */
   frame(dt: number, r: Readings) {
-    if (this.camTween) {
+    if (this.camTween && this.mode === "bench") {
       const tw = this.camTween;
       tw.t = Math.min(1, tw.t + dt / 0.7);
       const e = tw.t < 0.5 ? 2 * tw.t * tw.t : 1 - (-2 * tw.t + 2) ** 2 / 2; // ease in-out
@@ -718,7 +861,17 @@ export class LabScene {
       const k = 1 + 0.06 * Math.sin(performance.now() / 45) + 0.04 * Math.sin(performance.now() / 23);
       this.flame.scale.set(1, k, 1);
     }
-    this.controls.update();
+    if (this.mode === "walk") {
+      this.walker.update(dt, this.camera);
+      const room = this.walker.room;
+      if (room !== this.lastRoom) {
+        this.lastRoom = room;
+        if (room === "stockroom") this.world.loadStockLabels();
+        this.onPlace(room, "walk");
+      }
+    } else {
+      this.controls.update();
+    }
     this.renderer.render(this.scene, this.camera);
   }
 }

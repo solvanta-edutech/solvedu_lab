@@ -100,7 +100,8 @@ export class Panel {
     const box = document.createElement("details");
     box.id = "stockroom";
     box.className = "stockroom";
-    box.innerHTML = `<summary>📦 Stockroom <span class="muted">(${stock.length} more bottles)</span></summary>
+    box.innerHTML = `<summary>📦 Stockroom list <span class="muted">(${stock.length} bottles · or walk into the stockroom)</span></summary>
+      <p class="muted small">Picking a bottle here carries it to your bench tray (6 at most). Bottles on your bench are marked 🧪.</p>
       <input type="search" id="stock-q" placeholder="Search name, formula or CHEM number" aria-label="Search the stockroom" autocomplete="off">
       <div id="stock-list"></div>
       <p class="muted small" id="stock-none" hidden>No bottle matches.</p>`;
@@ -161,6 +162,11 @@ export class Panel {
     if (!b) return;
     b.setAttribute("aria-pressed", String(on));
     b.textContent = on ? "↩ Back to the bench view" : "🔍 Read the label on the bottle";
+  }
+
+  /** Mark the stockroom bottles that are standing on your bench tray. */
+  markOnBench(ids: string[]) {
+    document.querySelectorAll<HTMLButtonElement>("#stock-list .chip").forEach((b) => b.classList.toggle("onbench", ids.includes(b.dataset.id!)));
   }
 
   setSelected(id: string | null, busy = false) {

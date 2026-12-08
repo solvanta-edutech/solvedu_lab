@@ -170,3 +170,39 @@ table.titr th,table.titr td{border:1px solid #c9d6e0;padding:3px 6px;text-align:
 table.titr th:first-child{text-align:left;font-weight:500}
 table.titr td.conc{background:#e3f4e6;font-weight:600}
 .titr-sum{font-size:13px;margin:6px 0}
+
+/* ---------- walkable lab HUD ---------- */
+.hud { position: absolute; inset: 0; pointer-events: none; font-size: 13px; }
+.hud > * { pointer-events: auto; }
+.hud-top { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; gap: 8px; align-items: center; pointer-events: none; }
+.hud-top > * { pointer-events: auto; }
+.hud-place { background: rgba(20, 35, 50, .78); color: #fff; padding: 6px 10px; border-radius: 999px; font-weight: 600; }
+.hud-btn, .hud-go button { min-height: 34px; padding: 5px 10px; border-radius: 999px; background: rgba(255,255,255,.92); border: 1px solid #c9d6e0; font-size: 13px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.hud-btn { margin-left: auto; font-weight: 600; }
+.hud-go { position: absolute; top: 50px; left: 8px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 16px); }
+.hud-tray { position: absolute; bottom: 8px; right: 8px; background: rgba(255,255,255,.9); border-radius: 8px; padding: 4px 8px; font-size: 12px; color: #33475b; pointer-events: none; }
+.hud-help { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(20,35,50,.7); color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; display: none; pointer-events: none; }
+.hud.walking .hud-help { display: block; }
+.hud-help.flash { background: #b3261e; }
+.joy { position: absolute; left: 18px; bottom: 44px; width: 104px; height: 104px; border-radius: 50%; background: rgba(255,255,255,.35); border: 2px solid rgba(255,255,255,.75); display: none; touch-action: none; }
+.joy-knob { position: absolute; left: 32px; top: 32px; width: 40px; height: 40px; border-radius: 50%; background: rgba(47,127,224,.85); }
+.hud.walking .joy { display: block; }
+@media (pointer: fine) { .hud.walking .joy { display: none; } }
+.hud-card { position: absolute; right: 8px; top: 92px; width: min(330px, calc(100% - 16px)); max-height: calc(100% - 140px); overflow: auto; background: #fff; border-radius: 12px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+.hud-card h3 { margin: 0 24px 6px 0; font-size: 15px; }
+.hud-card .hud-x { position: absolute; top: 6px; right: 6px; min-height: 30px; padding: 2px 8px; border: none; background: none; font-size: 16px; }
+.hud-card .ghs { width: 38px; height: 38px; }
+.hud-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.hud-card .small, .small { font-size: 12px; }
+.need { background: #fff6e0; border: 1px solid #f0d58a; border-radius: 8px; padding: 6px 8px; color: #5b4500; }
+button.link { min-height: 30px; padding: 2px 8px; border-color: #e0b84a; background: #fffdf3; }
+#stock-list .chip.onbench { border-color: #2e9a4a; background: #eef9f0; }
+#stock-list .chip.onbench::after { content: " 🧪"; }
+@media (max-width: 900px) {
+  .hud-go button { font-size: 12px; min-height: 30px; padding: 3px 8px; }
+  .hud-card { top: auto; bottom: 8px; max-height: 60%; }
+}
+@media (max-width: 900px) {
+  .hud-help { bottom: 34px; white-space: normal; text-align: center; max-width: 86%; font-size: 11px; }
+  .hud-tray { font-size: 11px; }
+}
