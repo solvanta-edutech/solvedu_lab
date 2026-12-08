@@ -1964,12 +1964,12 @@
       "concentration": "1.0 mol/dm³ (≈3.8 % w/w; LabChem SDS gives 3.84 %)",
       "properties": {
         "density_g_per_ml": {
-          "value": "≈1.04",
-          "basis": "calculated; not verified"
+          "value": "1.04 at 20 °C",
+          "basis": "Merck 137031 and Sigma-Aldrich 28-3010 product data for 1 mol/L NaOH (verified, two suppliers agree)"
         },
         "pH": {
-          "value": "≈14",
-          "basis": "calculated"
+          "value": "13.7 at 20 °C",
+          "basis": "Merck 137031 product data"
         },
         "melting_boiling_point": {
           "value": "close to water",
@@ -2192,6 +2192,10 @@
           "url": "https://www.physics.purdue.edu/primelab/safety/MSDS/SDS/sodium hydroxide 1M - LabChem.pdf"
         },
         {
+          "key": "naoh_1m_merck",
+          "url": "https://www.sigmaaldrich.com/US/en/product/mm/137031"
+        },
+        {
           "key": "pictograms",
           "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
         }
@@ -2218,12 +2222,12 @@
       "concentration": "0.5 mol/dm³ (124.8 g CuSO₄·5H₂O per dm³, calculated)",
       "properties": {
         "density_g_per_ml": {
-          "value": "not stated in sources consulted",
-          "basis": "unverified"
+          "value": "≈1.08 at 20 °C (estimate)",
+          "basis": "Interpolated: 0.5 M is ≈7.4 % w/w CuSO₄; CRC Handbook gives 1.107 g/cm³ for 10 % at 20 °C, water 0.998. No supplier publishes a 0.5 M value; Merck 102784 (0.1 M) gives 1.02. Not a direct measurement."
         },
         "pH": {
-          "value": "mildly acidic (hydrolysis); value not verified",
-          "basis": "unverified"
+          "value": "≈4 (Merck 102784 gives 4.2 for 0.1 M; 0.5 M expected slightly lower, not verified)",
+          "basis": "supplier data for 0.1 M; 0.5 M unverified"
         },
         "solubility": "Pentahydrate is soluble in water",
         "odour": "Odourless (unverified)"
@@ -2425,6 +2429,14 @@
         {
           "key": "cuso4_incompat",
           "url": "https://estore.oxinst.com/INTERSHOP/static/WFS/Oxinst-EU-Site/-/Oxinst/en_GB/PDFS/MSDS%20-%20Copper%20Sulphate%20solution%20-%2035185%20V5.2%201.pdf"
+        },
+        {
+          "key": "cuso4_01m_merck",
+          "url": "https://www.sigmaaldrich.com/US/en/product/mm/102784"
+        },
+        {
+          "key": "cuso4_crc_density",
+          "url": "https://processconvert.pages.dev/substances/copper-sulfate"
         },
         {
           "key": "pictograms",
@@ -2967,7 +2979,7 @@
             "text": "Store in a well-ventilated place. Keep cool."
           }
         ],
-        "classification_basis": "Merck 109175 (pH 4–10): Flam. Liq. 2, Eye Irrit. 2, GHS02 + GHS07, Danger; same for Carl Roth (50 % ethanol). Methanol-containing products carry extra toxicity hazards (see verification report).",
+        "classification_basis": "Merck 109175 (pH 4–10): Flam. Liq. 2, Eye Irrit. 2, GHS02 + GHS07, Danger; same for Carl Roth (50 % ethanol). Methanol-containing products carry extra toxicity hazards. Web check (Dec 2026): the indicator sold by Ghanaian lab suppliers is VWR 'Universal pH indicator in ethanol' (pH 3–11); education-grade SDSs (Aquaphoenix S25363B, 45.6 % ethanol; Fisher S25619) list ethanol and no methanol. Some products use ethanol denatured with methanol (Lovibond KS90), so the school's own bottle label still decides.",
         "lot_number": "SIM-0013-2612",
         "prepared": "2026-12 (SIM)",
         "retest": "12 months (EduLabs policy, SIM)",
@@ -3085,6 +3097,18 @@
         {
           "key": "ui_roth",
           "url": "https://api.carlroth.com/medias/SDB-1PET-GB-EN.pdf"
+        },
+        {
+          "key": "ui_vwr_ethanol",
+          "url": "https://www.avantorsciences.com/ie/en/product/2995494/universal-ph-indicator-in-ethanol-technical-ph-3---11"
+        },
+        {
+          "key": "ui_aquaphoenix",
+          "url": "https://sds.aquaphoenixsci.com/SDS/Universal%20Indicator%20Solution%20(S25363B)_GHSUnitedStatesSDS_en_2020-10-22.pdf"
+        },
+        {
+          "key": "ui_lovibond_denatured",
+          "url": "https://Lovibond.com/ix_pim_assets/Wasseranalytik/SDS/45177/45177_Universal_Indicator_(GB).pdf"
         },
         {
           "key": "ui_fisher_methanol",

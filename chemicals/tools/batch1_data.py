@@ -100,6 +100,12 @@ SRC = {
     "ui_merck": "https://www.merckmillipore.com/ST/en/product/mm/109175",
     "ui_roth": "https://api.carlroth.com/medias/SDB-1PET-GB-EN.pdf",
     "ui_fisher_methanol": "http://www.thermofishersci.in/msds/universal-indicator-ph-range-4-11.pdf",
+    "naoh_1m_merck": "https://www.sigmaaldrich.com/US/en/product/mm/137031",
+    "cuso4_01m_merck": "https://www.sigmaaldrich.com/US/en/product/mm/102784",
+    "cuso4_crc_density": "https://processconvert.pages.dev/substances/copper-sulfate",
+    "ui_vwr_ethanol": "https://www.avantorsciences.com/ie/en/product/2995494/universal-ph-indicator-in-ethanol-technical-ph-3---11",
+    "ui_aquaphoenix": "https://sds.aquaphoenixsci.com/SDS/Universal%20Indicator%20Solution%20(S25363B)_GHSUnitedStatesSDS_en_2020-10-22.pdf",
+    "ui_lovibond_denatured": "https://Lovibond.com/ix_pim_assets/Wasseranalytik/SDS/45177/45177_Universal_Indicator_(GB).pdf",
     "ui_cdh_h226": "https://www.cdhfinechemical.com/images/product/msds/13_817229136_901000UNIVERSALINDICATORSOLUTIONPH4-11MSDS.pdf",
 }
 
@@ -695,8 +701,8 @@ BATCH_1B = [
         "category": "B Bases and alkalis", "physical_state": "Liquid", "appearance": "Clear, colourless liquid",
         "concentration": "1.0 mol/dm³ (≈3.8 % w/w; LabChem SDS gives 3.84 %)",
         "properties": {
-            "density_g_per_ml": {"value": "≈1.04", "basis": "calculated; not verified"},
-            "pH": {"value": "≈14", "basis": "calculated"},
+            "density_g_per_ml": {"value": "1.04 at 20 °C", "basis": "Merck 137031 and Sigma-Aldrich 28-3010 product data for 1 mol/L NaOH (verified, two suppliers agree)"},
+            "pH": {"value": "13.7 at 20 °C", "basis": "Merck 137031 product data"},
             "melting_boiling_point": {"value": "close to water", "basis": "dilute aqueous solution; not separately verified"},
             "solubility": "Fully miscible with water", "odour": "Odourless",
         },
@@ -737,7 +743,7 @@ BATCH_1B = [
             {"with": "CHEM-0010", "type": "precipitation", "kind": "instant", "equation": "Cu²⁺ + 2OH⁻ → Cu(OH)₂(s)", "status": "validated (engine test)"}],
             "observable_effects": ["Blue precipitate with Cu²⁺"], "reaction_conditions": ["Room temperature"],
             "risk_level": "Moderate (corrosive to skin and eyes)"},
-        "sources": ["echa_naoh", "naoh_scl_panreac", "naoh_scl_sigma", "naoh_1m_analytichem", "naoh_1m_labchem", "pictograms"],
+        "sources": ["echa_naoh", "naoh_scl_panreac", "naoh_scl_sigma", "naoh_1m_analytichem", "naoh_1m_labchem", "naoh_1m_merck", "pictograms"],
     },
     {
         "chemical_id": "CHEM-0010", "batch": "1b",
@@ -749,8 +755,8 @@ BATCH_1B = [
         "category": "C Salts", "physical_state": "Liquid", "appearance": "Clear blue liquid",
         "concentration": "0.5 mol/dm³ (124.8 g CuSO₄·5H₂O per dm³, calculated)",
         "properties": {
-            "density_g_per_ml": {"value": "not stated in sources consulted", "basis": "unverified"},
-            "pH": {"value": "mildly acidic (hydrolysis); value not verified", "basis": "unverified"},
+            "density_g_per_ml": {"value": "≈1.08 at 20 °C (estimate)", "basis": "Interpolated: 0.5 M is ≈7.4 % w/w CuSO₄; CRC Handbook gives 1.107 g/cm³ for 10 % at 20 °C, water 0.998. No supplier publishes a 0.5 M value; Merck 102784 (0.1 M) gives 1.02. Not a direct measurement."},
+            "pH": {"value": "≈4 (Merck 102784 gives 4.2 for 0.1 M; 0.5 M expected slightly lower, not verified)", "basis": "supplier data for 0.1 M; 0.5 M unverified"},
             "solubility": "Pentahydrate is soluble in water",
             "odour": "Odourless (unverified)",
         },
@@ -791,7 +797,7 @@ BATCH_1B = [
             {"with": "CHEM-0009", "type": "precipitation", "kind": "instant", "equation": "Cu²⁺ + 2OH⁻ → Cu(OH)₂(s)", "status": "validated (engine test)"}],
             "observable_effects": ["Blue colour fades", "Copper deposit", "Blue precipitate"], "reaction_conditions": ["Room temperature"],
             "risk_level": "Low (environmental hazard: waste must be collected)"},
-        "sources": ["cuso4_05m_loba", "cuso4_fisher", "cuso4_sigma", "cuso4_incompat", "pictograms"],
+        "sources": ["cuso4_05m_loba", "cuso4_fisher", "cuso4_sigma", "cuso4_incompat", "cuso4_01m_merck", "cuso4_crc_density", "pictograms"],
     },
     {
         "chemical_id": "CHEM-0011", "batch": "1b",
@@ -910,7 +916,7 @@ BATCH_1B = [
         },
         "ghs": {"pictograms": ["GHS02", "GHS07"], "signal_word": "Danger", "hazard_classes": ["Flam. Liq. 2", "Eye Irrit. 2"],
                 "hazard_statements": ["H225", "H319"], "precautionary_statements": ["P210", "P233", "P280", "P305+P351+P338", "P403+P235"],
-                "basis": "Merck 109175 (pH 4–10): Flam. Liq. 2, Eye Irrit. 2, GHS02 + GHS07, Danger; same for Carl Roth (50 % ethanol). Methanol-containing products carry extra toxicity hazards (see verification report)."},
+                "basis": "Merck 109175 (pH 4–10): Flam. Liq. 2, Eye Irrit. 2, GHS02 + GHS07, Danger; same for Carl Roth (50 % ethanol). Methanol-containing products carry extra toxicity hazards. Web check (Dec 2026): the indicator sold by Ghanaian lab suppliers is VWR 'Universal pH indicator in ethanol' (pH 3–11); education-grade SDSs (Aquaphoenix S25363B, 45.6 % ethanol; Fisher S25619) list ethanol and no methanol. Some products use ethanol denatured with methanol (Lovibond KS90), so the school's own bottle label still decides."},
         "container": {
             "family": "CTR-CLEAR-DROP-100", "container_type": "Dropper bottle with glass pipette and rubber teat",
             "material": "Clear soda-lime glass", "capacity_ml": 100, "cap_type": "Polypropylene screw cap carrying glass pipette and red rubber teat",
@@ -944,7 +950,7 @@ BATCH_1B = [
             {"with": "any solution", "type": "indicator", "kind": "colour", "equation": "colour follows pH (engine table)", "status": "validated (engine indicator table)"}],
             "observable_effects": ["Colour follows pH"], "reaction_conditions": ["Room temperature"],
             "risk_level": "Moderate (highly flammable): flame rule applies"},
-        "sources": ["ui_merck", "ui_roth", "ui_fisher_methanol", "ui_cdh_h226", "pictograms"],
+        "sources": ["ui_merck", "ui_roth", "ui_vwr_ethanol", "ui_aquaphoenix", "ui_lovibond_denatured", "ui_fisher_methanol", "ui_cdh_h226", "pictograms"],
     },
 ]
 for c in CHEMICALS:
