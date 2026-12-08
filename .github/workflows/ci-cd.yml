@@ -6,11 +6,9 @@
 #   app      Flutter analyse and tests
 #
 # CD (push to main only, after CI passes):
-#   pages    deploy the web bench to GitHub Pages
 #   apk      build an Android APK and attach it to the run as a download
 #
-# One-time repo setting for CD: Settings > Pages > Build and deployment >
-# Source: "GitHub Actions".
+# The web build is attached to every run as the "web-dist" artifact.
 
 name: CI/CD
 
@@ -88,30 +86,6 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Tests
         run: flutter test
-
-  pages:
-    name: Deploy web bench to GitHub Pages
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [web, data, app]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: dist
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-      - id: deploy
-        uses: actions/deploy-pages@v4
 
   apk:
     name: Build Android APK

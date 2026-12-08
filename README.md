@@ -42,10 +42,7 @@ edulabs/
 | Chemical inventory in sync | Rebuilds the inventory from `chemicals/tools/batch1_data.py` and fails if the committed JSON (or its web and app copies) differs. Run `python3 chemicals/tools/check_in_sync.py` locally for the same check. |
 | Flutter app | `flutter analyze`, `flutter test` |
 
-On a push to `main`, once all three pass:
-
-- **GitHub Pages:** the web bench is deployed. One-time setting: Settings → Pages → Build and deployment → Source: **GitHub Actions**.
-- **Android APK:** built (debug-signed, for testing) and attached to the workflow run as a download for 30 days. The Android platform folder is generated in CI, since the repo keeps only `lib/`, `assets/` and `test/`.
+On a push to `main`, once all three pass, an **Android APK** is built (debug-signed, for testing) and attached to the workflow run as a download for 30 days. The Android platform folder is generated in CI, since the repo keeps only `lib/`, `assets/` and `test/`. Every run also attaches the web build (`web-dist`).
 
 Python tool versions for the inventory are pinned in `chemicals/requirements.txt`.
 
