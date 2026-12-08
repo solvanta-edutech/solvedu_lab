@@ -125,6 +125,16 @@ until a chemistry teacher signs it off.
 - The flame rule now covers flammable liquids (phenolphthalein, universal indicator). Magnesium ribbon is a
   flammable solid but is burned in tongs in a standard practical, so it is not blocked.
 
+### v0.4.1: properties and sources on the safety sheet
+
+- Each bottle's safety sheet (web and app) now lists its physical properties (density, pH, flash point and so on)
+  with the basis for each value and a badge: **Sourced** (backed by a named supplier or reference), **Estimate**
+  (calculated or interpolated) or **Unverified**. Plain notes such as solubility carry no badge.
+- The sheet ends with the numbered source links the record was checked against.
+- Batch 1b web check: 1.0 M NaOH density 1.04 g/cm³ and pH 13.7 (Merck, Sigma-Aldrich); 0.5 M CuSO₄ density
+  about 1.08 g/cm³ (estimate from CRC data); universal indicator confirmed as ethanol-based for the products
+  Ghanaian suppliers stock.
+
 ### Chemical inventory tooling (`chemicals/`)
 
 ```bash

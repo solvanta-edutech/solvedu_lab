@@ -125,4 +125,35 @@ void main() {
       }
     });
   });
+
+  // Same checks as tests/safety.test.ts ("property values carry how far they can be trusted").
+  group('property trust status', () {
+    final inv = Inventory.fromJsonString(
+        File('assets/chemicals/chemicals_inventory.json').readAsStringSync());
+    PropStatus? status(String id, String name) {
+      for (final p in inv.forItem(item(id))!.properties) {
+        if (p.name == name) return p.status;
+      }
+      return null;
+    }
+
+    test('marks the checked, estimated and unchecked values from the Batch 1b web check', () {
+      expect(status('naoh', 'Density (g/cm³)'), PropStatus.sourced);
+      expect(status('naoh', 'pH'), PropStatus.sourced);
+      expect(status('cuso4', 'Density (g/cm³)'), PropStatus.estimate);
+      expect(status('cuso4', 'pH'), PropStatus.unverified);
+      expect(status('univ', 'Flash point (°C)'), PropStatus.sourced);
+    });
+
+    test('every linked record lists its properties and at least one source link', () {
+      for (final it in labItems.where((i) => i.chemId != null)) {
+        final r = inv.forItem(it)!;
+        expect(r.properties, isNotEmpty, reason: r.id);
+        expect(r.sources, isNotEmpty, reason: r.id);
+        for (final s in r.sources) {
+          expect(s.url, startsWith('http'), reason: r.id);
+        }
+      }
+    });
+  });
 }

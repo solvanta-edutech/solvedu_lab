@@ -1,7 +1,9 @@
 // HTML side panel: works without the 3D view too (keyboard and screen-reader friendly).
 
 import type { Item, Observation, Readings } from "../engine/types";
-import { assetUrl, recordFor, type ChemicalRecord } from "../data/inventory";
+import { assetUrl, propertyRows, recordFor, sourceHost, type ChemicalRecord, type PropStatus } from "../data/inventory";
+
+const STATUS_TEXT: Record<PropStatus, string> = { sourced: "Sourced", estimate: "Estimate", unverified: "Unverified", general: "" };
 
 const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -17,6 +19,15 @@ function sheetHtml(r: ChemicalRecord): string {
     : `<p class="good">No GHS hazard classification at this concentration.</p>`;
   const ps = L.precautionary_statements.map((p) => `<li><b>${p.code}</b> ${esc(p.text)}</li>`).join("");
   const fa = r.safety.first_aid;
+  const props = propertyRows(r)
+    .map(
+      (p) => `<tr><th scope="row">${esc(p.name)}</th><td>${esc(p.value)}${p.basis ? `<div class="basis">${esc(p.basis)}</div>` : ""}</td>` +
+        `<td>${STATUS_TEXT[p.status] ? `<span class="pstat ${p.status}">${STATUS_TEXT[p.status]}</span>` : ""}</td></tr>`,
+    )
+    .join("");
+  const srcs = (r.sources ?? [])
+    .map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(sourceHost(s.url))}</a></li>`)
+    .join("");
   return `<div class="sheet">
     <button type="button" class="read-label" aria-pressed="false">🔍 Read the label on the bottle</button>
     <div class="ghs-row">${pics}${signal}</div>
@@ -30,8 +41,10 @@ function sheetHtml(r: ChemicalRecord): string {
       <p class="small"><b>Keep away from:</b> ${r.safety.incompatibilities.map(esc).join("; ")}</p>
       <p class="small"><b>Storage:</b> ${esc(L.storage_information)}</p>
       <p class="small"><b>Disposal:</b> ${esc(r.safety.disposal)}</p>
+      ${props ? `<p class="small"><b>Properties</b></p><table class="props"><tbody>${props}</tbody></table>` : ""}
       <p class="small"><b>Watch out for:</b> ${r.educational_usage.common_mistakes.map(esc).join("; ")}</p>
       <p class="muted small">Educational label from a fictional supplier. ${esc(L.classification_basis)}</p>
+      ${srcs ? `<p class="small"><b>Sources</b></p><ol class="sources">${srcs}</ol>` : ""}
     </details>
   </div>`;
 }

@@ -940,6 +940,58 @@ extension on String {
 
 
 /// GHS label summary and full safety sheet for an inventory bottle.
+/// One property row: name, value, its basis, and a trust badge.
+class _PropertyTile extends StatelessWidget {
+  const _PropertyTile(this.p);
+
+  final PropertyRow p;
+
+  static const _badge = {
+    PropStatus.sourced: (Color(0xFFDCFCE7), Color(0xFF14532D)),
+    PropStatus.estimate: (Color(0xFFFEF3C7), Color(0xFF78350F)),
+    PropStatus.unverified: (Color(0xFFF1F5F9), Color(0xFF334155)),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = _badge[p.status];
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: LabColors.line))),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 104,
+            child: Text(p.name, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(p.value, style: const TextStyle(fontSize: 12.5)),
+                if (p.basis != null)
+                  Text(p.basis!, style: TextStyle(fontSize: 11.5, color: LabColors.muted)),
+              ],
+            ),
+          ),
+          if (colors != null)
+            Semantics(
+              label: 'Status: ${p.status.label}',
+              child: Container(
+                margin: const EdgeInsets.only(left: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(color: colors.$1, borderRadius: BorderRadius.circular(999)),
+                child: Text(p.status.label,
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: colors.$2)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SafetySheet extends StatelessWidget {
   const _SafetySheet(this.r);
 
@@ -1026,9 +1078,31 @@ class _SafetySheet extends StatelessWidget {
               Text('Keep away from: ${r.incompatibilities.join('; ')}', style: small),
               Text('Storage: ${r.storage}', style: small),
               Text('Disposal: ${r.disposal}', style: small),
+              if (r.properties.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                const Text('Properties', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                for (final p in r.properties) _PropertyTile(p),
+              ],
+              const SizedBox(height: 4),
               Text('Watch out for: ${r.mistakes.join('; ')}', style: small),
               Text('Educational label from a fictional supplier. ${r.basis}',
                   style: small.copyWith(color: LabColors.muted)),
+              if (r.sources.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                const Text('Sources', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                for (final (i, src) in r.sources.indexed)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: SelectableText.rich(
+                      TextSpan(children: [
+                        TextSpan(text: '${i + 1}. ${src.host}  ',
+                            style: TextStyle(fontWeight: FontWeight.w600, color: LabColors.accent)),
+                        TextSpan(text: src.url, style: TextStyle(color: LabColors.muted)),
+                      ]),
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
