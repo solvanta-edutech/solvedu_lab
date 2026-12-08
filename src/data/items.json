@@ -208,5 +208,192 @@
     "color": "#f2efe8",
     "shelf": "bench",
     "chemId": "CHEM-0012"
+  },
+  {
+    "id": "h2so4b",
+    "chemId": "CHEM-0014",
+    "shelf": "stock",
+    "name": "Sulphuric acid 1.0 M (bench)",
+    "formula": "H2SO4(aq)",
+    "label": "H2SO4 1.0 M",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "H+": 0.02,
+        "SO4^2-": 0.01
+      }
+    },
+    "color": "#eef3f7"
+  },
+  {
+    "id": "oxs",
+    "chemId": "CHEM-0015",
+    "shelf": "stock",
+    "name": "Oxalic acid dihydrate (solid)",
+    "formula": "H2C2O4·2H2O(s)",
+    "label": "Oxalic acid (s)",
+    "kind": "solid",
+    "dispense": {
+      "volumeMl": 0,
+      "adds": {
+        "H2C2O4·2H2O(s)": 0.0025
+      }
+    },
+    "color": "#f7f7f2",
+    "modelled": false
+  },
+  {
+    "id": "oxa",
+    "chemId": "CHEM-0016",
+    "shelf": "stock",
+    "name": "Oxalic acid 0.05 M",
+    "formula": "H2C2O4(aq)",
+    "label": "Oxalic acid 0.05 M",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "H2C2O4(aq)": 0.0005
+      }
+    },
+    "color": "#f2f6f8",
+    "modelled": false
+  },
+  {
+    "id": "fass",
+    "chemId": "CHEM-0017",
+    "shelf": "stock",
+    "name": "Ammonium iron(II) sulphate (solid)",
+    "formula": "(NH4)2Fe(SO4)2·6H2O(s)",
+    "label": "Mohr's salt (s)",
+    "kind": "solid",
+    "dispense": {
+      "volumeMl": 0,
+      "adds": {
+        "(NH4)2Fe(SO4)2·6H2O(s)": 0.0025
+      }
+    },
+    "color": "#c5e1a5",
+    "modelled": false
+  },
+  {
+    "id": "fas",
+    "chemId": "CHEM-0018",
+    "shelf": "stock",
+    "name": "Ammonium iron(II) sulphate 0.1 M",
+    "formula": "(NH4)2Fe(SO4)2(aq)",
+    "label": "Mohr's salt 0.1 M",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "Fe2+": 0.001,
+        "NH4+": 0.002,
+        "SO4^2-": 0.002
+      }
+    },
+    "color": "#e3f0d0",
+    "modelled": false
+  },
+  {
+    "id": "kmno4s",
+    "chemId": "CHEM-0019",
+    "shelf": "stock",
+    "name": "Potassium permanganate (solid)",
+    "formula": "KMnO4(s)",
+    "label": "KMnO4 (s)",
+    "kind": "solid",
+    "dispense": {
+      "volumeMl": 0,
+      "adds": {
+        "KMnO4(s)": 0.0005
+      }
+    },
+    "color": "#3b0d4a",
+    "modelled": false
+  },
+  {
+    "id": "kmno4",
+    "chemId": "CHEM-0020",
+    "shelf": "stock",
+    "name": "Potassium permanganate 0.02 M",
+    "formula": "KMnO4(aq)",
+    "label": "KMnO4 0.02 M",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "K+": 0.0002,
+        "MnO4-": 0.0002
+      }
+    },
+    "color": "#5a0a6e"
+  },
+  {
+    "id": "ki",
+    "chemId": "CHEM-0021",
+    "shelf": "stock",
+    "name": "Potassium iodide 0.5 M",
+    "formula": "KI(aq)",
+    "label": "KI 0.5 M",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "K+": 0.005,
+        "I-": 0.005
+      }
+    },
+    "color": "#fbf7e6"
+  },
+  {
+    "id": "thio",
+    "chemId": "CHEM-0022",
+    "shelf": "stock",
+    "name": "Sodium thiosulphate 0.1 M",
+    "formula": "Na2S2O3(aq)",
+    "label": "Thiosulphate 0.1 M",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "Na+": 0.002,
+        "S2O3^2-": 0.001
+      }
+    },
+    "color": "#f2f6f8"
+  },
+  {
+    "id": "starch",
+    "chemId": "CHEM-0023",
+    "shelf": "stock",
+    "name": "Starch indicator 1 %",
+    "formula": "starch(aq)",
+    "label": "Starch 1 %",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 1,
+      "adds": {
+        "starch(aq)": 1e-05
+      }
+    },
+    "color": "#f3f1ea"
+  },
+  {
+    "id": "iodine",
+    "chemId": "CHEM-0024",
+    "shelf": "stock",
+    "name": "Iodine solution 0.05 M",
+    "formula": "I2 in KI(aq)",
+    "label": "Iodine 0.05 M",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "I2(aq)": 0.0005
+      }
+    },
+    "color": "#7a3b0c"
   }
 ]

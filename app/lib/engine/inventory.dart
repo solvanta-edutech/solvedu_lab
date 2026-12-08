@@ -48,6 +48,8 @@ const _propNames = {
   'melting_point_c': 'Melting point (°C)',
   'boiling_point_c': 'Boiling point (°C)',
   'decomposition_c': 'Decomposition (°C)',
+  'molar_mass_g_per_mol': 'Molar mass (g/mol)',
+  'appearance': 'Appearance',
   'ignition': 'Ignition',
   'flammability': 'Flammability',
   'solubility': 'Solubility',
@@ -89,6 +91,7 @@ class ChemicalRecord {
     required this.id,
     required this.name,
     required this.physicalState,
+    this.category = '',
     required this.concentration,
     required this.cas,
     required this.containerType,
@@ -114,6 +117,9 @@ class ChemicalRecord {
 
   /// Solid, Liquid or Gas, from the inventory record.
   final String physicalState;
+
+  /// Inventory category, e.g. "A Acids" (used to group the stockroom).
+  final String category;
   final String concentration;
   final String cas;
   final String containerType;
@@ -143,9 +149,12 @@ class ChemicalRecord {
   bool get flammable => pictograms.contains('GHS02') && physicalState == 'Liquid';
 
   /// Hazard line used on the bench and by the PPE check.
-  String? get hazardLine => hazards.isEmpty
-      ? null
-      : '$signalWord: ${hazards.map((h) => h.text).join(' ')}';
+  String? get hazardLine {
+    if (hazards.isEmpty) return null;
+    final text = hazards.map((h) => h.text).join(' ');
+    // Some labels (e.g. aquatic-only hazards) carry a pictogram but no signal word.
+    return signalWord == 'None' || signalWord.isEmpty ? text : '$signalWord: $text';
+  }
 
   static List<Statement> _statements(Object? list) => [
         for (final s in (list as List? ?? const []))
@@ -180,6 +189,7 @@ class ChemicalRecord {
       id: j['chemical_id'] as String,
       name: j['chemical_name'] as String,
       physicalState: j['physical_state'] as String,
+      category: (j['category'] as String?) ?? '',
       concentration: j['concentration'] as String,
       cas: j['cas_number'] as String,
       containerType: container['container_type'] as String,

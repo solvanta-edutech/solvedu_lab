@@ -125,6 +125,7 @@
   ],
   "spectators": [
     "Na+",
+    "K+",
     "Cl-",
     "SO4^2-",
     "Ca2+",
@@ -238,5 +239,47 @@
       "H2CO3"
     ],
     "source": "textbook carbonic acid constants at 25 °C; CO2 solubility ≈0.033 mol/L at 1 atm"
-  }
+  },
+  "colours": [
+    {
+      "species": "Cu2+",
+      "color": "#1f6fd6",
+      "label": "blue",
+      "minM": 0.002,
+      "fullM": 0.25,
+      "_basis": "Hydrated Cu2+ is blue; previous engine values kept"
+    },
+    {
+      "species": "Fe2+",
+      "color": "#c5e1a5",
+      "label": "pale green",
+      "minM": 0.01,
+      "fullM": 0.5,
+      "_basis": "Hydrated Fe2+ is pale green (standard descriptive chemistry); intensity scale is an EduLabs display choice"
+    },
+    {
+      "species": "MnO4-",
+      "color": "#6a1b9a",
+      "label": "purple",
+      "minM": 2e-06,
+      "fullM": 0.002,
+      "dilute": {
+        "belowM": 2e-05,
+        "label": "pale pink"
+      },
+      "_basis": "Permanganate is intensely purple, pale pink when very dilute (the titration end-point colour); scale is an EduLabs display choice"
+    },
+    {
+      "species": "I2(aq)",
+      "color": "#8a4b12",
+      "label": "yellow-brown",
+      "minM": 0.0001,
+      "fullM": 0.02,
+      "dilute": {
+        "belowM": 0.001,
+        "label": "pale yellow"
+      },
+      "_basis": "Iodine in KI(aq) is yellow-brown, pale yellow when dilute; scale is an EduLabs display choice"
+    }
+  ]
 }

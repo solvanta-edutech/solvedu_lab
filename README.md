@@ -151,6 +151,23 @@ until a chemistry teacher signs it off.
   about 1.08 g/cm³ (estimate from CRC data); universal indicator confirmed as ethanol-based for the products
   Ghanaian suppliers stock.
 
+## v0.5: Batch 2 (redox titration set) and the stockroom
+
+- 11 new inventory records, CHEM-0014 to CHEM-0024: 1.0 M sulphuric acid, oxalic acid (solid and 0.05 M),
+  Mohr's salt (solid and 0.1 M), potassium permanganate (solid and 0.02 M), 0.5 M potassium iodide,
+  0.1 M sodium thiosulphate, 1 % starch and 0.05 M iodine. Each has a checked GHS label, its own container model
+  and a safety sheet; supplier disagreements are recorded in the classification basis.
+- **Stockroom:** the shelf keeps the core bench set; every other bottle is in the stockroom (web: under the
+  shelf chips, with search; app: the "Stockroom" chip). Picking one fetches it to the bench. On the web its
+  3D model downloads only when first fetched.
+- Liquid colours come from data (`colours` in `reactions.json`): permanganate purple (pale pink when very
+  dilute), iodine yellow-brown, iron(II) pale green, copper(II) blue.
+- Items with `"modelled": false` (oxalic acid, Mohr's salt, solid permanganate) are honest about it: the pH
+  meter reads "not modelled" and a note explains. Redox reactions come with the burette work.
+- New pictograms GHS01, GHS03, GHS04, GHS06. Labels with four or five pictograms shrink them to keep the text
+  readable; labels with a pictogram but no signal word (GHS09-only) print no signal word.
+- `chemicals/tools/inventory_data.py` merges the batch files; add a batch there.
+
 ### Chemical inventory tooling (`chemicals/`)
 
 ```bash
@@ -160,4 +177,4 @@ python3 chemicals/tools/elevations.py      # previews/ front, side and rear desi
 python3 chemicals/tools/sync_to_apps.py    # copies everything into src/, public/ and app/assets/
 npm test                                   # checks web and app inventories match
 ```
-`chemicals/tools/batch1_data.py` is the single source of truth for every record.
+`chemicals/tools/batch1_data.py` and `batch2_data.py` hold the records (merged by `inventory_data.py`); they are the single source of truth.

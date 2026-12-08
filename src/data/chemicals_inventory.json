@@ -1,8 +1,9 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "batches": {
     "1": "Acid-base titration set",
-    "1b": "Bench reagents"
+    "1b": "Bench reagents",
+    "2": "Redox titration set"
   },
   "generated": "2026-12-08",
   "supplier_note": "EduLabs Reference Reagents (fictional educational supplier)",
@@ -166,7 +167,7 @@
         ]
       },
       "simulation": {
-        "engine_item_id": "hcl",
+        "engine_item_id": "hcl01",
         "interactions": [
           {
             "with": "CHEM-0003",
@@ -658,7 +659,7 @@
         ]
       },
       "simulation": {
-        "engine_item_id": "naoh",
+        "engine_item_id": "naoh01",
         "interactions": [
           {
             "with": "CHEM-0001",
@@ -3117,6 +3118,2465 @@
         {
           "key": "ui_cdh_h226",
           "url": "https://www.cdhfinechemical.com/images/product/msds/13_817229136_901000UNIVERSALINDICATORSOLUTIONPH4-11MSDS.pdf"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0014",
+      "batch": "2",
+      "chemical_name": "Sulphuric acid solution, 1.0 mol/dm³ (bench)",
+      "common_names": [
+        "bench sulphuric acid",
+        "1 M H₂SO₄",
+        "dilute sulphuric acid"
+      ],
+      "formula": "H₂SO₄(aq)",
+      "cas_number": "7664-93-9",
+      "ec_number": "231-639-5",
+      "molecular_weight": 98.08,
+      "molecular_weight_of": "H₂SO₄",
+      "solvent": null,
+      "category": "A Acids",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless liquid",
+      "concentration": "1.0 mol/dm³ (≈10 % w/w; Morphisto SDS: 5–<10 %)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.06 at 20 °C",
+          "basis": "estimate for ≈9–10 % w/w sulphuric acid; not checked against a supplier value"
+        },
+        "pH": {
+          "value": "below 1",
+          "basis": "calculated, strong acid at 1 mol/dm³"
+        },
+        "solubility": "Fully miscible with water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Narrow-neck round laboratory reagent bottle, GL32 thread",
+        "family": "CTR-GL32-250",
+        "material": "Clear borosilicate glass",
+        "capacity_ml": 250,
+        "cap_type": "GL32 polypropylene screw cap",
+        "cap_color": "#e0a800",
+        "color": "Clear",
+        "transparency": "Transparent",
+        "dimensions_mm": {
+          "body_diameter": 70,
+          "height_with_cap": 155,
+          "neck_outer_diameter": 32,
+          "cap_diameter": 40,
+          "cap_height": 22
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#eef3f7",
+        "selection_reason": "Same bench bottle as 1.0 M HCl but a yellow cap, so the acid used to acidify permanganate is never mistaken for hydrochloric acid (Cl⁻ would be oxidised).",
+        "asset_id": "MODEL-CHEM-0014",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0014",
+        "texture": "labels/LBL-CHEM-0014.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "SULPHURIC ACID",
+        "formula": "H₂SO₄(aq)",
+        "ghs_pictograms": [
+          "GHS05"
+        ],
+        "signal_word": "Warning",
+        "hazard_classes": [
+          "Met. Corr. 1",
+          "Skin Irrit. 2",
+          "Eye Irrit. 2"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H290",
+            "text": "May be corrosive to metals."
+          },
+          {
+            "code": "H315",
+            "text": "Causes skin irritation."
+          },
+          {
+            "code": "H319",
+            "text": "Causes serious eye irritation."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P234",
+            "text": "Keep only in original packaging."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P302+P352",
+            "text": "IF ON SKIN: Wash with plenty of water."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P390",
+            "text": "Absorb spillage to prevent material damage."
+          }
+        ],
+        "classification_basis": "Harmonised SCLs for sulphuric acid: Skin Irrit. 2 and Eye Irrit. 2 for 5 % ≤ C < 15 % (Merck SDS). Morphisto and Labbox 1.0 mol/l SDSs: Met. Corr. 1, Skin Irrit. 2, Eye Irrit. 2, GHS05, Warning. GHS07 is not shown because GHS05 is present.",
+        "lot_number": "SIM-0014-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "12 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed on the acid shelf, away from alkalis, metals and permanganate solids."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Measure with a measuring cylinder",
+          "Add to the titration flask before the permanganate"
+        ],
+        "incompatibilities": [
+          "Alkalis (heat)",
+          "Reactive metals (hydrogen gas)",
+          "Carbonates (CO₂)"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing. Rinse skin with plenty of water. Get medical advice if irritation persists.",
+          "eyes": "Rinse cautiously with water for several minutes, holding eyelids open. Remove contact lenses if easy. Get medical advice if irritation persists.",
+          "inhalation": "Not expected (non-volatile). Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth with water. Do not induce vomiting. Get medical advice if unwell."
+        },
+        "spill_response": "Neutralise with sodium hydrogencarbonate until fizzing stops, wipe up and rinse with water (P390).",
+        "disposal": "Neutralise to about pH 6–8 and wash to drain with plenty of water only where local regulations allow; otherwise collect as aqueous acid waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Acidifying the flask in permanganate titrations",
+          "Acidifying iron(II) solutions to slow air oxidation"
+        ],
+        "chemical_equations": [
+          "MnO₄⁻ + 8H⁺ + 5e⁻ → Mn²⁺ + 4H₂O"
+        ],
+        "expected_observations": [
+          "No colour change on its own"
+        ],
+        "common_mistakes": [
+          "Acidifying permanganate titrations with HCl instead of H₂SO₄",
+          "Leaving the acid out, giving a brown MnO₂ precipitate"
+        ],
+        "wassce_relevance": [
+          "Redox titration: acidified KMnO₄"
+        ],
+        "exam_questions": [
+          "Why is dilute sulphuric acid, not hydrochloric acid, used to acidify KMnO₄ in a titration?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "h2so4b",
+        "interactions": [
+          {
+            "with": "CHEM-0009",
+            "type": "neutralisation",
+            "kind": "instant",
+            "equation": "H⁺ + OH⁻ → H₂O",
+            "delta_h_kj_per_mol": -57.1,
+            "status": "validated (engine neutralisation rule)"
+          },
+          {
+            "with": "CHEM-0020",
+            "type": "acidifying (no reaction alone)",
+            "kind": "none",
+            "equation": "—",
+            "status": "not modelled yet"
+          }
+        ],
+        "observable_effects": [
+          "Warms with alkali"
+        ],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Low to moderate (eye protection needed)"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed on the acid shelf, away from alkalis, metals and permanganate solids.",
+        "special_requirements": [
+          "Keep only in original packaging (P234)"
+        ],
+        "retest": "12 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0014",
+        "file": "models/MODEL-CHEM-0014.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 64.9,
+          "label_bottom_mm": 12.0,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 89.0
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.47,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "h2so4_1m_morphisto",
+          "url": "https://www.morphisto.de/uploads/tx_aimeos/SDB/MSDS_Schwefelsaeure_1,0_12853_EN.pdf"
+        },
+        {
+          "key": "h2so4_1m_labbox",
+          "url": "https://labbox.es/wp-content/uploads/FDS/SDS_EN_10523.pdf"
+        },
+        {
+          "key": "h2so4_scl_merck",
+          "url": "https://sigmaaldrich.com/DE/de/sds/mm/1.00714"
+        },
+        {
+          "key": "waec_syllabus",
+          "url": "https://syllabus.ng/?p=3054"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0015",
+      "batch": "2",
+      "chemical_name": "Ethanedioic (oxalic) acid dihydrate, solid",
+      "common_names": [
+        "oxalic acid",
+        "ethanedioic acid",
+        "H₂C₂O₄·2H₂O"
+      ],
+      "formula": "H₂C₂O₄·2H₂O",
+      "cas_number": "6153-56-6",
+      "ec_number": "205-634-3",
+      "molecular_weight": 126.07,
+      "molecular_weight_of": "H₂C₂O₄·2H₂O",
+      "solvent": null,
+      "category": "A Acids",
+      "physical_state": "Solid",
+      "appearance": "Colourless to white crystals",
+      "concentration": "Solid, ≥ 99 % (reagent grade)",
+      "properties": {
+        "molar_mass_g_per_mol": {
+          "value": "126.07",
+          "basis": "Sigma-Aldrich SDS"
+        },
+        "solubility": "Soluble in water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Wide-mouth round jar",
+        "family": "CTR-HDPE-WM-250",
+        "material": "HDPE (white, opaque)",
+        "capacity_ml": 250,
+        "cap_type": "Polypropylene screw cap",
+        "cap_color": "#2e7d32",
+        "color": "White",
+        "transparency": "Opaque",
+        "dimensions_mm": {
+          "body_diameter": 72,
+          "height_with_cap": 100,
+          "neck_outer_diameter": 56,
+          "cap_diameter": 62,
+          "cap_height": 18
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.6,
+        "content_color": "#f7f7f2",
+        "selection_reason": "Wide mouth for a spatula; green cap shared with the 0.05 M oxalic acid solution made from it.",
+        "asset_id": "MODEL-CHEM-0015",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0015",
+        "texture": "labels/LBL-CHEM-0015.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "OXALIC ACID DIHYDRATE",
+        "formula": "H₂C₂O₄·2H₂O",
+        "ghs_pictograms": [
+          "GHS05",
+          "GHS07"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Acute Tox. 4 (oral)",
+          "Acute Tox. 4 (dermal)",
+          "Eye Dam. 1"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H302+H312",
+            "text": "Harmful if swallowed or in contact with skin."
+          },
+          {
+            "code": "H318",
+            "text": "Causes serious eye damage."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P270",
+            "text": "Do not eat, drink or smoke when using this product."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P301+P312",
+            "text": "IF SWALLOWED: Call a POISON CENTER/doctor if you feel unwell."
+          },
+          {
+            "code": "P302+P352",
+            "text": "IF ON SKIN: Wash with plenty of water."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P310",
+            "text": "Immediately call a POISON CENTER/doctor."
+          }
+        ],
+        "classification_basis": "Harmonised (Annex VI, index 607-006-00-8): Acute Tox. 4 oral and dermal (INRS). Carl Roth and Sigma-Aldrich add Eye Dam. 1 (H318). One supplier sheet (Loba) gives H314; the label follows Roth/Sigma.",
+        "lot_number": "SIM-0015-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "24 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed, dry, away from oxidisers and silver compounds."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles (serious eye damage)",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Weigh by difference on a watch glass",
+          "Do not breathe the dust",
+          "Wash hands after handling"
+        ],
+        "incompatibilities": [
+          "Strong oxidisers (except in a controlled titration)",
+          "Silver compounds",
+          "Strong alkalis (heat)"
+        ],
+        "first_aid": {
+          "skin": "Wash with plenty of water (P302+P352). Get medical advice if unwell.",
+          "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing. Get medical help at once (P310).",
+          "inhalation": "Move to fresh air.",
+          "ingestion": "Rinse mouth. Call a poison centre or doctor if you feel unwell (P301+P312)."
+        },
+        "spill_response": "Sweep up without raising dust, put in a labelled container, wipe the area with water.",
+        "disposal": "Collect as chemical waste; small dilute amounts may be neutralised and flushed only where local rules allow."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Preparing a standard 0.05 mol/dm³ oxalic acid solution",
+          "Standardising KMnO₄"
+        ],
+        "chemical_equations": [
+          "2MnO₄⁻ + 5C₂O₄²⁻ + 16H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O"
+        ],
+        "expected_observations": [
+          "Dissolves to a colourless solution"
+        ],
+        "common_mistakes": [
+          "Using the anhydrous molar mass (90.03) instead of 126.07 for the dihydrate"
+        ],
+        "wassce_relevance": [
+          "Redox titration: oxalic acid / oxalate with KMnO₄"
+        ],
+        "exam_questions": [
+          "Calculate the mass of H₂C₂O₄·2H₂O needed to make 250 cm³ of a 0.05 mol/dm³ solution"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "oxs",
+        "interactions": [
+          {
+            "with": "CHEM-0020",
+            "type": "redox",
+            "kind": "slow (needs heat)",
+            "equation": "2MnO₄⁻ + 5C₂O₄²⁻ + 16H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O",
+            "status": "not modelled yet"
+          }
+        ],
+        "observable_effects": [],
+        "reaction_conditions": [
+          "Titration done at 60–70 °C"
+        ],
+        "risk_level": "Moderate (harmful; serious eye damage)",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed, dry, away from oxidisers and silver compounds.",
+        "special_requirements": [
+          "Keep away from food areas (P270)"
+        ],
+        "retest": "24 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0015",
+        "file": "models/MODEL-CHEM-0015.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 3648,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 59,
+          "label_bottom_mm": 6.0,
+          "label_wrap_deg": 300.5,
+          "body_straight_top_mm": 69
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "ox_roth",
+          "url": "https://ib.sggw.edu.pl/wp-content/uploads/sites/20/2023/10/Oxalic-acid-dihydrate.pdf"
+        },
+        {
+          "key": "ox_sigma",
+          "url": "https://openlearning.aalto.fi/mod/resource/view.php?id=7693"
+        },
+        {
+          "key": "ox_inrs",
+          "url": "https://inrs.fr/dam/jcr:7c314a7c-619d-40e1-95ab-699c70d0cb39/FicheTox_110.pdf"
+        },
+        {
+          "key": "waec_syllabus",
+          "url": "https://syllabus.ng/?p=3054"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0016",
+      "batch": "2",
+      "chemical_name": "Ethanedioic (oxalic) acid solution, 0.05 mol/dm³",
+      "common_names": [
+        "oxalic acid solution",
+        "ethanedioic acid solution"
+      ],
+      "formula": "H₂C₂O₄(aq)",
+      "cas_number": "6153-56-6",
+      "ec_number": "205-634-3",
+      "molecular_weight": 126.07,
+      "molecular_weight_of": "H₂C₂O₄·2H₂O",
+      "solvent": null,
+      "category": "A Acids",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless liquid",
+      "concentration": "0.05 mol/dm³ (6.30 g dihydrate per dm³, ≈0.63 % w/w, calculated)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.00",
+          "basis": "calculated from composition; not measured"
+        },
+        "pH": {
+          "value": "acidic (weak diprotic acid); value not verified",
+          "basis": "unverified"
+        },
+        "solubility": "Fully miscible with water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Narrow-neck round laboratory reagent bottle, GL45 thread",
+        "family": "CTR-GL45-500",
+        "material": "Clear borosilicate glass",
+        "capacity_ml": 500,
+        "cap_type": "GL45 polypropylene screw cap",
+        "cap_color": "#2e7d32",
+        "color": "Clear",
+        "transparency": "Transparent",
+        "dimensions_mm": {
+          "body_diameter": 86,
+          "height_with_cap": 181,
+          "neck_outer_diameter": 45,
+          "cap_diameter": 54,
+          "cap_height": 24
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#f2f6f8",
+        "selection_reason": "Titration-size 500 mL bottle like the other standards; green cap matches the solid it is made from.",
+        "asset_id": "MODEL-CHEM-0016",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0016",
+        "texture": "labels/LBL-CHEM-0016.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "OXALIC ACID",
+        "formula": "H₂C₂O₄(aq)",
+        "ghs_pictograms": [],
+        "signal_word": "None",
+        "hazard_classes": [],
+        "hazard_statements": [],
+        "precautionary_statements": [],
+        "classification_basis": "Calculated: 0.63 % oxalic acid dihydrate is below the CLP generic limits for its classes (Eye Dam. 1 contributes to Eye Irrit. 2 only from 1 %; Acute Tox. 4 needs far more). Carl Roth's 0.1 mol/l SDS lists < 2.5 % dihydrate. Not classified.",
+        "lot_number": "SIM-0016-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "6 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed, away from oxidisers."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat"
+        ],
+        "handling_instructions": [
+          "Pipette with a filler, never by mouth",
+          "Heat the acidified flask to 60–70 °C before titrating with KMnO₄"
+        ],
+        "incompatibilities": [
+          "Strong oxidisers outside the titration"
+        ],
+        "first_aid": {
+          "skin": "Wash with water.",
+          "eyes": "Rinse with water for several minutes. Get medical advice if irritation persists.",
+          "inhalation": "Not expected. Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Wipe up with water.",
+        "disposal": "Small amounts down the drain with plenty of water where local rules allow."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Standardising KMnO₄ solution"
+        ],
+        "chemical_equations": [
+          "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O"
+        ],
+        "expected_observations": [
+          "Purple KMnO₄ is decolourised at first slowly, then quickly (Mn²⁺ catalyses)",
+          "End point: first permanent pale pink"
+        ],
+        "common_mistakes": [
+          "Titrating cold, so the colour fades very slowly",
+          "Overshooting the pale pink end point"
+        ],
+        "wassce_relevance": [
+          "Redox titration: mole ratio 2 : 5 for MnO₄⁻ : C₂O₄²⁻"
+        ],
+        "exam_questions": [
+          "Why does the purple colour disappear faster as the titration goes on?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "oxa",
+        "interactions": [
+          {
+            "with": "CHEM-0020",
+            "type": "redox",
+            "kind": "slow (needs heat)",
+            "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O",
+            "status": "not modelled yet"
+          }
+        ],
+        "observable_effects": [],
+        "reaction_conditions": [
+          "60–70 °C, acidified"
+        ],
+        "risk_level": "Low",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed, away from oxidisers.",
+        "special_requirements": [],
+        "retest": "6 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0016",
+        "file": "models/MODEL-CHEM-0016.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 79.7,
+          "label_bottom_mm": 14.0,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 107.8
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.47,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "ox_roth_01m",
+          "url": "https://www.scribd.com/document/671736830/Msds-asam-Oksalat-0-1-M-roth"
+        },
+        {
+          "key": "ox_roth",
+          "url": "https://ib.sggw.edu.pl/wp-content/uploads/sites/20/2023/10/Oxalic-acid-dihydrate.pdf"
+        },
+        {
+          "key": "waec_syllabus",
+          "url": "https://syllabus.ng/?p=3054"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0017",
+      "batch": "2",
+      "chemical_name": "Ammonium iron(II) sulphate hexahydrate (Mohr's salt), solid",
+      "common_names": [
+        "Mohr's salt",
+        "ferrous ammonium sulphate",
+        "FAS"
+      ],
+      "formula": "(NH₄)₂Fe(SO₄)₂·6H₂O",
+      "cas_number": "7783-85-9",
+      "ec_number": "233-151-8",
+      "molecular_weight": 392.14,
+      "molecular_weight_of": "(NH₄)₂Fe(SO₄)₂·6H₂O",
+      "solvent": null,
+      "category": "C Salts",
+      "physical_state": "Solid",
+      "appearance": "Light green crystals",
+      "concentration": "Solid, ≥ 99 % (reagent grade)",
+      "properties": {
+        "molar_mass_g_per_mol": {
+          "value": "392.14",
+          "basis": "Fisher Scientific SDS"
+        },
+        "pH": {
+          "value": "3.5 (5 % solution)",
+          "basis": "Fisher Scientific SDS"
+        },
+        "solubility": "Soluble in water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Wide-mouth round jar",
+        "family": "CTR-AMBER-WM-250",
+        "material": "Amber soda-lime glass",
+        "capacity_ml": 250,
+        "cap_type": "Polypropylene screw cap",
+        "cap_color": "#7cb342",
+        "color": "Amber",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 70,
+          "height_with_cap": 108,
+          "neck_outer_diameter": 56,
+          "cap_diameter": 62,
+          "cap_height": 18
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.6,
+        "content_color": "#c5e1a5",
+        "selection_reason": "Amber glass because the salt is light- and air-sensitive (Fisher SDS); lime cap matches its 0.1 M solution.",
+        "asset_id": "MODEL-CHEM-0017",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0017",
+        "texture": "labels/LBL-CHEM-0017.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "AMMONIUM IRON(II) SULPHATE",
+        "formula": "(NH₄)₂Fe(SO₄)₂·6H₂O",
+        "ghs_pictograms": [
+          "GHS07"
+        ],
+        "signal_word": "Warning",
+        "hazard_classes": [
+          "Skin Irrit. 2",
+          "Eye Irrit. 2",
+          "STOT SE 3"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H315",
+            "text": "Causes skin irritation."
+          },
+          {
+            "code": "H319",
+            "text": "Causes serious eye irritation."
+          },
+          {
+            "code": "H335",
+            "text": "May cause respiratory irritation."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P261",
+            "text": "Avoid breathing dust/fume/gas/mist/vapours/spray."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P302+P352",
+            "text": "IF ON SKIN: Wash with plenty of water."
+          },
+          {
+            "code": "P304+P340",
+            "text": "IF INHALED: Remove person to fresh air and keep comfortable for breathing."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          }
+        ],
+        "classification_basis": "Fisher Scientific SDS (AC20137): Skin Irrit. 2, Eye Irrit. 2, STOT SE 3, GHS07, Warning. ChemSupply classifies it as not hazardous; the label follows Fisher (the more protective).",
+        "lot_number": "SIM-0017-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "12 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed, dark and dry; iron(II) slowly oxidises in air."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Avoid breathing dust (P261)",
+          "Dissolve in dilute sulphuric acid, not plain water"
+        ],
+        "incompatibilities": [
+          "Strong oxidisers",
+          "Strong alkalis (ammonia gas, iron hydroxides)"
+        ],
+        "first_aid": {
+          "skin": "Wash with plenty of water (P302+P352).",
+          "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing.",
+          "inhalation": "Move to fresh air and keep comfortable for breathing (P304+P340).",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Sweep up without raising dust and wipe with water.",
+        "disposal": "Collect as metal salt waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Preparing a standard iron(II) solution for KMnO₄ titration",
+          "Test for Fe²⁺ (Batch 3)"
+        ],
+        "chemical_equations": [
+          "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O"
+        ],
+        "expected_observations": [
+          "Pale green solution"
+        ],
+        "common_mistakes": [
+          "Dissolving in water alone, so Fe²⁺ oxidises and hydrolyses",
+          "Using 284.05 (anhydrous) instead of 392.14"
+        ],
+        "wassce_relevance": [
+          "Redox titration: iron(II) with KMnO₄"
+        ],
+        "exam_questions": [
+          "Why is Mohr's salt preferred to iron(II) sulphate as a primary standard?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "fass",
+        "interactions": [
+          {
+            "with": "CHEM-0020",
+            "type": "redox",
+            "kind": "instant",
+            "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O",
+            "status": "not modelled yet"
+          }
+        ],
+        "observable_effects": [],
+        "reaction_conditions": [
+          "Room temperature, acidified"
+        ],
+        "risk_level": "Low to moderate (irritant)",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed, dark and dry; iron(II) slowly oxidises in air.",
+        "special_requirements": [
+          "Protect from light"
+        ],
+        "retest": "12 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0017",
+        "file": "models/MODEL-CHEM-0017.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 3648,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 64.9,
+          "label_bottom_mm": 6.0,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 77
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "fas_fisher",
+          "url": "https://nextsds.com/sds/en/281331501278680/ammonium-iron-ii-sulfate-hexahydrate"
+        },
+        {
+          "key": "fas_fisher_props",
+          "url": "https://www.durhamtech.edu/sites/default/files/safety_data_sheets/Chemistry-and-Biology/Ferrous%20Ammonium%20Sulfate%20hexahydrate%20%20%5Biron(II)%5D%20cas7783-85-9%20SDS.pdf"
+        },
+        {
+          "key": "fas_chemsupply",
+          "url": "https://shop.chemsupply.com.au/documents/ZZ4SSSDY.pdf"
+        },
+        {
+          "key": "waec_syllabus",
+          "url": "https://syllabus.ng/?p=3054"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0018",
+      "batch": "2",
+      "chemical_name": "Ammonium iron(II) sulphate solution, 0.1 mol/dm³ (in dilute sulphuric acid)",
+      "common_names": [
+        "Mohr's salt solution",
+        "FAS solution",
+        "iron(II) standard"
+      ],
+      "formula": "(NH₄)₂Fe(SO₄)₂(aq)",
+      "cas_number": "7783-85-9",
+      "ec_number": "233-151-8",
+      "molecular_weight": 392.14,
+      "molecular_weight_of": "(NH₄)₂Fe(SO₄)₂·6H₂O",
+      "solvent": null,
+      "category": "C Salts",
+      "physical_state": "Liquid",
+      "appearance": "Very pale green, clear liquid",
+      "concentration": "0.1 mol/dm³ (39.2 g hexahydrate per dm³, calculated), made up in dilute sulphuric acid",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.04",
+          "basis": "calculated from composition; not measured"
+        },
+        "pH": {
+          "value": "strongly acidic (contains sulphuric acid); value not verified",
+          "basis": "unverified"
+        },
+        "solubility": "Fully miscible with water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Boston round reagent bottle",
+        "family": "CTR-BR-500",
+        "material": "Amber soda-lime glass",
+        "capacity_ml": 500,
+        "cap_type": "Polypropylene screw cap with cone liner",
+        "cap_color": "#7cb342",
+        "color": "Amber",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 82,
+          "height_with_cap": 192,
+          "neck_outer_diameter": 28,
+          "cap_diameter": 33,
+          "cap_height": 20
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#e3f0d0",
+        "selection_reason": "Amber glass slows light-driven air oxidation of Fe²⁺; lime cap matches the solid.",
+        "asset_id": "MODEL-CHEM-0018",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0018",
+        "texture": "labels/LBL-CHEM-0018.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "AMMONIUM IRON(II) SULPHATE",
+        "formula": "(NH₄)₂Fe(SO₄)₂(aq)",
+        "ghs_pictograms": [
+          "GHS05"
+        ],
+        "signal_word": "Warning",
+        "hazard_classes": [
+          "Met. Corr. 1",
+          "Skin Irrit. 2",
+          "Eye Irrit. 2"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H290",
+            "text": "May be corrosive to metals."
+          },
+          {
+            "code": "H315",
+            "text": "Causes skin irritation."
+          },
+          {
+            "code": "H319",
+            "text": "Causes serious eye irritation."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P234",
+            "text": "Keep only in original packaging."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P302+P352",
+            "text": "IF ON SKIN: Wash with plenty of water."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P390",
+            "text": "Absorb spillage to prevent material damage."
+          }
+        ],
+        "classification_basis": "Sigma-Aldrich (Japan) 0.1 M ready-to-use solution 15-1090: Met. Corr. 1, Skin Irrit. 2, Eye Irrit. 2, GHS05, Warning (from the added acid). Bernd Kraft's version with more acid is H290 + H314; the hazard depends on how much acid is used.",
+        "lot_number": "SIM-0018-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "1 month (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed and dark; make up fresh, as Fe²⁺ slowly oxidises in air."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Pipette with a filler",
+          "Use within a few days of making"
+        ],
+        "incompatibilities": [
+          "Alkalis",
+          "Oxidisers outside the titration",
+          "Reactive metals (acid content)"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing. Rinse skin with plenty of water. Get medical advice if irritation persists.",
+          "eyes": "Rinse cautiously with water for several minutes, holding eyelids open. Remove contact lenses if easy. Get medical advice if irritation persists.",
+          "inhalation": "Not expected (non-volatile). Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth with water. Do not induce vomiting. Get medical advice if unwell."
+        },
+        "spill_response": "Neutralise with sodium hydrogencarbonate, wipe up and rinse (P390).",
+        "disposal": "Neutralise and collect as metal salt waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Titration with KMnO₄ (KMnO₄ in the burette)",
+          "Finding the concentration of KMnO₄"
+        ],
+        "chemical_equations": [
+          "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O"
+        ],
+        "expected_observations": [
+          "Each drop of purple KMnO₄ is decolourised at once",
+          "End point: first permanent pale pink"
+        ],
+        "common_mistakes": [
+          "Reading the bottom of the KMnO₄ meniscus (read the top: the solution is too dark)",
+          "Using a 1 : 1 instead of a 1 : 5 mole ratio"
+        ],
+        "wassce_relevance": [
+          "Redox titration: iron(II) with KMnO₄"
+        ],
+        "exam_questions": [
+          "Why is no indicator needed in a permanganate titration?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "fas",
+        "interactions": [
+          {
+            "with": "CHEM-0020",
+            "type": "redox",
+            "kind": "instant",
+            "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O",
+            "status": "not modelled yet"
+          }
+        ],
+        "observable_effects": [],
+        "reaction_conditions": [
+          "Room temperature, acidified"
+        ],
+        "risk_level": "Low to moderate (irritant, acidic)",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed and dark; make up fresh, as Fe²⁺ slowly oxidises in air.",
+        "special_requirements": [
+          "Keep only in original packaging (P234)",
+          "Protect from light"
+        ],
+        "retest": "1 month (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0018",
+        "file": "models/MODEL-CHEM-0018.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 76.0,
+          "label_bottom_mm": 28.1,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 132.3
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "fas_01m_sigma",
+          "url": "https://sigmaaldrich.com/CH/en/product/saj/151090"
+        },
+        {
+          "key": "fas_01m_berndkraft",
+          "url": "https://www.analytics-shop.com/gb/bk01619-5020"
+        },
+        {
+          "key": "fas_fisher",
+          "url": "https://nextsds.com/sds/en/281331501278680/ammonium-iron-ii-sulfate-hexahydrate"
+        },
+        {
+          "key": "waec_syllabus",
+          "url": "https://syllabus.ng/?p=3054"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0019",
+      "batch": "2",
+      "chemical_name": "Potassium permanganate, solid",
+      "common_names": [
+        "potassium manganate(VII)",
+        "permanganate",
+        "KMnO₄"
+      ],
+      "formula": "KMnO₄",
+      "cas_number": "7722-64-7",
+      "ec_number": "231-760-3",
+      "molecular_weight": 158.03,
+      "molecular_weight_of": "KMnO₄",
+      "solvent": null,
+      "category": "G Oxidisers",
+      "physical_state": "Solid",
+      "appearance": "Dark purple crystals with a metallic sheen",
+      "concentration": "Solid, ≥ 99 % (reagent grade)",
+      "properties": {
+        "molar_mass_g_per_mol": {
+          "value": "158.03",
+          "basis": "Sigma-Aldrich SDS 223468"
+        },
+        "melting_point_c": {
+          "value": "decomposes on heating (≈240 °C)",
+          "basis": "standard value; not re-verified in this batch"
+        },
+        "solubility": "Soluble in water, giving a deep purple solution",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Wide-mouth round jar",
+        "family": "CTR-AMBER-WM-100",
+        "material": "Amber soda-lime glass",
+        "capacity_ml": 100,
+        "cap_type": "Polypropylene screw cap (no paper liner: oxidiser)",
+        "cap_color": "#6a1b9a",
+        "color": "Amber",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 56,
+          "height_with_cap": 84,
+          "neck_outer_diameter": 44,
+          "cap_diameter": 50,
+          "cap_height": 16
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.55,
+        "content_color": "#3b0d4a",
+        "selection_reason": "Small glass jar for an oxidiser (no plastic contact with organics); purple cap for permanganate.",
+        "asset_id": "MODEL-CHEM-0019",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0019",
+        "texture": "labels/LBL-CHEM-0019.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "POTASSIUM PERMANGANATE",
+        "formula": "KMnO₄",
+        "ghs_pictograms": [
+          "GHS03",
+          "GHS05",
+          "GHS07",
+          "GHS08",
+          "GHS09"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Ox. Sol. 2",
+          "Acute Tox. 4 (oral)",
+          "Skin Corr. 1C",
+          "Repr. 2",
+          "Aquatic Acute 1",
+          "Aquatic Chronic 1"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H272",
+            "text": "May intensify fire; oxidiser."
+          },
+          {
+            "code": "H302",
+            "text": "Harmful if swallowed."
+          },
+          {
+            "code": "H314",
+            "text": "Causes severe skin burns and eye damage."
+          },
+          {
+            "code": "H361d",
+            "text": "Suspected of damaging the unborn child."
+          },
+          {
+            "code": "H410",
+            "text": "Very toxic to aquatic life with long lasting effects."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P210",
+            "text": "Keep away from heat, hot surfaces, sparks, open flames and other ignition sources. No smoking."
+          },
+          {
+            "code": "P220",
+            "text": "Keep away from clothing and other combustible materials."
+          },
+          {
+            "code": "P273",
+            "text": "Avoid release to the environment."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P310",
+            "text": "Immediately call a POISON CENTER/doctor."
+          }
+        ],
+        "classification_basis": "Sigma-Aldrich SDS 223468: H272, H302, H314, H361d, Danger; Sigma 399124 adds Aquatic Acute 1 and Chronic 1 (H410). Labkem classifies skin effects as irritation (no GHS05); the label follows Sigma (more protective). GHS07 stays for Acute Tox. 4.",
+        "lot_number": "SIM-0019-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "36 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed in the oxidiser cupboard, away from organics, acids, glycerol, ethanol and reducing agents."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Teacher prepares solutions; learners use the 0.02 M solution",
+          "Never mix with glycerol, ethanol or concentrated acids",
+          "Stains skin brown"
+        ],
+        "incompatibilities": [
+          "Organic materials (fire)",
+          "Glycerol and ethanol",
+          "Concentrated sulphuric acid (explosive Mn₂O₇)",
+          "Reducing agents"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing at once. Rinse with plenty of water. Get medical advice.",
+          "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing. Get medical help at once (P310).",
+          "inhalation": "Move to fresh air.",
+          "ingestion": "Rinse mouth. Do NOT induce vomiting. Get medical help at once."
+        },
+        "spill_response": "Keep away from paper and organics. Sweep up into a glass container; do not use paper towels. Wash the area with water.",
+        "disposal": "Do not put in general waste. Reduce with sodium thiosulphate or hydrogensulphite under teacher supervision, or collect as oxidiser waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Teacher preparation of 0.02 mol/dm³ KMnO₄",
+          "Diffusion demonstration (one crystal in water)"
+        ],
+        "chemical_equations": [
+          "MnO₄⁻ + 8H⁺ + 5e⁻ → Mn²⁺ + 4H₂O"
+        ],
+        "expected_observations": [
+          "Purple streaks spread through still water"
+        ],
+        "common_mistakes": [
+          "Weighing on filter paper (oxidiser)",
+          "Expecting KMnO₄ to be a primary standard (it is not)"
+        ],
+        "wassce_relevance": [
+          "Oxidising agents; redox titration"
+        ],
+        "exam_questions": [
+          "Why must KMnO₄ solution be standardised before use?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "kmno4s",
+        "interactions": [],
+        "observable_effects": [],
+        "reaction_conditions": [],
+        "risk_level": "High (oxidiser, corrosive, reproductive hazard): teacher-only",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed in the oxidiser cupboard, away from organics, acids, glycerol, ethanol and reducing agents.",
+        "special_requirements": [
+          "Keep away from clothing and combustibles (P220)",
+          "Teacher-only stock (SIM)"
+        ],
+        "retest": "36 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0019",
+        "file": "models/MODEL-CHEM-0019.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 3648,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 45,
+          "label_bottom_mm": 6.0,
+          "label_wrap_deg": 294.7,
+          "body_straight_top_mm": 55
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "kmno4_sigma",
+          "url": "https://app.sci.src.ku.ac.th/kulabs/sds_file/chem-POT025-1.pdf"
+        },
+        {
+          "key": "kmno4_sigma_aquatic",
+          "url": "https://www.sigmaaldrich.com/sds/sigald/399124"
+        },
+        {
+          "key": "kmno4_labkem",
+          "url": "https://deca.upc.edu/en/laboratories/latem/security/reactius-quimics/potassium-permanganate-labkem.pdf"
+        },
+        {
+          "key": "waec_syllabus",
+          "url": "https://syllabus.ng/?p=3054"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0020",
+      "batch": "2",
+      "chemical_name": "Potassium permanganate solution, 0.02 mol/dm³",
+      "common_names": [
+        "permanganate solution",
+        "potassium manganate(VII) solution",
+        "0.1 N KMnO₄"
+      ],
+      "formula": "KMnO₄(aq)",
+      "cas_number": "7722-64-7",
+      "ec_number": "231-760-3",
+      "molecular_weight": 158.03,
+      "molecular_weight_of": "KMnO₄",
+      "solvent": null,
+      "category": "G Oxidisers",
+      "physical_state": "Liquid",
+      "appearance": "Dark violet solution",
+      "concentration": "0.02 mol/dm³ (3.16 g KMnO₄ per dm³, ≈0.32 % w/w, calculated)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.00",
+          "basis": "calculated from composition; not measured"
+        },
+        "appearance": {
+          "value": "Dark violet solution",
+          "basis": "Loba Chemie product data"
+        },
+        "solubility": "Fully miscible with water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Boston round reagent bottle",
+        "family": "CTR-BR-500",
+        "material": "Amber soda-lime glass",
+        "capacity_ml": 500,
+        "cap_type": "Polypropylene screw cap with PTFE liner",
+        "cap_color": "#6a1b9a",
+        "color": "Amber",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 82,
+          "height_with_cap": 192,
+          "neck_outer_diameter": 28,
+          "cap_diameter": 33,
+          "cap_height": 20
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#5a0a6e",
+        "selection_reason": "Amber glass: permanganate solutions decompose in light; purple cap matches the solid.",
+        "asset_id": "MODEL-CHEM-0020",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0020",
+        "texture": "labels/LBL-CHEM-0020.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "POTASSIUM PERMANGANATE",
+        "formula": "KMnO₄(aq)",
+        "ghs_pictograms": [
+          "GHS09"
+        ],
+        "signal_word": "None",
+        "hazard_classes": [
+          "Aquatic Chronic 2"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H411",
+            "text": "Toxic to aquatic life with long lasting effects."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P273",
+            "text": "Avoid release to the environment."
+          },
+          {
+            "code": "P391",
+            "text": "Collect spillage."
+          },
+          {
+            "code": "P501",
+            "text": "Dispose of contents/container to an approved waste collection point."
+          }
+        ],
+        "classification_basis": "Loba Chemie SDS for 0.02 M (0.1 N) KMnO₄ in water: H411, GHS09, no signal word. CDH adds mild skin and eye irritation (non-EU GHS categories) and Merck's concentrate ampoule is H314 + H410 before dilution; the label follows Loba's ready-to-use solution.",
+        "lot_number": "SIM-0020-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "3 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed, dark, away from reducing agents and organics."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Gloves (stains skin brown)"
+        ],
+        "handling_instructions": [
+          "Fill the burette with a funnel, then remove the funnel",
+          "Read the top of the meniscus"
+        ],
+        "incompatibilities": [
+          "Reducing agents outside the titration",
+          "Organic solvents",
+          "Hydrochloric acid (chlorine)"
+        ],
+        "first_aid": {
+          "skin": "Wash with water; brown stains fade.",
+          "eyes": "Rinse with water for several minutes. Get medical advice if irritation persists.",
+          "inhalation": "Not expected.",
+          "ingestion": "Rinse mouth. Get medical advice."
+        },
+        "spill_response": "Collect spillage (P391). Wipe up; decolourise traces with sodium thiosulphate solution.",
+        "disposal": "Do not pour to drain (H411). Decolourise with thiosulphate or hydrogensulphite and collect as aqueous metal waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Titration against Mohr's salt",
+          "Titration against oxalic acid (hot)",
+          "Test for reducing gases such as SO₂ (Batch 5)"
+        ],
+        "chemical_equations": [
+          "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O",
+          "2MnO₄⁻ + 5C₂O₄²⁻ + 16H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O"
+        ],
+        "expected_observations": [
+          "Purple decolourised in acidified reducing solutions",
+          "End point: first permanent pale pink (self-indicating)",
+          "Brown MnO₂ if too little acid"
+        ],
+        "common_mistakes": [
+          "Adding an indicator (not needed)",
+          "Reading the bottom of the meniscus",
+          "Acidifying with HCl"
+        ],
+        "wassce_relevance": [
+          "Redox titration"
+        ],
+        "exam_questions": [
+          "State the colour change at the end point of the titration of Fe²⁺ with acidified KMnO₄"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "kmno4",
+        "interactions": [
+          {
+            "with": "CHEM-0018",
+            "type": "redox",
+            "kind": "instant",
+            "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O",
+            "status": "not modelled yet"
+          },
+          {
+            "with": "CHEM-0016",
+            "type": "redox",
+            "kind": "slow (needs heat)",
+            "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O",
+            "status": "not modelled yet"
+          }
+        ],
+        "observable_effects": [
+          "Purple colour (engine colour table)"
+        ],
+        "reaction_conditions": [
+          "Acidified with dilute H₂SO₄"
+        ],
+        "risk_level": "Low to moderate (stains; harmful to aquatic life)"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed, dark, away from reducing agents and organics.",
+        "special_requirements": [
+          "Protect from light",
+          "Standardise before use"
+        ],
+        "retest": "3 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0020",
+        "file": "models/MODEL-CHEM-0020.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 76.0,
+          "label_bottom_mm": 28.1,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 132.3
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "kmno4_002_loba",
+          "url": "https://www.lobachemie.com/lab-chemical-msds/MSDS-POTASSIUM-PERMANGANATE-01N-SOLUTION-IN-WATER-CASNO-7722-64-5416B-EN.aspx"
+        },
+        {
+          "key": "kmno4_002_loba_product",
+          "url": "https://www.lobachemie.com/CVS-Solutions-traceable-to-NIST-C800A/POTASSIUM-PERMANGANATE-002-molL-01N-FOR-1000-ml-traceable-to-NIST-CASNO-NA.aspx"
+        },
+        {
+          "key": "kmno4_002_cdh",
+          "url": "https://www.cdhfinechemical.com/images/product/specs/14_1193264696_POTASSIUMPERMANGANATESOLUTION002MOLLIT_878780.pdf"
+        },
+        {
+          "key": "waec_syllabus",
+          "url": "https://syllabus.ng/?p=3054"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0021",
+      "batch": "2",
+      "chemical_name": "Potassium iodide solution, 0.5 mol/dm³",
+      "common_names": [
+        "KI solution",
+        "iodide solution"
+      ],
+      "formula": "KI(aq)",
+      "cas_number": "7681-11-0",
+      "ec_number": "231-659-4",
+      "molecular_weight": 166.0,
+      "molecular_weight_of": "KI",
+      "solvent": null,
+      "category": "C Salts",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless liquid (turns yellow in light as iodine forms)",
+      "concentration": "0.5 mol/dm³ (83.0 g KI per dm³, ≈7.7 % w/w, calculated)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.06",
+          "basis": "estimate; not checked against a supplier value"
+        },
+        "pH": {
+          "value": "≈7 (salt of strong acid and strong base)",
+          "basis": "expected; not verified"
+        },
+        "solubility": "Fully miscible with water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Boston round reagent bottle",
+        "family": "CTR-BR-250",
+        "material": "Amber soda-lime glass",
+        "capacity_ml": 250,
+        "cap_type": "Polypropylene screw cap with cone liner",
+        "cap_color": "#f5f5f5",
+        "color": "Amber",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 66,
+          "height_with_cap": 160,
+          "neck_outer_diameter": 26,
+          "cap_diameter": 30,
+          "cap_height": 18
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#fbf7e6",
+        "selection_reason": "Amber glass: light and air oxidise iodide to yellow iodine. White cap tells it apart from the brown-capped iodine solution.",
+        "asset_id": "MODEL-CHEM-0021",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0021",
+        "texture": "labels/LBL-CHEM-0021.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "POTASSIUM IODIDE",
+        "formula": "KI(aq)",
+        "ghs_pictograms": [
+          "GHS08"
+        ],
+        "signal_word": "Warning",
+        "hazard_classes": [
+          "STOT RE 2 (thyroid, oral)"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H373",
+            "text": "May cause damage to organs through prolonged or repeated exposure."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P260",
+            "text": "Do not breathe dust/fume/gas/mist/vapours/spray."
+          },
+          {
+            "code": "P314",
+            "text": "Get medical advice/attention if you feel unwell."
+          },
+          {
+            "code": "P501",
+            "text": "Dispose of contents/container to an approved waste collection point."
+          }
+        ],
+        "classification_basis": "Calculated: solid KI is STOT RE 1, H372 (thyroid, oral) in the Merck, Carl Roth and Fisher SDSs. At about 7.7 % the CLP generic limits give STOT RE 2 (1 % ≤ C < 10 %), H373.",
+        "lot_number": "SIM-0021-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "6 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed and dark, away from oxidisers."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat"
+        ],
+        "handling_instructions": [
+          "Do not swallow or breathe spray (P260)",
+          "Use the amount stated; KI is added in excess"
+        ],
+        "incompatibilities": [
+          "Oxidisers (liberate iodine)",
+          "Strong acids with oxidisers"
+        ],
+        "first_aid": {
+          "skin": "Wash with water.",
+          "eyes": "Rinse with water for several minutes. Get medical advice if irritation persists.",
+          "inhalation": "Not expected.",
+          "ingestion": "Rinse mouth. Get medical advice/attention if you feel unwell (P314)."
+        },
+        "spill_response": "Wipe up with water.",
+        "disposal": "Collect as aqueous halide waste (P501)."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Iodometry: KI in excess liberates iodine from an oxidiser, then titrate with thiosulphate",
+          "Test for oxidising agents"
+        ],
+        "chemical_equations": [
+          "2I⁻ → I₂ + 2e⁻",
+          "Cl₂ + 2I⁻ → 2Cl⁻ + I₂"
+        ],
+        "expected_observations": [
+          "Colourless KI turns yellow-brown with an oxidiser"
+        ],
+        "common_mistakes": [
+          "Adding too little KI, so iodine does not all dissolve as I₃⁻"
+        ],
+        "wassce_relevance": [
+          "Redox: iodide as a reducing agent; iodine/thiosulphate titration"
+        ],
+        "exam_questions": [
+          "What is observed when acidified KMnO₄ is added to KI solution?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "ki",
+        "interactions": [
+          {
+            "with": "CHEM-0020",
+            "type": "redox",
+            "kind": "instant",
+            "equation": "2MnO₄⁻ + 10I⁻ + 16H⁺ → 2Mn²⁺ + 5I₂ + 8H₂O",
+            "status": "not modelled yet"
+          }
+        ],
+        "observable_effects": [],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Low"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed and dark, away from oxidisers.",
+        "special_requirements": [
+          "Protect from light",
+          "Discard if clearly yellow"
+        ],
+        "retest": "6 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0021",
+        "file": "models/MODEL-CHEM-0021.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 61.2,
+          "label_bottom_mm": 23.1,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 107.4
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "ki_merck",
+          "url": "https://il.mahidol.ac.th/eng/wp-content/uploads/2019/03/MSDS_Potassium-iodide-KI-merck.pdf"
+        },
+        {
+          "key": "ki_roth",
+          "url": "https://ib.sggw.edu.pl/wp-content/uploads/sites/20/2023/10/Potassium-iodide.pdf"
+        },
+        {
+          "key": "ki_fisher",
+          "url": "https://deca.upc.edu/en/laboratories/latem/security/reactius-quimics/potassium-iodide-fisher-scientific.pdf"
+        },
+        {
+          "key": "waec_syllabus",
+          "url": "https://syllabus.ng/?p=3054"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0022",
+      "batch": "2",
+      "chemical_name": "Sodium thiosulphate solution, 0.1 mol/dm³",
+      "common_names": [
+        "thiosulphate solution",
+        "hypo solution"
+      ],
+      "formula": "Na₂S₂O₃(aq)",
+      "cas_number": "10102-17-7",
+      "ec_number": "231-867-5",
+      "molecular_weight": 248.18,
+      "molecular_weight_of": "Na₂S₂O₃·5H₂O",
+      "solvent": null,
+      "category": "C Salts",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless liquid",
+      "concentration": "0.1 mol/dm³ (24.8 g pentahydrate per dm³, calculated)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.01",
+          "basis": "calculated from composition; not measured"
+        },
+        "solubility": "Fully miscible with water",
+        "odour": {
+          "value": "Odourless",
+          "basis": "NextSDS (0.1 mol/l solution)"
+        }
+      },
+      "container": {
+        "container_type": "Narrow-neck round laboratory reagent bottle, GL45 thread",
+        "family": "CTR-GL45-500",
+        "material": "Clear borosilicate glass",
+        "capacity_ml": 500,
+        "cap_type": "GL45 polypropylene screw cap",
+        "cap_color": "#00897b",
+        "color": "Clear",
+        "transparency": "Transparent",
+        "dimensions_mm": {
+          "body_diameter": 86,
+          "height_with_cap": 181,
+          "neck_outer_diameter": 45,
+          "cap_diameter": 54,
+          "cap_height": 24
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#f2f6f8",
+        "selection_reason": "Titration-size 500 mL bottle; teal cap so it is not confused with the green-capped oxalic acid.",
+        "asset_id": "MODEL-CHEM-0022",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0022",
+        "texture": "labels/LBL-CHEM-0022.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "SODIUM THIOSULPHATE",
+        "formula": "Na₂S₂O₃(aq)",
+        "ghs_pictograms": [],
+        "signal_word": "None",
+        "hazard_classes": [],
+        "hazard_statements": [],
+        "precautionary_statements": [],
+        "classification_basis": "ChemSupply 0.1 M solution SDS and Sigma-Aldrich (solid): not classified as hazardous.",
+        "lot_number": "SIM-0022-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "3 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed, cool and dark; slowly decomposes (sulphur) if acidic or exposed to light."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat"
+        ],
+        "handling_instructions": [
+          "Rinse the burette with the solution first"
+        ],
+        "incompatibilities": [
+          "Acids (sulphur and SO₂ form)",
+          "Strong oxidisers"
+        ],
+        "first_aid": {
+          "skin": "Wash with water.",
+          "eyes": "Rinse with water for several minutes. Get medical advice if irritation persists.",
+          "inhalation": "Not expected. Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Wipe up with water.",
+        "disposal": "Small amounts down the drain with plenty of water where local rules allow."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Iodine/thiosulphate titration",
+          "Rate of reaction with acid (Batch 6, cross disappears)"
+        ],
+        "chemical_equations": [
+          "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻",
+          "S₂O₃²⁻ + 2H⁺ → S + SO₂ + H₂O"
+        ],
+        "expected_observations": [
+          "Yellow-brown iodine fades to pale yellow; with starch, blue-black turns colourless at the end point"
+        ],
+        "common_mistakes": [
+          "Adding starch at the start of the titration",
+          "Using a 1 : 1 instead of a 1 : 2 mole ratio"
+        ],
+        "wassce_relevance": [
+          "Redox titration: iodometry"
+        ],
+        "exam_questions": [
+          "Why is starch added only near the end point?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "thio",
+        "interactions": [
+          {
+            "with": "CHEM-0024",
+            "type": "redox",
+            "kind": "instant",
+            "equation": "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻",
+            "status": "not modelled yet"
+          }
+        ],
+        "observable_effects": [],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Low"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed, cool and dark; slowly decomposes (sulphur) if acidic or exposed to light.",
+        "special_requirements": [
+          "Standardise against iodine before use"
+        ],
+        "retest": "3 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0022",
+        "file": "models/MODEL-CHEM-0022.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 79.7,
+          "label_bottom_mm": 14.0,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 107.8
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.47,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "thio_chemsupply",
+          "url": "https://shop.chemsupply.com.au/documents/SL1711CHAK.pdf"
+        },
+        {
+          "key": "thio_aldrich",
+          "url": "https://www.physics.purdue.edu/primelab/safety/MSDS/SDS/sodium%20thiosulfate%20%20-%20Aldrich.pdf"
+        },
+        {
+          "key": "thio_nextsds",
+          "url": "https://nextsds.com/sds/en/281331501271300/sodium-thiosulfate-0-1-mol-l"
+        },
+        {
+          "key": "waec_syllabus",
+          "url": "https://syllabus.ng/?p=3054"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0023",
+      "batch": "2",
+      "chemical_name": "Starch indicator solution, 1 % (freshly prepared)",
+      "common_names": [
+        "starch solution",
+        "starch indicator"
+      ],
+      "formula": "(C₆H₁₀O₅)n(aq)",
+      "cas_number": "9005-84-9",
+      "ec_number": "232-686-4",
+      "molecular_weight": null,
+      "molecular_weight_of": "(C₆H₁₀O₅)n",
+      "solvent": null,
+      "category": "D Indicators",
+      "physical_state": "Liquid",
+      "appearance": "Colourless to slightly cloudy liquid",
+      "concentration": "1 % w/v soluble starch in boiled water, no preservative",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.00",
+          "basis": "calculated from composition; not measured"
+        },
+        "solubility": "Colloidal dispersion in water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Dropping bottle with integral nozzle",
+        "family": "CTR-LDPE-DROP-100",
+        "material": "LDPE (natural, translucent)",
+        "capacity_ml": 100,
+        "cap_type": "Screw cap over dropper nozzle",
+        "cap_color": "#ffffff",
+        "color": "Translucent",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 48,
+          "height_with_cap": 125,
+          "neck_outer_diameter": 20,
+          "cap_diameter": 24,
+          "cap_height": 22
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#f3f1ea",
+        "selection_reason": "Squeeze dropper like the methyl orange bottle; white cap because starch is not a pH indicator.",
+        "asset_id": "MODEL-CHEM-0023",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0023",
+        "texture": "labels/LBL-CHEM-0023.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "STARCH INDICATOR",
+        "formula": "(C₆H₁₀O₅)n(aq)",
+        "ghs_pictograms": [],
+        "signal_word": "None",
+        "hazard_classes": [],
+        "hazard_statements": [],
+        "precautionary_statements": [],
+        "classification_basis": "Aquaphoenix 1.0 % starch indicator and Loba 1 % (w/w) starch solution: not classified. EduLabs models a freshly made solution without the mercury(II) iodide preservative some commercial products contain.",
+        "lot_number": "SIM-0023-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "1 week (EduLabs policy, SIM)",
+        "storage_information": "Closed; make up fresh every few days (no preservative, goes mouldy)."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat"
+        ],
+        "handling_instructions": [
+          "Add about 1 cm³ (20 drops) near the end point, when the iodine is pale yellow"
+        ],
+        "incompatibilities": [],
+        "first_aid": {
+          "skin": "Wash with water.",
+          "eyes": "Rinse with water for several minutes. Get medical advice if irritation persists.",
+          "inhalation": "Not expected. Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Wipe up with water.",
+        "disposal": "Down the drain with water."
+      },
+      "educational_usage": {
+        "experiments": [
+          "End point of iodine/thiosulphate titrations",
+          "Test for iodine (and for starch with iodine)"
+        ],
+        "chemical_equations": [
+          "starch + I₂ (as I₃⁻) → blue-black complex"
+        ],
+        "expected_observations": [
+          "Blue-black with iodine; colourless at the end point"
+        ],
+        "common_mistakes": [
+          "Adding starch too early, so iodine binds and the end point is late"
+        ],
+        "wassce_relevance": [
+          "Iodometric titration end point"
+        ],
+        "exam_questions": [
+          "State the colour change at the end point when starch is used in an iodine/thiosulphate titration"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "starch",
+        "interactions": [
+          {
+            "with": "CHEM-0024",
+            "type": "complex",
+            "kind": "colour",
+            "equation": "starch + I₃⁻ → blue-black",
+            "status": "not modelled yet"
+          }
+        ],
+        "observable_effects": [],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Very low"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Closed; make up fresh every few days (no preservative, goes mouldy).",
+        "special_requirements": [
+          "Discard if cloudy with growth"
+        ],
+        "retest": "1 week (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0023",
+        "file": "models/MODEL-CHEM-0023.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 44.5,
+          "label_bottom_mm": 19.7,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 84
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "starch_aquaphoenix",
+          "url": "https://sds.aquaphoenixsci.com/SDS/Starch%20Indicator%20Solution%201.0%20%20(DUST5010-B)_GHSUnitedStatesSDS_en_2021-02-01.pdf"
+        },
+        {
+          "key": "starch_loba",
+          "url": "https://lobachemie.com/lab-chemical-msds/MSDS-starch-1-wt--aqueous-solution-06129-EN.aspx"
+        },
+        {
+          "key": "waec_syllabus",
+          "url": "https://syllabus.ng/?p=3054"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0024",
+      "batch": "2",
+      "chemical_name": "Iodine solution, 0.05 mol/dm³ (in potassium iodide)",
+      "common_names": [
+        "iodine in KI",
+        "0.1 N iodine",
+        "iodine solution"
+      ],
+      "formula": "I₂ in KI(aq)",
+      "cas_number": "7553-56-2",
+      "ec_number": "231-442-4",
+      "molecular_weight": 253.81,
+      "molecular_weight_of": "I₂",
+      "solvent": null,
+      "category": "G Oxidisers",
+      "physical_state": "Liquid",
+      "appearance": "Reddish-brown solution",
+      "concentration": "0.05 mol/dm³ I₂ (12.7 g per dm³, calculated), dissolved in excess KI (recipe-dependent)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.0–1.03",
+          "basis": "estimate (depends on KI content); not checked against a supplier value"
+        },
+        "appearance": {
+          "value": "Reddish brown coloured solution",
+          "basis": "Loba Chemie product data (0.05 mol/L)"
+        },
+        "solubility": "Miscible with water",
+        "odour": "Faint iodine odour (unverified)"
+      },
+      "container": {
+        "container_type": "Boston round reagent bottle",
+        "family": "CTR-BR-250",
+        "material": "Amber soda-lime glass",
+        "capacity_ml": 250,
+        "cap_type": "Polypropylene screw cap with PTFE liner",
+        "cap_color": "#6d4c41",
+        "color": "Amber",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 66,
+          "height_with_cap": 160,
+          "neck_outer_diameter": 26,
+          "cap_diameter": 30,
+          "cap_height": 18
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#7a3b0c",
+        "selection_reason": "Amber glass and a lined cap: iodine is volatile and light-sensitive. Brown cap for iodine.",
+        "asset_id": "MODEL-CHEM-0024",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0024",
+        "texture": "labels/LBL-CHEM-0024.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "IODINE SOLUTION",
+        "formula": "I₂ in KI(aq)",
+        "ghs_pictograms": [
+          "GHS08"
+        ],
+        "signal_word": "Warning",
+        "hazard_classes": [
+          "STOT RE 2 (thyroid, oral)"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H373",
+            "text": "May cause damage to organs through prolonged or repeated exposure."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P260",
+            "text": "Do not breathe dust/fume/gas/mist/vapours/spray."
+          },
+          {
+            "code": "P314",
+            "text": "Get medical advice/attention if you feel unwell."
+          },
+          {
+            "code": "P501",
+            "text": "Dispose of contents/container to an approved waste collection point."
+          }
+        ],
+        "classification_basis": "Sigma-Aldrich (Japan) 0.05 M iodine solution 15-0620 and Merck Titrisol 109910: STOT RE 2 (thyroid), GHS08, Warning. A Japanese supplier (Hayashi) classifies more severely under GHS-JP; the label follows Sigma/Merck.",
+        "lot_number": "SIM-0024-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "3 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed, cool and dark; iodine slowly escapes."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Gloves (stains skin)"
+        ],
+        "handling_instructions": [
+          "Do not breathe vapour (P260)",
+          "Wipe stains with sodium thiosulphate solution"
+        ],
+        "incompatibilities": [
+          "Reducing agents outside the titration",
+          "Ammonia (can form unstable compounds)",
+          "Reactive metals"
+        ],
+        "first_aid": {
+          "skin": "Wash with water; brown stains fade (sodium thiosulphate solution removes them).",
+          "eyes": "Rinse cautiously with water for several minutes. Get medical advice if irritation persists.",
+          "inhalation": "Not expected at this concentration. Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth. Get medical advice/attention if you feel unwell (P314)."
+        },
+        "spill_response": "Decolourise with sodium thiosulphate solution, then wipe up with water.",
+        "disposal": "Decolourise with thiosulphate, then dispose as aqueous halide waste (P501)."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Iodine/thiosulphate titration",
+          "Starch test",
+          "Vitamin C (ascorbic acid) estimation"
+        ],
+        "chemical_equations": [
+          "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻",
+          "I₂ + I⁻ ⇌ I₃⁻"
+        ],
+        "expected_observations": [
+          "Brown colour fades to pale yellow as thiosulphate is added",
+          "Blue-black with starch"
+        ],
+        "common_mistakes": [
+          "Leaving the bottle open (iodine escapes and the concentration falls)"
+        ],
+        "wassce_relevance": [
+          "Redox titration: iodometry"
+        ],
+        "exam_questions": [
+          "Why is iodine dissolved in potassium iodide solution rather than in water?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "iodine",
+        "interactions": [
+          {
+            "with": "CHEM-0022",
+            "type": "redox",
+            "kind": "instant",
+            "equation": "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻",
+            "status": "not modelled yet"
+          },
+          {
+            "with": "CHEM-0023",
+            "type": "complex",
+            "kind": "colour",
+            "equation": "starch + I₃⁻ → blue-black",
+            "status": "not modelled yet"
+          }
+        ],
+        "observable_effects": [
+          "Yellow-brown colour (engine colour table)"
+        ],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Low to moderate (stains; harmful with repeated swallowing)"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed, cool and dark; iodine slowly escapes.",
+        "special_requirements": [
+          "Protect from light",
+          "Standardise against thiosulphate before use"
+        ],
+        "retest": "3 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0024",
+        "file": "models/MODEL-CHEM-0024.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 61.2,
+          "label_bottom_mm": 23.1,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 107.4
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "iodine_005_sigma",
+          "url": "https://sigmaaldrich.com/BM/en/product/saj/150620"
+        },
+        {
+          "key": "iodine_005_loba",
+          "url": "https://lobachemie.com/Volumetric-solutions-4200G/iodine-005-moll-01n-volumetric-solution.aspx"
+        },
+        {
+          "key": "iodine_merck_conc",
+          "url": "https://tamadkala.com/wp-content/uploads/2025/09/109910_SDS_EU_EN.pdf"
+        },
+        {
+          "key": "waec_syllabus",
+          "url": "https://syllabus.ng/?p=3054"
         },
         {
           "key": "pictograms",

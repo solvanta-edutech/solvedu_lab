@@ -24,6 +24,8 @@ class LabItem {
     this.indicator,
     this.hazard,
     this.chemId,
+    this.stock = false,
+    this.modelled = true,
   });
 
   final String id;
@@ -47,7 +49,42 @@ class LabItem {
 
   /// EduLabs inventory record (CHEM-NNNN) in assets/chemicals, if any.
   final String? chemId;
+
+  /// Kept in the stockroom and fetched to the bench when picked.
+  final bool stock;
+
+  /// False when the engine has no verified model of this substance yet: its
+  /// label and handling work, but the pH reading is withheld.
+  final bool modelled;
 }
+
+/// Colour a dissolved species gives the liquid, scaled by concentration.
+/// Mirrors `colours` in the web bench's reactions.json.
+class SpeciesColour {
+  const SpeciesColour(this.species, this.color, this.label, this.minM, this.fullM,
+      {this.diluteBelowM, this.diluteLabel});
+  final String species;
+  final int color;
+  final String label;
+
+  /// Below this concentration (mol/L) the colour is not noticeable.
+  final double minM;
+
+  /// At or above this concentration the colour is at full strength.
+  final double fullM;
+  final double? diluteBelowM;
+  final String? diluteLabel;
+}
+
+/// Coloured species, applied in order (later entries tint over earlier ones).
+const labColours = <SpeciesColour>[
+  SpeciesColour('Cu2+', 0xFF1F6FD6, 'blue', 0.002, 0.25),
+  SpeciesColour('Fe2+', 0xFFC5E1A5, 'pale green', 0.01, 0.5),
+  SpeciesColour('MnO4-', 0xFF6A1B9A, 'purple', 0.000002, 0.002,
+      diluteBelowM: 0.00002, diluteLabel: 'pale pink'),
+  SpeciesColour('I2(aq)', 0xFF8A4B12, 'yellow-brown', 0.0001, 0.02,
+      diluteBelowM: 0.001, diluteLabel: 'pale yellow'),
+];
 
 enum ReactionMode { instant, surface }
 
@@ -248,6 +285,152 @@ const labItems = <LabItem>[
     adds: {'CaCO3(s)': 0.005},
     color: 0xFFF2EFE8,
   ),
+  // Stockroom: Batch 2 redox titration set (fetched to the bench when picked).
+  LabItem(
+    id: 'h2so4b',
+    chemId: 'CHEM-0014',
+    name: 'Sulphuric acid 1.0 M (bench)',
+    formula: 'H2SO4(aq)',
+    label: 'H2SO4 1.0 M',
+    kind: ItemKind.liquid,
+    volumeMl: 10,
+    adds: {'H+': 0.02, 'SO4^2-': 0.01},
+    color: 0xFFEEF3F7,
+    hazard: 'Warning: May be corrosive to metals. Causes skin irritation. Causes serious eye irritation.',
+    stock: true,
+  ),
+  LabItem(
+    id: 'oxs',
+    chemId: 'CHEM-0015',
+    name: 'Oxalic acid dihydrate (solid)',
+    formula: 'H2C2O4·2H2O(s)',
+    label: 'Oxalic acid (s)',
+    kind: ItemKind.solid,
+    volumeMl: 0,
+    adds: {'H2C2O4·2H2O(s)': 0.0025},
+    color: 0xFFF7F7F2,
+    hazard: 'Danger: Harmful if swallowed or in contact with skin. Causes serious eye damage.',
+    stock: true,
+    modelled: false,
+  ),
+  LabItem(
+    id: 'oxa',
+    chemId: 'CHEM-0016',
+    name: 'Oxalic acid 0.05 M',
+    formula: 'H2C2O4(aq)',
+    label: 'Oxalic acid 0.05 M',
+    kind: ItemKind.liquid,
+    volumeMl: 10,
+    adds: {'H2C2O4(aq)': 0.0005},
+    color: 0xFFF2F6F8,
+    stock: true,
+    modelled: false,
+  ),
+  LabItem(
+    id: 'fass',
+    chemId: 'CHEM-0017',
+    name: 'Ammonium iron(II) sulphate (solid)',
+    formula: '(NH4)2Fe(SO4)2·6H2O(s)',
+    label: 'Mohr\'s salt (s)',
+    kind: ItemKind.solid,
+    volumeMl: 0,
+    adds: {'(NH4)2Fe(SO4)2·6H2O(s)': 0.0025},
+    color: 0xFFC5E1A5,
+    hazard: 'Warning: Causes skin irritation. Causes serious eye irritation. May cause respiratory irritation.',
+    stock: true,
+    modelled: false,
+  ),
+  LabItem(
+    id: 'fas',
+    chemId: 'CHEM-0018',
+    name: 'Ammonium iron(II) sulphate 0.1 M',
+    formula: '(NH4)2Fe(SO4)2(aq)',
+    label: 'Mohr\'s salt 0.1 M',
+    kind: ItemKind.liquid,
+    volumeMl: 10,
+    adds: {'Fe2+': 0.001, 'NH4+': 0.002, 'SO4^2-': 0.002},
+    color: 0xFFE3F0D0,
+    hazard: 'Warning: May be corrosive to metals. Causes skin irritation. Causes serious eye irritation.',
+    stock: true,
+    modelled: false,
+  ),
+  LabItem(
+    id: 'kmno4s',
+    chemId: 'CHEM-0019',
+    name: 'Potassium permanganate (solid)',
+    formula: 'KMnO4(s)',
+    label: 'KMnO4 (s)',
+    kind: ItemKind.solid,
+    volumeMl: 0,
+    adds: {'KMnO4(s)': 0.0005},
+    color: 0xFF3B0D4A,
+    hazard: 'Danger: May intensify fire; oxidiser. Harmful if swallowed. Causes severe skin burns and eye damage. Suspected of damaging the unborn child. Very toxic to aquatic life with long lasting effects.',
+    stock: true,
+    modelled: false,
+  ),
+  LabItem(
+    id: 'kmno4',
+    chemId: 'CHEM-0020',
+    name: 'Potassium permanganate 0.02 M',
+    formula: 'KMnO4(aq)',
+    label: 'KMnO4 0.02 M',
+    kind: ItemKind.liquid,
+    volumeMl: 10,
+    adds: {'K+': 0.0002, 'MnO4-': 0.0002},
+    color: 0xFF5A0A6E,
+    hazard: 'Toxic to aquatic life with long lasting effects.',
+    stock: true,
+  ),
+  LabItem(
+    id: 'ki',
+    chemId: 'CHEM-0021',
+    name: 'Potassium iodide 0.5 M',
+    formula: 'KI(aq)',
+    label: 'KI 0.5 M',
+    kind: ItemKind.liquid,
+    volumeMl: 10,
+    adds: {'K+': 0.005, 'I-': 0.005},
+    color: 0xFFFBF7E6,
+    hazard: 'Warning: May cause damage to organs through prolonged or repeated exposure.',
+    stock: true,
+  ),
+  LabItem(
+    id: 'thio',
+    chemId: 'CHEM-0022',
+    name: 'Sodium thiosulphate 0.1 M',
+    formula: 'Na2S2O3(aq)',
+    label: 'Thiosulphate 0.1 M',
+    kind: ItemKind.liquid,
+    volumeMl: 10,
+    adds: {'Na+': 0.002, 'S2O3^2-': 0.001},
+    color: 0xFFF2F6F8,
+    stock: true,
+  ),
+  LabItem(
+    id: 'starch',
+    chemId: 'CHEM-0023',
+    name: 'Starch indicator 1 %',
+    formula: 'starch(aq)',
+    label: 'Starch 1 %',
+    kind: ItemKind.liquid,
+    volumeMl: 1,
+    adds: {'starch(aq)': 1e-05},
+    color: 0xFFF3F1EA,
+    stock: true,
+  ),
+  LabItem(
+    id: 'iodine',
+    chemId: 'CHEM-0024',
+    name: 'Iodine solution 0.05 M',
+    formula: 'I2 in KI(aq)',
+    label: 'Iodine 0.05 M',
+    kind: ItemKind.liquid,
+    volumeMl: 10,
+    adds: {'I2(aq)': 0.0005},
+    color: 0xFF7A3B0C,
+    hazard: 'Warning: May cause damage to organs through prolonged or repeated exposure.',
+    stock: true,
+  ),
 ];
 
 const labReactions = <LabReaction>[
@@ -331,7 +514,7 @@ const labReactions = <LabReaction>[
 
 /// Ions that take no part in any listed reaction.
 const labSpectators = <String>{
-  'Na+', 'Cl-', 'SO4^2-', 'Ca2+', 'Mg2+', 'Cu(OH)2(s)', 'Cu(s)',
+  'Na+', 'K+', 'Cl-', 'SO4^2-', 'Ca2+', 'Mg2+', 'Cu(OH)2(s)', 'Cu(s)',
 };
 
 /// Pairs known not to react at school level (so no "no data" warning).

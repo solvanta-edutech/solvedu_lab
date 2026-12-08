@@ -13,6 +13,8 @@ const MODEL_SCALE = 4;
 const loader = new GLTFLoader();
 
 const BEAKER_POS = new THREE.Vector3(0, 0, 0.55);
+/** Bench spot (right-hand end) where a bottle fetched from the stockroom stands. */
+const STOCK_SLOT = new THREE.Vector3(2.05, 0, -0.35);
 const BEAKER_R = 0.42;
 const BEAKER_H = 0.8;
 const MAX_LIQUID_H = 0.72; // at 250 mL
@@ -282,16 +284,20 @@ export class LabScene {
     }
     // Slots: five per shelf tier, and a row on the bench in front of the shelf for solids.
     const tierXs = [-1.84, -0.92, 0, 0.92, 1.84];
-    const benchXs = [-1.95, -1.3, 1.55, 2.05];
-    const used = { lower: 0, upper: 0, bench: 0 };
+    const benchXs = [-1.95, -1.3, 1.55];
+    const used = { lower: 0, upper: 0, bench: 0, stock: 0 };
     items.forEach((item, i) => {
       const g = new THREE.Group();
       const where = item.shelf ?? (i < 5 ? "lower" : "upper");
       const n = used[where]++;
       const home =
-        where === "bench"
-          ? new THREE.Vector3(benchXs[n % benchXs.length], 0, -0.35)
-          : new THREE.Vector3(tierXs[n % 5], tiers[where === "lower" ? 0 : 1].y, tiers[where === "lower" ? 0 : 1].z);
+        where === "stock"
+          ? STOCK_SLOT.clone()
+          : where === "bench"
+            ? new THREE.Vector3(benchXs[n % benchXs.length], 0, -0.35)
+            : new THREE.Vector3(tierXs[n % 5], tiers[where === "lower" ? 0 : 1].y, tiers[where === "lower" ? 0 : 1].z);
+      // Stockroom bottles stay hidden (and unloaded) until fetched with showStock().
+      if (where === "stock") g.visible = false;
       g.position.copy(home);
       const glass = new THREE.MeshStandardMaterial({
         color: item.color,
@@ -313,7 +319,9 @@ export class LabScene {
         ghost.position.y = h / 2;
         g.add(ghost);
         // Served as self-contained glTF JSON (same model as the GLB in the asset bundle).
-        this.loadModel(g, ghost, assetUrl(rec.asset_3d.file.replace(/\.glb$/, ".gltf.json")));
+        const url = assetUrl(rec.asset_3d.file.replace(/\.glb$/, ".gltf.json"));
+        if (where === "stock") g.userData.pendingModel = () => this.loadModel(g, ghost, url);
+        else this.loadModel(g, ghost, url);
       } else if (item.kind === "solid") {
         h = 0.32;
         r = 0.2;
@@ -358,6 +366,27 @@ export class LabScene {
       this.homes.set(item.id, home);
       this.scene.add(g);
     });
+  }
+
+  /**
+   * Put one stockroom bottle in the stock slot on the bench (null clears the slot).
+   * Its model is fetched the first time it is shown, so the stockroom costs nothing until used.
+   */
+  showStock(id: string | null) {
+    for (const [bid, g] of this.bottles) {
+      if (!this.isStock(bid)) continue;
+      const show = bid === id;
+      g.visible = show;
+      if (show && g.userData.pendingModel) {
+        const load = g.userData.pendingModel as () => void;
+        delete g.userData.pendingModel;
+        load();
+      }
+    }
+  }
+
+  private isStock(id: string) {
+    return this.homes.get(id)?.equals(STOCK_SLOT) ?? false;
   }
 
   /** Bunsen burner beside the beaker. Tap it to light or turn it off. */
@@ -488,7 +517,8 @@ export class LabScene {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const targets = [this.beaker, this.burner, ...this.bottles.values(), ...this.infoObjs];
+    // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
+    const targets = [this.beaker, this.burner, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
     const hits = this.raycaster.intersectObjects(targets, true);
     for (const h of hits) {
       let o: THREE.Object3D | null = h.object;

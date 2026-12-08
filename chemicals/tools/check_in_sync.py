@@ -1,6 +1,6 @@
-"""CI check: the committed inventory JSON must match what batch1_data.py produces.
+"""CI check: the committed inventory JSON must match what the batch data files produce.
 
-Rebuilds the inventory from chemicals/tools/batch1_data.py and compares it with the
+Rebuilds the inventory from chemicals/tools/batch*_data.py and compares it with the
 committed copies in chemicals/data/, src/data/ and app/assets/chemicals/. The
 "generated" date is ignored, since it changes on every build. Exits 1 with a short
 report if anything differs, so a hand-edited JSON file or a forgotten
@@ -42,7 +42,7 @@ def diff_records(old: dict, new: dict) -> list[str]:
         if cid not in a:
             out.append(f"{cid}: missing from the committed file")
         elif cid not in b:
-            out.append(f"{cid}: no longer produced by batch1_data.py")
+            out.append(f"{cid}: no longer produced by the batch data files")
         elif a[cid] != b[cid]:
             fields = sorted(k for k in set(a[cid]) | set(b[cid]) if a[cid].get(k) != b[cid].get(k))
             out.append(f"{cid}: fields differ: {', '.join(fields)}")
@@ -62,7 +62,7 @@ def main() -> int:
                    stdout=subprocess.DEVNULL)
     rebuilt = load(DATA)
     if rebuilt != committed[DATA]:
-        problems.append(f"{DATA.relative_to(ROOT)} is out of date with batch1_data.py:")
+        problems.append(f"{DATA.relative_to(ROOT)} is out of date with the batch data files:")
         problems += [f"  {line}" for line in diff_records(committed[DATA], rebuilt)]
 
     if problems:

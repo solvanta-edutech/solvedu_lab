@@ -21,6 +21,7 @@ export function createVessel(capacityMl = 250): Vessel {
     lastActiveAt: {},
     observations: [],
     indicatorDrops: {},
+    unmodelled: [],
   };
 }
 
@@ -66,11 +67,25 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number): b
   }
 
   const verb = item.kind === "solid" ? "added" : item.kind === "indicator" ? "added" : "poured in";
+  const unmodelled = item.modelled === false;
+  if (unmodelled) {
+    v.unmodelled ??= [];
+    if (!v.unmodelled.includes(item.name)) v.unmodelled.push(item.name);
+  }
   const amountText = item.kind === "indicator" ? ` (${Math.max(1, Math.round(addVol / DROP_ML))} drops)` : addVol ? ` (${addVol} mL)` : "";
   note(v, t, `${item.name} ${verb}${amountText}.`, "info");
   if (item.kind === "solid" && v.volumeMl === 0) note(v, t, "The solid sits in an empty beaker. Add a liquid to see any reaction.", "info");
 
-  warnIfUnsupported(v, item, before, data, t);
+  if (unmodelled) {
+    note(
+      v,
+      t,
+      `EduLabs does not model ${item.name} yet: no reactions or pH are shown while it is in the beaker. Its label, hazards and handling are real.`,
+      "warning",
+    );
+  } else {
+    warnIfUnsupported(v, item, before, data, t);
+  }
   return true;
 }
 
@@ -213,9 +228,11 @@ function equilibrateCarbonate(v: Vessel, data: ReactionData, dt: number, t: numb
   }
 }
 
+/** pH of the liquid; NaN when empty or when it holds a substance the engine does not model. */
 export function pH(v: Vessel): number {
   const litres = v.volumeMl / 1000;
   if (litres <= 0) return NaN;
+  if (v.unmodelled?.length) return NaN;
   if (v.eqPH !== undefined) return v.eqPH;
   const h = amount(v, "H+") / litres;
   const oh = amount(v, "OH-") / litres;
@@ -243,12 +260,13 @@ export function readings(v: Vessel, data: ReactionData): Readings {
   let alpha = 0.35;
   let label = "colourless";
 
-  const cu = litres > 0 ? amount(v, "Cu2+") / litres : 0;
-  if (cu > 0.002) {
-    const w = Math.min(1, cu / 0.25);
-    color = mix(color, "#1f6fd6", 0.35 + 0.65 * w);
-    alpha = 0.45 + 0.35 * w;
-    label = "blue";
+  for (const c of data.colours ?? []) {
+    const m = litres > 0 ? amount(v, c.species) / litres : 0;
+    if (m <= c.minM) continue;
+    const w = Math.min(1, m / c.fullM);
+    color = mix(color, c.color, 0.35 + 0.65 * w);
+    alpha = Math.max(alpha, 0.45 + 0.35 * w);
+    label = c.dilute && m < c.dilute.belowM ? c.dilute.label : c.label;
   }
   for (const id of v.indicators) {
     const range = data.indicators[id]?.find((r) => p <= r.maxPH);
