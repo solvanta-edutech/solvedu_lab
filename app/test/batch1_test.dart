@@ -211,12 +211,15 @@ void main() {
       expect(readings(c).colourLabel, 'blue');
     });
 
-    test('treats K+ as a spectator', () {
+    test('treats K+ as a spectator and still flags real gaps honestly', () {
       final v = Vessel();
       addItem(v, item('h2so4b'), 0);
       addItem(v, item('ki'), 1);
       expect(v.observations.any((o) => o.text.contains('K+ with')), isFalse);
-      expect(v.observations.any((o) => o.text.contains('no verified data for I- with H+')), isTrue);
+      expect(v.observations.any((o) => o.text.contains('no verified data')), isFalse); // I- + H+: no reaction
+      // Cu2+ + I- really reacts (CuI + I2) but is not coded yet, so the engine says so.
+      addItem(v, item('cuso4'), 2);
+      expect(v.observations.any((o) => o.text.contains('no verified data for Cu2+ with I-')), isTrue);
     });
   });
 
