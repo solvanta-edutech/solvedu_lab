@@ -168,6 +168,32 @@ until a chemistry teacher signs it off.
   readable; labels with a pictogram but no signal word (GHS09-only) print no signal word.
 - `chemicals/tools/inventory_data.py` merges the batch files; add a batch there.
 
+## v0.6: reactions for Batch 2 and Batches 7–9
+
+- Redox: acidified permanganate with iron(II) (instant, 1 : 5), with iodide (frees iodine), and with oxalic
+  acid (slow when cold, as in real life; heating comes with the apparatus update). Iodine with thiosulphate;
+  starch turns iodine blue-black.
+- Thiosulphate + acid slowly gives a pale yellow sulphur precipitate. Brady's reagent + propanone gives an
+  orange-yellow precipitate. Precipitate colours now come from data (`precipitates` in `reactions.json`).
+- Dissolving: KMnO₄, oxalic acid and Mohr's salt solids; anhydrous CaCl₂ warms the water (−81.3 kJ/mol),
+  urea cools it (about +15.2 kJ/mol).
+- Concentrated acids and hexane carry a teacher-only warning on every pour. Concentrated nitric acid stays
+  unmodelled so the dilute-acid rules (e.g. Mg → H₂) never apply to it.
+- Still not modelled (pH shown as "not modelled"): weak acids (oxalic acid, KHP), Mohr's salt solid in water,
+  the solvents, EDTA, EBT and the ammonia buffer.
+- The Flutter data blocks are generated from the web JSON: `python3 chemicals/tools/gen_dart_data.py`
+  (CI fails if they are out of date).
+
+## v0.5.1: Batches 7–9 (solvents, advanced standards, advanced organic tests)
+
+- 15 more records, CHEM-0025 to CHEM-0039, all in the stockroom: acetone, kerosene, ethyl ethanoate, hexane,
+  anhydrous calcium chloride, concentrated HCl and HNO₃ (teacher-only), 0.1 M KOH, Eriochrome black T,
+  0.01 M EDTA, pH 10 ammonia buffer, KHP, deionised water, urea and Brady's reagent.
+- The four solvents are flammable liquids, so the Bunsen burner flame rule covers them.
+- Tollens' reagent deliberately has no bottle: it is made fresh and never stored (explosion risk). The
+  inventory doc gives the preparation.
+- Inventory now holds 39 records; Batches 3–6 (cation, anion, gas and organic tests) are next.
+
 ### Chemical inventory tooling (`chemicals/`)
 
 ```bash
@@ -177,4 +203,4 @@ python3 chemicals/tools/elevations.py      # previews/ front, side and rear desi
 python3 chemicals/tools/sync_to_apps.py    # copies everything into src/, public/ and app/assets/
 npm test                                   # checks web and app inventories match
 ```
-`chemicals/tools/batch1_data.py` and `batch2_data.py` hold the records (merged by `inventory_data.py`); they are the single source of truth.
+`chemicals/tools/batch1_data.py`, `batch2_data.py` and `batch7_9_data.py` hold the records (merged by `inventory_data.py`); they are the single source of truth.

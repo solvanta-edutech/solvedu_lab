@@ -101,7 +101,7 @@ class BenchPainter extends CustomPainter {
       // precipitate settling on the bottom
       final n = math.min(160, (r.precipitate * 32000).round());
       final rng = math.Random(11);
-      final pp = Paint()..color = const Color(0xFF8EC5F0);
+      final pp = Paint()..color = Color(r.precipitateColor);
       for (var i = 0; i < n; i++) {
         final x = inner.left + 6 + rng.nextDouble() * (inner.width - 12);
         final y = inner.bottom - 3 - rng.nextDouble() * math.min(lh, inner.height * .18);

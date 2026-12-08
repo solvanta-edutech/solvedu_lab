@@ -23,6 +23,8 @@ export interface Item {
    * withheld rather than shown wrongly.
    */
   modelled?: boolean;
+  /** Safety note shown as a warning each time it is added (e.g. teacher-only concentrated acids). */
+  caution?: string;
 }
 
 /** Colour a dissolved species gives the liquid, scaled by its concentration. */
@@ -36,6 +38,15 @@ export interface SpeciesColour {
   fullM: number;
   /** Label used for dilute solutions (below dilute.belowM), e.g. "pale pink". */
   dilute?: { belowM: number; label: string };
+  /** Only applies when this species is also present (e.g. iodine with starch gives blue-black). */
+  with?: Species;
+}
+
+/** A solid formed in the liquid: its colour tints the mixture and is drawn as particles. */
+export interface PrecipitateColour {
+  species: Species;
+  color: string;
+  label: string;
 }
 
 export interface Reaction {
@@ -71,6 +82,8 @@ export interface ReactionData {
   carbonate?: CarbonateData;
   /** Coloured species, applied in order (later entries tint over earlier ones). */
   colours?: SpeciesColour[];
+  /** Precipitates the engine can form, with their colours. */
+  precipitates?: PrecipitateColour[];
   reactions: Reaction[];
   spectators: Species[];
   noReaction: [Species, Species][];
@@ -111,5 +124,7 @@ export interface Readings {
   colourLabel: string;
   bubbleRate: number; // total gas mol/s
   solids: { mg: number; caco3: number; cu: number; precipitate: number };
+  /** Colour of the main precipitate (for drawing the particles). */
+  precipitateColor: string;
   hasLiquid: boolean;
 }

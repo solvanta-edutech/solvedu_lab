@@ -10,7 +10,7 @@ const item = (id: string) => items.find((i) => i.id === id)!;
 
 describe("flame rule (P210) is driven by the GHS label", () => {
   it("the rule covers flammable liquids (phenolphthalein, universal indicator), not magnesium ribbon", () => {
-    expect(items.filter(isFlammable).map((i) => i.id).sort()).toEqual(["phth", "univ"]);
+    expect(items.filter(isFlammable).map((i) => i.id).sort()).toEqual(["acetone", "etac", "hexane", "kerosene", "phth", "univ"]);
     expect(item("mg").hazard).toMatch(/^Danger: Flammable solid/);
     expect(isFlammable(item("mg"))).toBe(false);
   });

@@ -150,7 +150,7 @@ BATCH_2 = [
         },
         "simulation": {"engine_item_id": "h2so4b", "interactions": [
             {"with": "CHEM-0009", "type": "neutralisation", "kind": "instant", "equation": "H⁺ + OH⁻ → H₂O", "delta_h_kj_per_mol": -57.1, "status": "validated (engine neutralisation rule)"},
-            {"with": "CHEM-0020", "type": "acidifying (no reaction alone)", "kind": "none", "equation": "—", "status": "not modelled yet"}],
+            {"with": "CHEM-0020", "type": "acidifying (no reaction alone)", "kind": "none", "equation": "—", "status": "validated (engine no-reaction pair)"}],
             "observable_effects": ["Warms with alkali"], "reaction_conditions": ["Room temperature"],
             "risk_level": "Low to moderate (eye protection needed)"},
         "sources": ["h2so4_1m_morphisto", "h2so4_1m_labbox", "h2so4_scl_merck", "waec_syllabus", "pictograms"],
@@ -207,9 +207,10 @@ BATCH_2 = [
             "exam_questions": ["Calculate the mass of H₂C₂O₄·2H₂O needed to make 250 cm³ of a 0.05 mol/dm³ solution"],
         },
         "simulation": {"engine_item_id": "oxs", "interactions": [
-            {"with": "CHEM-0020", "type": "redox", "kind": "slow (needs heat)", "equation": "2MnO₄⁻ + 5C₂O₄²⁻ + 16H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O", "status": "not modelled yet"}],
+            {"with": "water", "type": "dissolving", "kind": "instant", "equation": "H₂C₂O₄·2H₂O → H₂C₂O₄(aq)", "status": "validated (engine test)"},
+            {"with": "CHEM-0020", "type": "redox", "kind": "slow (needs heat)", "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O", "status": "partly modelled (slow when cold; no heating or Mn²⁺ autocatalysis yet)"}],
             "observable_effects": [], "reaction_conditions": ["Titration done at 60–70 °C"],
-            "risk_level": "Moderate (harmful; serious eye damage)", "modelled": False},
+            "risk_level": "Moderate (harmful; serious eye damage)", "modelled": False, "unmodelled_reason": "pH of a weak diprotic acid needs an equilibrium solver (not built yet)"},
         "sources": ["ox_roth", "ox_sigma", "ox_inrs", "waec_syllabus", "pictograms"],
     },
     # ------------------------------------------------------------------ CHEM-0016
@@ -258,9 +259,9 @@ BATCH_2 = [
             "exam_questions": ["Why does the purple colour disappear faster as the titration goes on?"],
         },
         "simulation": {"engine_item_id": "oxa", "interactions": [
-            {"with": "CHEM-0020", "type": "redox", "kind": "slow (needs heat)", "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O", "status": "not modelled yet"}],
-            "observable_effects": [], "reaction_conditions": ["60–70 °C, acidified"],
-            "risk_level": "Low", "modelled": False},
+            {"with": "CHEM-0020", "type": "redox", "kind": "slow (needs heat)", "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O", "status": "partly modelled (slow when cold; no heating or Mn²⁺ autocatalysis yet)"}],
+            "observable_effects": ["Decolourises acidified permanganate slowly when cold"], "reaction_conditions": ["60–70 °C, acidified"],
+            "risk_level": "Low", "modelled": False, "unmodelled_reason": "pH of a weak diprotic acid needs an equilibrium solver (not built yet)"},
         "sources": ["ox_roth_01m", "ox_roth", "waec_syllabus"],
     },
     # ------------------------------------------------------------------ CHEM-0017
@@ -316,9 +317,10 @@ BATCH_2 = [
             "exam_questions": ["Why is Mohr's salt preferred to iron(II) sulphate as a primary standard?"],
         },
         "simulation": {"engine_item_id": "fass", "interactions": [
-            {"with": "CHEM-0020", "type": "redox", "kind": "instant", "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O", "status": "not modelled yet"}],
-            "observable_effects": [], "reaction_conditions": ["Room temperature, acidified"],
-            "risk_level": "Low to moderate (irritant)", "modelled": False},
+            {"with": "water", "type": "dissolving", "kind": "instant", "equation": "(NH₄)₂Fe(SO₄)₂·6H₂O → Fe²⁺ + 2NH₄⁺ + 2SO₄²⁻", "status": "validated (engine test)"},
+            {"with": "CHEM-0020", "type": "redox", "kind": "instant", "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O", "status": "validated (engine test, after acidifying)"}],
+            "observable_effects": ["Dissolves to a pale green solution"], "reaction_conditions": ["Room temperature, acidified"],
+            "risk_level": "Low to moderate (irritant)", "modelled": False, "unmodelled_reason": "pH of the salt in water (hydrolysis, pH ≈ 3.5) is not modelled"},
         "sources": ["fas_fisher", "fas_fisher_props", "fas_chemsupply", "waec_syllabus", "pictograms"],
     },
     # ------------------------------------------------------------------ CHEM-0018
@@ -330,10 +332,10 @@ BATCH_2 = [
         "formula": "(NH₄)₂Fe(SO₄)₂(aq)",
         "solute": {"name": "ammonium iron(II) sulphate hexahydrate", "formula": "(NH₄)₂Fe(SO₄)₂·6H₂O", "cas_number": "7783-85-9", "ec_number": "233-151-8", "molecular_weight": 392.14},
         "category": "C Salts", "physical_state": "Liquid", "appearance": "Very pale green, clear liquid",
-        "concentration": "0.1 mol/dm³ (39.2 g hexahydrate per dm³, calculated), made up in dilute sulphuric acid",
+        "concentration": "0.1 mol/dm³ (39.2 g hexahydrate per dm³, calculated), made up in 1.0 mol/dm³ sulphuric acid (EduLabs recipe)",
         "properties": {
             "density_g_per_ml": {"value": "≈1.04", "basis": "calculated from composition; not measured"},
-            "pH": {"value": "strongly acidic (contains sulphuric acid); value not verified", "basis": "unverified"},
+            "pH": {"value": "≈0 (calculated for the 1.0 mol/dm³ sulphuric acid in the EduLabs recipe)", "basis": "calculated, strong acid"},
             "solubility": "Fully miscible with water",
             "odour": "Odourless",
         },
@@ -371,9 +373,9 @@ BATCH_2 = [
             "exam_questions": ["Why is no indicator needed in a permanganate titration?"],
         },
         "simulation": {"engine_item_id": "fas", "interactions": [
-            {"with": "CHEM-0020", "type": "redox", "kind": "instant", "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O", "status": "not modelled yet"}],
-            "observable_effects": [], "reaction_conditions": ["Room temperature, acidified"],
-            "risk_level": "Low to moderate (irritant, acidic)", "modelled": False},
+            {"with": "CHEM-0020", "type": "redox", "kind": "instant", "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O", "status": "validated (engine test)"}],
+            "observable_effects": ["Decolourises acidified permanganate"], "reaction_conditions": ["Room temperature, acidified"],
+            "risk_level": "Low to moderate (irritant, acidic)"},
         "sources": ["fas_01m_sigma", "fas_01m_berndkraft", "fas_fisher", "waec_syllabus", "pictograms"],
     },
     # ------------------------------------------------------------------ CHEM-0019
@@ -428,9 +430,10 @@ BATCH_2 = [
             "wassce_relevance": ["Oxidising agents; redox titration"],
             "exam_questions": ["Why must KMnO₄ solution be standardised before use?"],
         },
-        "simulation": {"engine_item_id": "kmno4s", "interactions": [],
-            "observable_effects": [], "reaction_conditions": [],
-            "risk_level": "High (oxidiser, corrosive, reproductive hazard): teacher-only", "modelled": False},
+        "simulation": {"engine_item_id": "kmno4s", "interactions": [
+            {"with": "water", "type": "dissolving", "kind": "instant", "equation": "KMnO₄ → K⁺ + MnO₄⁻", "status": "validated (engine test)"}],
+            "observable_effects": ["Purple solution"], "reaction_conditions": [],
+            "risk_level": "High (oxidiser, corrosive, reproductive hazard): teacher-only"},
         "sources": ["kmno4_sigma", "kmno4_sigma_aquatic", "kmno4_labkem", "waec_syllabus", "pictograms"],
     },
     # ------------------------------------------------------------------ CHEM-0020
@@ -483,8 +486,8 @@ BATCH_2 = [
             "exam_questions": ["State the colour change at the end point of the titration of Fe²⁺ with acidified KMnO₄"],
         },
         "simulation": {"engine_item_id": "kmno4", "interactions": [
-            {"with": "CHEM-0018", "type": "redox", "kind": "instant", "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O", "status": "not modelled yet"},
-            {"with": "CHEM-0016", "type": "redox", "kind": "slow (needs heat)", "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O", "status": "not modelled yet"}],
+            {"with": "CHEM-0018", "type": "redox", "kind": "instant", "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O", "status": "validated (engine test)"},
+            {"with": "CHEM-0016", "type": "redox", "kind": "slow (needs heat)", "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O", "status": "partly modelled (slow when cold; no heating yet)"}],
             "observable_effects": ["Purple colour (engine colour table)"], "reaction_conditions": ["Acidified with dilute H₂SO₄"],
             "risk_level": "Low to moderate (stains; harmful to aquatic life)"},
         "sources": ["kmno4_002_loba", "kmno4_002_loba_product", "kmno4_002_cdh", "waec_syllabus", "pictograms"],
@@ -539,7 +542,7 @@ BATCH_2 = [
             "exam_questions": ["What is observed when acidified KMnO₄ is added to KI solution?"],
         },
         "simulation": {"engine_item_id": "ki", "interactions": [
-            {"with": "CHEM-0020", "type": "redox", "kind": "instant", "equation": "2MnO₄⁻ + 10I⁻ + 16H⁺ → 2Mn²⁺ + 5I₂ + 8H₂O", "status": "not modelled yet"}],
+            {"with": "CHEM-0020", "type": "redox", "kind": "instant", "equation": "2MnO₄⁻ + 10I⁻ + 16H⁺ → 2Mn²⁺ + 5I₂ + 8H₂O", "status": "validated (engine test)"}],
             "observable_effects": [], "reaction_conditions": ["Room temperature"],
             "risk_level": "Low"},
         "sources": ["ki_merck", "ki_roth", "ki_fisher", "waec_syllabus", "pictograms"],
@@ -589,7 +592,7 @@ BATCH_2 = [
             "exam_questions": ["Why is starch added only near the end point?"],
         },
         "simulation": {"engine_item_id": "thio", "interactions": [
-            {"with": "CHEM-0024", "type": "redox", "kind": "instant", "equation": "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻", "status": "not modelled yet"}],
+            {"with": "CHEM-0024", "type": "redox", "kind": "instant", "equation": "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻", "status": "validated (engine test)"}],
             "observable_effects": [], "reaction_conditions": ["Room temperature"],
             "risk_level": "Low"},
         "sources": ["thio_chemsupply", "thio_aldrich", "thio_nextsds", "waec_syllabus"],
@@ -639,7 +642,7 @@ BATCH_2 = [
             "exam_questions": ["State the colour change at the end point when starch is used in an iodine/thiosulphate titration"],
         },
         "simulation": {"engine_item_id": "starch", "interactions": [
-            {"with": "CHEM-0024", "type": "complex", "kind": "colour", "equation": "starch + I₃⁻ → blue-black", "status": "not modelled yet"}],
+            {"with": "CHEM-0024", "type": "complex", "kind": "colour", "equation": "starch + I₃⁻ → blue-black", "status": "validated (engine colour table)"}],
             "observable_effects": [], "reaction_conditions": ["Room temperature"],
             "risk_level": "Very low"},
         "sources": ["starch_aquaphoenix", "starch_loba", "waec_syllabus"],
@@ -693,8 +696,8 @@ BATCH_2 = [
             "exam_questions": ["Why is iodine dissolved in potassium iodide solution rather than in water?"],
         },
         "simulation": {"engine_item_id": "iodine", "interactions": [
-            {"with": "CHEM-0022", "type": "redox", "kind": "instant", "equation": "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻", "status": "not modelled yet"},
-            {"with": "CHEM-0023", "type": "complex", "kind": "colour", "equation": "starch + I₃⁻ → blue-black", "status": "not modelled yet"}],
+            {"with": "CHEM-0022", "type": "redox", "kind": "instant", "equation": "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻", "status": "validated (engine test)"},
+            {"with": "CHEM-0023", "type": "complex", "kind": "colour", "equation": "starch + I₃⁻ → blue-black", "status": "validated (engine colour table)"}],
             "observable_effects": ["Yellow-brown colour (engine colour table)"], "reaction_conditions": ["Room temperature"],
             "risk_level": "Low to moderate (stains; harmful with repeated swallowing)"},
         "sources": ["iodine_005_sigma", "iodine_005_loba", "iodine_merck_conc", "waec_syllabus", "pictograms"],

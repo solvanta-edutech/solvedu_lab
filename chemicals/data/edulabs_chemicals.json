@@ -3,7 +3,10 @@
   "batches": {
     "1": "Acid-base titration set",
     "1b": "Bench reagents",
-    "2": "Redox titration set"
+    "2": "Redox titration set",
+    "7": "Solvents and drying agents",
+    "8": "Advanced standards",
+    "9": "Advanced organic tests"
   },
   "generated": "2026-12-08",
   "supplier_note": "EduLabs Reference Reagents (fictional educational supplier)",
@@ -3299,7 +3302,7 @@
             "type": "acidifying (no reaction alone)",
             "kind": "none",
             "equation": "—",
-            "status": "not modelled yet"
+            "status": "validated (engine no-reaction pair)"
           }
         ],
         "observable_effects": [
@@ -3533,11 +3536,18 @@
         "engine_item_id": "oxs",
         "interactions": [
           {
+            "with": "water",
+            "type": "dissolving",
+            "kind": "instant",
+            "equation": "H₂C₂O₄·2H₂O → H₂C₂O₄(aq)",
+            "status": "validated (engine test)"
+          },
+          {
             "with": "CHEM-0020",
             "type": "redox",
             "kind": "slow (needs heat)",
-            "equation": "2MnO₄⁻ + 5C₂O₄²⁻ + 16H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O",
-            "status": "not modelled yet"
+            "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O",
+            "status": "partly modelled (slow when cold; no heating or Mn²⁺ autocatalysis yet)"
           }
         ],
         "observable_effects": [],
@@ -3545,7 +3555,8 @@
           "Titration done at 60–70 °C"
         ],
         "risk_level": "Moderate (harmful; serious eye damage)",
-        "modelled": false
+        "modelled": false,
+        "unmodelled_reason": "pH of a weak diprotic acid needs an equilibrium solver (not built yet)"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -3731,15 +3742,18 @@
             "type": "redox",
             "kind": "slow (needs heat)",
             "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O",
-            "status": "not modelled yet"
+            "status": "partly modelled (slow when cold; no heating or Mn²⁺ autocatalysis yet)"
           }
         ],
-        "observable_effects": [],
+        "observable_effects": [
+          "Decolourises acidified permanganate slowly when cold"
+        ],
         "reaction_conditions": [
           "60–70 °C, acidified"
         ],
         "risk_level": "Low",
-        "modelled": false
+        "modelled": false,
+        "unmodelled_reason": "pH of a weak diprotic acid needs an equilibrium solver (not built yet)"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -3956,19 +3970,29 @@
         "engine_item_id": "fass",
         "interactions": [
           {
+            "with": "water",
+            "type": "dissolving",
+            "kind": "instant",
+            "equation": "(NH₄)₂Fe(SO₄)₂·6H₂O → Fe²⁺ + 2NH₄⁺ + 2SO₄²⁻",
+            "status": "validated (engine test)"
+          },
+          {
             "with": "CHEM-0020",
             "type": "redox",
             "kind": "instant",
             "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O",
-            "status": "not modelled yet"
+            "status": "validated (engine test, after acidifying)"
           }
         ],
-        "observable_effects": [],
+        "observable_effects": [
+          "Dissolves to a pale green solution"
+        ],
         "reaction_conditions": [
           "Room temperature, acidified"
         ],
         "risk_level": "Low to moderate (irritant)",
-        "modelled": false
+        "modelled": false,
+        "unmodelled_reason": "pH of the salt in water (hydrolysis, pH ≈ 3.5) is not modelled"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -4052,15 +4076,15 @@
       "category": "C Salts",
       "physical_state": "Liquid",
       "appearance": "Very pale green, clear liquid",
-      "concentration": "0.1 mol/dm³ (39.2 g hexahydrate per dm³, calculated), made up in dilute sulphuric acid",
+      "concentration": "0.1 mol/dm³ (39.2 g hexahydrate per dm³, calculated), made up in 1.0 mol/dm³ sulphuric acid (EduLabs recipe)",
       "properties": {
         "density_g_per_ml": {
           "value": "≈1.04",
           "basis": "calculated from composition; not measured"
         },
         "pH": {
-          "value": "strongly acidic (contains sulphuric acid); value not verified",
-          "basis": "unverified"
+          "value": "≈0 (calculated for the 1.0 mol/dm³ sulphuric acid in the EduLabs recipe)",
+          "basis": "calculated, strong acid"
         },
         "solubility": "Fully miscible with water",
         "odour": "Odourless"
@@ -4201,15 +4225,16 @@
             "type": "redox",
             "kind": "instant",
             "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O",
-            "status": "not modelled yet"
+            "status": "validated (engine test)"
           }
         ],
-        "observable_effects": [],
+        "observable_effects": [
+          "Decolourises acidified permanganate"
+        ],
         "reaction_conditions": [
           "Room temperature, acidified"
         ],
-        "risk_level": "Low to moderate (irritant, acidic)",
-        "modelled": false
+        "risk_level": "Low to moderate (irritant, acidic)"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -4457,11 +4482,20 @@
       },
       "simulation": {
         "engine_item_id": "kmno4s",
-        "interactions": [],
-        "observable_effects": [],
+        "interactions": [
+          {
+            "with": "water",
+            "type": "dissolving",
+            "kind": "instant",
+            "equation": "KMnO₄ → K⁺ + MnO₄⁻",
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "Purple solution"
+        ],
         "reaction_conditions": [],
-        "risk_level": "High (oxidiser, corrosive, reproductive hazard): teacher-only",
-        "modelled": false
+        "risk_level": "High (oxidiser, corrosive, reproductive hazard): teacher-only"
       },
       "storage": {
         "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
@@ -4681,14 +4715,14 @@
             "type": "redox",
             "kind": "instant",
             "equation": "MnO₄⁻ + 5Fe²⁺ + 8H⁺ → Mn²⁺ + 5Fe³⁺ + 4H₂O",
-            "status": "not modelled yet"
+            "status": "validated (engine test)"
           },
           {
             "with": "CHEM-0016",
             "type": "redox",
             "kind": "slow (needs heat)",
             "equation": "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O",
-            "status": "not modelled yet"
+            "status": "partly modelled (slow when cold; no heating yet)"
           }
         ],
         "observable_effects": [
@@ -4909,7 +4943,7 @@
             "type": "redox",
             "kind": "instant",
             "equation": "2MnO₄⁻ + 10I⁻ + 16H⁺ → 2Mn²⁺ + 5I₂ + 8H₂O",
-            "status": "not modelled yet"
+            "status": "validated (engine test)"
           }
         ],
         "observable_effects": [],
@@ -5105,7 +5139,7 @@
             "type": "redox",
             "kind": "instant",
             "equation": "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻",
-            "status": "not modelled yet"
+            "status": "validated (engine test)"
           }
         ],
         "observable_effects": [],
@@ -5288,7 +5322,7 @@
             "type": "complex",
             "kind": "colour",
             "equation": "starch + I₃⁻ → blue-black",
-            "status": "not modelled yet"
+            "status": "validated (engine colour table)"
           }
         ],
         "observable_effects": [],
@@ -5501,14 +5535,14 @@
             "type": "redox",
             "kind": "instant",
             "equation": "I₂ + 2S₂O₃²⁻ → 2I⁻ + S₄O₆²⁻",
-            "status": "not modelled yet"
+            "status": "validated (engine test)"
           },
           {
             "with": "CHEM-0023",
             "type": "complex",
             "kind": "colour",
             "equation": "starch + I₃⁻ → blue-black",
-            "status": "not modelled yet"
+            "status": "validated (engine colour table)"
           }
         ],
         "observable_effects": [
@@ -5577,6 +5611,3206 @@
         {
           "key": "waec_syllabus",
           "url": "https://syllabus.ng/?p=3054"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0025",
+      "batch": "7",
+      "chemical_name": "Propanone (acetone)",
+      "common_names": [
+        "acetone",
+        "dimethyl ketone"
+      ],
+      "formula": "CH₃COCH₃",
+      "cas_number": "67-64-1",
+      "ec_number": "200-662-2",
+      "molecular_weight": 58.08,
+      "molecular_weight_of": "C₃H₆O",
+      "solvent": null,
+      "category": "F Solvents",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless volatile liquid",
+      "concentration": "≥ 99.5 % (reagent grade)",
+      "properties": {
+        "molar_mass_g_per_mol": {
+          "value": "58.08",
+          "basis": "Sigma-Aldrich SDS"
+        },
+        "solubility": "Miscible with water",
+        "odour": "Sweetish, solvent odour"
+      },
+      "container": {
+        "container_type": "Narrow-neck round laboratory reagent bottle, GL45 thread",
+        "family": "CTR-GL45-500",
+        "material": "Clear borosilicate glass",
+        "capacity_ml": 500,
+        "cap_type": "GL45 polypropylene screw cap",
+        "cap_color": "#d32f2f",
+        "color": "Clear",
+        "transparency": "Transparent",
+        "dimensions_mm": {
+          "body_diameter": 86,
+          "height_with_cap": 181,
+          "neck_outer_diameter": 45,
+          "cap_diameter": 54,
+          "cap_height": 24
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#f4f7fa",
+        "selection_reason": "Glass for an organic solvent; red cap marks the flammables.",
+        "asset_id": "MODEL-CHEM-0025",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0025",
+        "texture": "labels/LBL-CHEM-0025.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "PROPANONE (ACETONE)",
+        "formula": "CH₃COCH₃",
+        "ghs_pictograms": [
+          "GHS02",
+          "GHS07"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Flam. Liq. 2",
+          "Eye Irrit. 2",
+          "STOT SE 3 (narcotic effects)"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H225",
+            "text": "Highly flammable liquid and vapour."
+          },
+          {
+            "code": "H319",
+            "text": "Causes serious eye irritation."
+          },
+          {
+            "code": "H336",
+            "text": "May cause drowsiness or dizziness."
+          },
+          {
+            "code": "EUH066",
+            "text": "Repeated exposure may cause skin dryness or cracking."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P210",
+            "text": "Keep away from heat, hot surfaces, sparks, open flames and other ignition sources. No smoking."
+          },
+          {
+            "code": "P233",
+            "text": "Keep container tightly closed."
+          },
+          {
+            "code": "P261",
+            "text": "Avoid breathing dust/fume/gas/mist/vapours/spray."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P403+P235",
+            "text": "Store in a well-ventilated place. Keep cool."
+          }
+        ],
+        "classification_basis": "Harmonised (index 606-001-00-8): Flam. Liq. 2, Eye Irrit. 2, STOT SE 3, EUH066 (Sigma-Aldrich and Panreac SDSs).",
+        "lot_number": "SIM-0025-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "36 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed in the flammables cabinet, cool and well ventilated, away from flames, sparks and oxidisers."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves (short contact only)"
+        ],
+        "handling_instructions": [
+          "No flames in the room while open (P210)",
+          "Use small volumes in a fume cupboard or well-ventilated room"
+        ],
+        "incompatibilities": [
+          "Ignition sources",
+          "Oxidisers",
+          "Concentrated nitric and sulphuric acids"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing. Wash skin with plenty of water.",
+          "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing. Get medical advice if irritation persists.",
+          "inhalation": "Move to fresh air and keep at rest. Get medical advice if drowsy or dizzy.",
+          "ingestion": "Rinse mouth. Get medical advice."
+        },
+        "spill_response": "Remove ignition sources, ventilate, absorb with inert material.",
+        "disposal": "Collect as non-halogenated organic solvent waste. Never pour down the drain."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Solvent for paper chromatography of inks and dyes",
+          "Cleaning and drying glassware"
+        ],
+        "chemical_equations": [],
+        "expected_observations": [
+          "Evaporates quickly, leaving glassware dry"
+        ],
+        "common_mistakes": [
+          "Drying glassware with acetone near a lit burner"
+        ],
+        "wassce_relevance": [
+          "Separation techniques: chromatography solvents"
+        ],
+        "exam_questions": [
+          "Why must acetone be kept away from naked flames?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "acetone",
+        "interactions": [],
+        "observable_effects": [],
+        "reaction_conditions": [],
+        "risk_level": "Moderate (highly flammable): flame rule applies",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Keep cool (P403+P235)",
+        "environment": "Tightly closed in the flammables cabinet, cool and well ventilated, away from flames, sparks and oxidisers.",
+        "special_requirements": [
+          "Flammables cabinet",
+          "Keep away from Bunsen burners in use"
+        ],
+        "retest": "36 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0025",
+        "file": "models/MODEL-CHEM-0025.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 79.7,
+          "label_bottom_mm": 14.0,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 107.8
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.47,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "acetone_sigma",
+          "url": "https://mfg.unm.edu/become-a-user/files/solvents/acetone_sds.pdf"
+        },
+        {
+          "key": "acetone_sigma_eu",
+          "url": "https://groups.uni-paderborn.de/kat/SDB/SDB_Aceton_Sigma-Aldrich.pdf"
+        },
+        {
+          "key": "acetone_panreac",
+          "url": "https://deca.upc.edu/en/laboratories/latem/security/reactius-quimics/acetone-panreac.pdf"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0026",
+      "batch": "7",
+      "chemical_name": "Kerosene (paraffin oil)",
+      "common_names": [
+        "paraffin",
+        "kerosine",
+        "lamp oil"
+      ],
+      "formula": "C₉–C₁₆ hydrocarbon mixture",
+      "cas_number": "8008-20-6",
+      "ec_number": "232-366-4",
+      "molecular_weight": null,
+      "molecular_weight_of": "mixture",
+      "solvent": null,
+      "category": "F Solvents",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless to pale yellow oily liquid",
+      "concentration": "Petroleum distillate (composition varies)",
+      "properties": {
+        "solubility": "Insoluble in water (floats)",
+        "odour": "Characteristic paraffin odour"
+      },
+      "container": {
+        "container_type": "Narrow-mouth round bottle",
+        "family": "CTR-HDPE-NM-500",
+        "material": "HDPE (natural, translucent)",
+        "capacity_ml": 500,
+        "cap_type": "28 mm polypropylene screw cap",
+        "cap_color": "#455a64",
+        "color": "Translucent milky white",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 74,
+          "height_with_cap": 175,
+          "neck_outer_diameter": 28,
+          "cap_diameter": 33,
+          "cap_height": 20
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#f5e9c8",
+        "selection_reason": "HDPE is suitable for hydrocarbons and does not break; grey cap so it is not mistaken for a water bottle.",
+        "asset_id": "MODEL-CHEM-0026",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0026",
+        "texture": "labels/LBL-CHEM-0026.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "KEROSENE",
+        "formula": "C₉–C₁₆ hydrocarbon mixture",
+        "ghs_pictograms": [
+          "GHS02",
+          "GHS07",
+          "GHS08",
+          "GHS09"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Flam. Liq. 3",
+          "Asp. Tox. 1",
+          "Skin Irrit. 2",
+          "STOT SE 3",
+          "Aquatic Chronic 2"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H226",
+            "text": "Flammable liquid and vapour."
+          },
+          {
+            "code": "H304",
+            "text": "May be fatal if swallowed and enters airways."
+          },
+          {
+            "code": "H315",
+            "text": "Causes skin irritation."
+          },
+          {
+            "code": "H336",
+            "text": "May cause drowsiness or dizziness."
+          },
+          {
+            "code": "H411",
+            "text": "Toxic to aquatic life with long lasting effects."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P210",
+            "text": "Keep away from heat, hot surfaces, sparks, open flames and other ignition sources. No smoking."
+          },
+          {
+            "code": "P273",
+            "text": "Avoid release to the environment."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P301+P310",
+            "text": "IF SWALLOWED: Immediately call a POISON CENTER/doctor."
+          },
+          {
+            "code": "P331",
+            "text": "Do NOT induce vomiting."
+          },
+          {
+            "code": "P403+P235",
+            "text": "Store in a well-ventilated place. Keep cool."
+          }
+        ],
+        "classification_basis": "Sigma-Aldrich JF1L and Valero (EU) kerosene SDSs agree: Flam. Liq. 3, Asp. Tox. 1, Skin Irrit. 2, STOT SE 3, Aquatic Chronic 2. Flinn's US sheet rates it combustible (H227) only; the label follows the EU classification.",
+        "lot_number": "SIM-0026-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "36 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed in the flammables cabinet, cool and well ventilated, away from flames, sparks and oxidisers."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Never siphon by mouth (aspiration hazard)",
+          "Keep away from flames"
+        ],
+        "incompatibilities": [
+          "Oxidisers",
+          "Ignition sources"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing. Wash skin with plenty of water.",
+          "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing. Get medical advice if irritation persists.",
+          "inhalation": "Move to fresh air and keep at rest. Get medical advice if drowsy or dizzy.",
+          "ingestion": "Do NOT induce vomiting (P331): if it enters the lungs it can be fatal. Call a poison centre or doctor at once (P301+P310)."
+        },
+        "spill_response": "Remove ignition sources, absorb with sand or inert absorbent, collect spillage.",
+        "disposal": "Collect as hydrocarbon waste; never pour down the drain (H411)."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Storage liquid for sodium and potassium (teacher demonstration)",
+          "Immiscible liquids and separating funnel"
+        ],
+        "chemical_equations": [],
+        "expected_observations": [
+          "Forms a separate top layer on water"
+        ],
+        "common_mistakes": [
+          "Thinking reactive metals are stored in water"
+        ],
+        "wassce_relevance": [
+          "Storage of alkali metals; separation of immiscible liquids"
+        ],
+        "exam_questions": [
+          "Why is sodium stored under kerosene?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "kerosene",
+        "interactions": [],
+        "observable_effects": [],
+        "reaction_conditions": [],
+        "risk_level": "Moderate (flammable; fatal if swallowed into the lungs)",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Keep cool (P403+P235)",
+        "environment": "Tightly closed in the flammables cabinet, cool and well ventilated, away from flames, sparks and oxidisers.",
+        "special_requirements": [
+          "Teacher stock: used to keep sodium and potassium under oil (SIM)"
+        ],
+        "retest": "36 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0026",
+        "file": "models/MODEL-CHEM-0026.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 68.6,
+          "label_bottom_mm": 22.8,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 114.2
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "kerosene_sigma",
+          "url": "https://www.sigmaaldrich.com/sds/sial/jf1l"
+        },
+        {
+          "key": "kerosene_valero",
+          "url": "https://www.valero.com/sites/default/files/valero-documents/Kerosene-UK-English-903913.pdf"
+        },
+        {
+          "key": "kerosene_flinn",
+          "url": "https://employees.delta.edu/facilities/_safety-data-sheets/kerosene-flinn.pdf"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0027",
+      "batch": "7",
+      "chemical_name": "Ethyl ethanoate (ethyl acetate)",
+      "common_names": [
+        "ethyl acetate",
+        "acetic ester"
+      ],
+      "formula": "CH₃COOC₂H₅",
+      "cas_number": "141-78-6",
+      "ec_number": "205-500-4",
+      "molecular_weight": 88.11,
+      "molecular_weight_of": "C₄H₈O₂",
+      "solvent": null,
+      "category": "F Solvents",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless liquid",
+      "concentration": "≥ 99.5 % (reagent grade)",
+      "properties": {
+        "molar_mass_g_per_mol": {
+          "value": "88.11",
+          "basis": "Merck 109623 SDS"
+        },
+        "solubility": "Slightly soluble in water",
+        "odour": "Fruity (pear-drop) odour, typical of esters"
+      },
+      "container": {
+        "container_type": "Narrow-neck round laboratory reagent bottle, GL45 thread",
+        "family": "CTR-GL45-500",
+        "material": "Clear borosilicate glass",
+        "capacity_ml": 500,
+        "cap_type": "GL45 polypropylene screw cap",
+        "cap_color": "#ef6c00",
+        "color": "Clear",
+        "transparency": "Transparent",
+        "dimensions_mm": {
+          "body_diameter": 86,
+          "height_with_cap": 181,
+          "neck_outer_diameter": 45,
+          "cap_diameter": 54,
+          "cap_height": 24
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#f4f7fa",
+        "selection_reason": "Same solvent bottle as acetone but an orange cap so the two are not swapped.",
+        "asset_id": "MODEL-CHEM-0027",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0027",
+        "texture": "labels/LBL-CHEM-0027.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "ETHYL ETHANOATE",
+        "formula": "CH₃COOC₂H₅",
+        "ghs_pictograms": [
+          "GHS02",
+          "GHS07"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Flam. Liq. 2",
+          "Eye Irrit. 2",
+          "STOT SE 3"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H225",
+            "text": "Highly flammable liquid and vapour."
+          },
+          {
+            "code": "H319",
+            "text": "Causes serious eye irritation."
+          },
+          {
+            "code": "H336",
+            "text": "May cause drowsiness or dizziness."
+          },
+          {
+            "code": "EUH066",
+            "text": "Repeated exposure may cause skin dryness or cracking."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P210",
+            "text": "Keep away from heat, hot surfaces, sparks, open flames and other ignition sources. No smoking."
+          },
+          {
+            "code": "P233",
+            "text": "Keep container tightly closed."
+          },
+          {
+            "code": "P261",
+            "text": "Avoid breathing dust/fume/gas/mist/vapours/spray."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P403+P235",
+            "text": "Store in a well-ventilated place. Keep cool."
+          }
+        ],
+        "classification_basis": "Harmonised (index 607-022-00-5); Merck 109623 and 100864: H225, H319, H336, EUH066, Danger.",
+        "lot_number": "SIM-0027-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "36 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed in the flammables cabinet, cool and well ventilated, away from flames, sparks and oxidisers."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "No flames nearby (P210)",
+          "Smell by wafting only"
+        ],
+        "incompatibilities": [
+          "Ignition sources",
+          "Oxidisers",
+          "Strong acids and alkalis (hydrolysis)"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing. Wash skin with plenty of water.",
+          "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing. Get medical advice if irritation persists.",
+          "inhalation": "Move to fresh air and keep at rest. Get medical advice if drowsy or dizzy.",
+          "ingestion": "Rinse mouth. Get medical advice."
+        },
+        "spill_response": "Remove ignition sources, ventilate, absorb with inert material.",
+        "disposal": "Collect as non-halogenated organic solvent waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Reference smell for esters made by esterification",
+          "Chromatography solvent"
+        ],
+        "chemical_equations": [
+          "CH₃COOH + C₂H₅OH ⇌ CH₃COOC₂H₅ + H₂O (conc. H₂SO₄ catalyst)"
+        ],
+        "expected_observations": [
+          "Sweet fruity smell"
+        ],
+        "common_mistakes": [
+          "Smelling directly from the bottle"
+        ],
+        "wassce_relevance": [
+          "Organic chemistry: esters and esterification"
+        ],
+        "exam_questions": [
+          "Name the ester formed from ethanoic acid and ethanol"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "etac",
+        "interactions": [],
+        "observable_effects": [],
+        "reaction_conditions": [],
+        "risk_level": "Moderate (highly flammable): flame rule applies",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Keep cool (P403+P235)",
+        "environment": "Tightly closed in the flammables cabinet, cool and well ventilated, away from flames, sparks and oxidisers.",
+        "special_requirements": [
+          "Flammables cabinet"
+        ],
+        "retest": "36 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0027",
+        "file": "models/MODEL-CHEM-0027.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 79.7,
+          "label_bottom_mm": 14.0,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 107.8
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.47,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "etac_merck",
+          "url": "https://shop.fleischhacker.biz/media/pdf/c2/29/0b/SDS_1096234000_EN.pdf"
+        },
+        {
+          "key": "etac_merck_product",
+          "url": "https://www.merckmillipore.com/TW/en/product/Ethyl-acetate,MDA_CHEM-100864"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0028",
+      "batch": "7",
+      "chemical_name": "Hexane",
+      "common_names": [
+        "n-hexane"
+      ],
+      "formula": "C₆H₁₄",
+      "cas_number": "110-54-3",
+      "ec_number": "203-777-6",
+      "molecular_weight": 86.18,
+      "molecular_weight_of": "C₆H₁₄",
+      "solvent": null,
+      "category": "F Solvents",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless volatile liquid",
+      "concentration": "≥ 95 % n-hexane (reagent grade)",
+      "properties": {
+        "molar_mass_g_per_mol": {
+          "value": "86.18",
+          "basis": "Sigma-Aldrich SDS"
+        },
+        "solubility": "Insoluble in water (floats)",
+        "odour": "Petrol-like odour"
+      },
+      "container": {
+        "container_type": "Boston round reagent bottle",
+        "family": "CTR-BR-500",
+        "material": "Amber soda-lime glass",
+        "capacity_ml": 500,
+        "cap_type": "Polypropylene screw cap with PTFE liner",
+        "cap_color": "#c62828",
+        "color": "Amber",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 82,
+          "height_with_cap": 192,
+          "neck_outer_diameter": 28,
+          "cap_diameter": 33,
+          "cap_height": 20
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#f4f7fa",
+        "selection_reason": "Glass with a PTFE-lined cap for a volatile hydrocarbon; red cap for flammables. Teacher-only in schools.",
+        "asset_id": "MODEL-CHEM-0028",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0028",
+        "texture": "labels/LBL-CHEM-0028.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "HEXANE",
+        "formula": "C₆H₁₄",
+        "ghs_pictograms": [
+          "GHS02",
+          "GHS07",
+          "GHS08",
+          "GHS09"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Flam. Liq. 2",
+          "Skin Irrit. 2",
+          "Repr. 2",
+          "STOT SE 3",
+          "STOT RE 2 (nervous system)",
+          "Asp. Tox. 1",
+          "Aquatic Chronic 2"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H225",
+            "text": "Highly flammable liquid and vapour."
+          },
+          {
+            "code": "H304",
+            "text": "May be fatal if swallowed and enters airways."
+          },
+          {
+            "code": "H315",
+            "text": "Causes skin irritation."
+          },
+          {
+            "code": "H336",
+            "text": "May cause drowsiness or dizziness."
+          },
+          {
+            "code": "H361f",
+            "text": "Suspected of damaging fertility."
+          },
+          {
+            "code": "H373",
+            "text": "May cause damage to organs through prolonged or repeated exposure."
+          },
+          {
+            "code": "H411",
+            "text": "Toxic to aquatic life with long lasting effects."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P201",
+            "text": "Obtain special instructions before use."
+          },
+          {
+            "code": "P210",
+            "text": "Keep away from heat, hot surfaces, sparks, open flames and other ignition sources. No smoking."
+          },
+          {
+            "code": "P273",
+            "text": "Avoid release to the environment."
+          },
+          {
+            "code": "P301+P310",
+            "text": "IF SWALLOWED: Immediately call a POISON CENTER/doctor."
+          },
+          {
+            "code": "P331",
+            "text": "Do NOT induce vomiting."
+          },
+          {
+            "code": "P403+P235",
+            "text": "Store in a well-ventilated place. Keep cool."
+          }
+        ],
+        "classification_basis": "Harmonised (index 601-037-00-0) and Sigma-Aldrich 296090/270504: H225, H304, H315, H336, H361f, H373 (nervous system), H411, Danger.",
+        "lot_number": "SIM-0028-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "36 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed in the flammables cabinet, cool and well ventilated, away from flames, sparks and oxidisers."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves",
+          "Fume cupboard"
+        ],
+        "handling_instructions": [
+          "Fume cupboard only",
+          "No flames in the room",
+          "Pregnant staff should avoid it (H361f)"
+        ],
+        "incompatibilities": [
+          "Ignition sources",
+          "Oxidisers"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing. Wash skin with plenty of water.",
+          "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing. Get medical advice if irritation persists.",
+          "inhalation": "Move to fresh air and keep at rest. Get medical advice if drowsy or dizzy.",
+          "ingestion": "Do NOT induce vomiting (P331): if it enters the lungs it can be fatal. Call a poison centre or doctor at once (P301+P310)."
+        },
+        "spill_response": "Remove ignition sources, ventilate, absorb with inert material, collect spillage.",
+        "disposal": "Collect as non-halogenated organic solvent waste; never pour down the drain (H411)."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Extraction of plant pigments (teacher demonstration)",
+          "Immiscible solvent layer"
+        ],
+        "chemical_equations": [],
+        "expected_observations": [
+          "Forms a top layer over water"
+        ],
+        "common_mistakes": [
+          "Using hexane outside a fume cupboard"
+        ],
+        "wassce_relevance": [
+          "Alkanes; solvent extraction"
+        ],
+        "exam_questions": [
+          "Why does hexane not mix with water?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "hexane",
+        "interactions": [],
+        "observable_effects": [],
+        "reaction_conditions": [],
+        "risk_level": "High (flammable, reproductive and nerve hazard): teacher-only",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Keep cool (P403+P235)",
+        "environment": "Tightly closed in the flammables cabinet, cool and well ventilated, away from flames, sparks and oxidisers.",
+        "special_requirements": [
+          "Teacher-only stock (SIM)",
+          "Obtain special instructions before use (P201)"
+        ],
+        "retest": "36 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0028",
+        "file": "models/MODEL-CHEM-0028.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 76.0,
+          "label_bottom_mm": 28.1,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 132.3
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "hexane_sigma",
+          "url": "https://www.bgu.ac.il/media/f0uj2hhq/hexane.pdf"
+        },
+        {
+          "key": "hexane_sigma_ku",
+          "url": "https://app.sci.src.ku.ac.th/kulabs/sds_file/chem-HEX001-1.pdf"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0029",
+      "batch": "7",
+      "chemical_name": "Calcium chloride, anhydrous granules (drying agent)",
+      "common_names": [
+        "anhydrous calcium chloride",
+        "drying agent"
+      ],
+      "formula": "CaCl₂",
+      "cas_number": "10043-52-4",
+      "ec_number": "233-140-8",
+      "molecular_weight": 110.98,
+      "molecular_weight_of": "CaCl₂",
+      "solvent": null,
+      "category": "M Other",
+      "physical_state": "Solid",
+      "appearance": "White granules, absorb moisture from the air",
+      "concentration": "≥ 94 % anhydrous, granular",
+      "properties": {
+        "molar_mass_g_per_mol": {
+          "value": "110.98",
+          "basis": "Sigma-Aldrich 21074 product data"
+        },
+        "solubility": "Very soluble in water (dissolves with warming)",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Wide-mouth round jar",
+        "family": "CTR-HDPE-WM-500",
+        "material": "HDPE (white, opaque)",
+        "capacity_ml": 500,
+        "cap_type": "Polypropylene screw cap with induction seal",
+        "cap_color": "#9e9e9e",
+        "color": "White",
+        "transparency": "Opaque",
+        "dimensions_mm": {
+          "body_diameter": 88,
+          "height_with_cap": 128,
+          "neck_outer_diameter": 70,
+          "cap_diameter": 76,
+          "cap_height": 22
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.6,
+        "content_color": "#f4f4f0",
+        "selection_reason": "Airtight wide-mouth jar: the granules are deliquescent and must be scooped into drying tubes.",
+        "asset_id": "MODEL-CHEM-0029",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0029",
+        "texture": "labels/LBL-CHEM-0029.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "CALCIUM CHLORIDE",
+        "formula": "CaCl₂",
+        "ghs_pictograms": [
+          "GHS07"
+        ],
+        "signal_word": "Warning",
+        "hazard_classes": [
+          "Acute Tox. 4 (oral)",
+          "Eye Irrit. 2"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H302",
+            "text": "Harmful if swallowed."
+          },
+          {
+            "code": "H319",
+            "text": "Causes serious eye irritation."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P264",
+            "text": "Wash hands thoroughly after handling."
+          },
+          {
+            "code": "P270",
+            "text": "Do not eat, drink or smoke when using this product."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P301+P312",
+            "text": "IF SWALLOWED: Call a POISON CENTER/doctor if you feel unwell."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          }
+        ],
+        "classification_basis": "Harmonised (index 017-013-00-2): Eye Irrit. 2 (Carl Roth). Farnell and Alliance SDSs add Acute Tox. 4 (H302), supported by Flinn's oral LD50 of 1000 mg/kg; the label follows them (more protective).",
+        "lot_number": "SIM-0029-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "24 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed and dry; it absorbs water from the air."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat"
+        ],
+        "handling_instructions": [
+          "Gets warm when it dissolves in water",
+          "Do not use to dry ammonia (forms a compound with it)"
+        ],
+        "incompatibilities": [
+          "Water (heat)",
+          "Ammonia gas",
+          "Zinc in moist conditions (hydrogen)"
+        ],
+        "first_aid": {
+          "skin": "Wash with plenty of water. Get medical advice if irritation persists.",
+          "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing. Get medical advice if irritation persists.",
+          "inhalation": "Move to fresh air.",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Sweep up dry, then wipe with water.",
+        "disposal": "Dissolve in plenty of water; small amounts to drain where local rules allow."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Drying tube for gases (not ammonia)",
+          "Desiccator filling"
+        ],
+        "chemical_equations": [
+          "CaCl₂(s) + 6H₂O(l) → CaCl₂·6H₂O(s)"
+        ],
+        "expected_observations": [
+          "Granules become damp and stick together as they absorb water"
+        ],
+        "common_mistakes": [
+          "Drying ammonia with CaCl₂ (use CaO instead)"
+        ],
+        "wassce_relevance": [
+          "Drying agents for gases"
+        ],
+        "exam_questions": [
+          "Why is calcium chloride not used to dry ammonia?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "cacl2",
+        "interactions": [
+          {
+            "with": "water",
+            "type": "dissolving (exothermic)",
+            "kind": "instant",
+            "equation": "CaCl₂ → Ca²⁺ + 2Cl⁻",
+            "delta_h_kj_per_mol": -81.3,
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "Water warms as it dissolves"
+        ],
+        "reaction_conditions": [],
+        "risk_level": "Low to moderate (eye irritant)"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed and dry; it absorbs water from the air.",
+        "special_requirements": [
+          "Close the lid immediately after use"
+        ],
+        "retest": "24 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0029",
+        "file": "models/MODEL-CHEM-0029.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 3280,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 81.6,
+          "label_bottom_mm": 6.0,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 93
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "cacl2_roth",
+          "url": "https://ib.sggw.edu.pl/wp-content/uploads/sites/20/2023/10/calcium-chloride-1.pdf"
+        },
+        {
+          "key": "cacl2_farnell",
+          "url": "https://www.farnell.com/datasheets/4553072.pdf"
+        },
+        {
+          "key": "cacl2_flinn",
+          "url": "https://www.flinnsci.com/calcium-chloride-anhydrous"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0030",
+      "batch": "8",
+      "chemical_name": "Hydrochloric acid, concentrated (36–37 %)",
+      "common_names": [
+        "concentrated HCl",
+        "fuming hydrochloric acid",
+        "spirits of salt"
+      ],
+      "formula": "HCl(aq)",
+      "cas_number": "7647-01-0",
+      "ec_number": "231-595-7",
+      "molecular_weight": 36.46,
+      "molecular_weight_of": "HCl",
+      "solvent": null,
+      "category": "A Acids",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless to faintly yellow fuming liquid",
+      "concentration": "36.5–38.0 % w/w (≈12 mol/dm³)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "1.19 at 20 °C",
+          "basis": "Merck 100317 product data"
+        },
+        "pH": {
+          "value": "below 1 at 20 °C",
+          "basis": "Merck 100317 product data"
+        },
+        "vapour_pressure": {
+          "value": "190 hPa at 20 °C",
+          "basis": "Merck 100317 product data"
+        },
+        "odour": "Sharp, choking odour; fumes in moist air"
+      },
+      "container": {
+        "container_type": "Narrow-neck round laboratory reagent bottle, GL45 thread",
+        "family": "CTR-GL45-1000",
+        "material": "Clear borosilicate glass, plastic-coated",
+        "capacity_ml": 1000,
+        "cap_type": "GL45 acid-resistant screw cap",
+        "cap_color": "#b71c1c",
+        "color": "Clear",
+        "transparency": "Transparent",
+        "dimensions_mm": {
+          "body_diameter": 101,
+          "height_with_cap": 230,
+          "neck_outer_diameter": 45,
+          "cap_diameter": 54,
+          "cap_height": 24
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.75,
+        "content_color": "#f6f8e8",
+        "selection_reason": "Large stock bottle kept by the teacher for making dilute acid; dark red cap and CONC. band set it apart from the bench acids.",
+        "asset_id": "MODEL-CHEM-0030",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0030",
+        "texture": "labels/LBL-CHEM-0030.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "HYDROCHLORIC ACID",
+        "formula": "HCl(aq)",
+        "ghs_pictograms": [
+          "GHS05",
+          "GHS07"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Met. Corr. 1",
+          "Skin Corr. 1B",
+          "STOT SE 3"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H290",
+            "text": "May be corrosive to metals."
+          },
+          {
+            "code": "H314",
+            "text": "Causes severe skin burns and eye damage."
+          },
+          {
+            "code": "H335",
+            "text": "May cause respiratory irritation."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P234",
+            "text": "Keep only in original packaging."
+          },
+          {
+            "code": "P261",
+            "text": "Avoid breathing dust/fume/gas/mist/vapours/spray."
+          },
+          {
+            "code": "P271",
+            "text": "Use only outdoors or in a well-ventilated area."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P303+P361+P353",
+            "text": "IF ON SKIN (or hair): Take off immediately all contaminated clothing. Rinse skin with water [or shower]."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          }
+        ],
+        "classification_basis": "Merck 100314 (37 %): H290, H314, H335, Danger. GHS07 is shown for respiratory irritation (STOT SE 3), which GHS05 does not cover.",
+        "lot_number": "SIM-0030-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "36 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed in the acid cabinet, low shelf, ventilated; away from alkalis, metals, bleach and nitric acid."
+      },
+      "safety": {
+        "ppe": [
+          "Splash goggles or face shield",
+          "Lab coat",
+          "Acid-resistant gloves",
+          "Fume cupboard"
+        ],
+        "handling_instructions": [
+          "Open only in a fume cupboard (P271)",
+          "Always add acid to water, never water to acid",
+          "Carry in a bottle carrier"
+        ],
+        "incompatibilities": [
+          "Alkalis (violent heat)",
+          "Metals (hydrogen)",
+          "Bleach (chlorine gas)",
+          "Oxidisers such as KMnO₄ (chlorine gas)"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing at once. Rinse skin with plenty of water for at least 15 minutes (P303+P361+P353). Get medical help.",
+          "eyes": "Rinse immediately with water for at least 15 minutes, holding eyelids open; remove contact lenses if easy (P305+P351+P338). Get medical help at once (P310).",
+          "inhalation": "Move to fresh air and keep comfortable for breathing (P304+P340). Get medical help.",
+          "ingestion": "Rinse mouth. Do NOT induce vomiting (P331). Get medical help at once."
+        },
+        "spill_response": "Evacuate the area, ventilate, neutralise with sodium hydrogencarbonate, then collect.",
+        "disposal": "Dilute by adding slowly to plenty of water, neutralise, then dispose as aqueous waste where allowed."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Teacher preparation of dilute HCl",
+          "Chlorine preparation with KMnO₄ (teacher demonstration, fume cupboard)"
+        ],
+        "chemical_equations": [
+          "2KMnO₄ + 16HCl → 2KCl + 2MnCl₂ + 5Cl₂ + 8H₂O"
+        ],
+        "expected_observations": [
+          "White fumes in moist air",
+          "Dense white smoke (NH₄Cl) near ammonia"
+        ],
+        "common_mistakes": [
+          "Adding water to concentrated acid"
+        ],
+        "wassce_relevance": [
+          "Preparation of dilute acids; laboratory preparation of chlorine"
+        ],
+        "exam_questions": [
+          "Calculate the volume of 12 mol/dm³ HCl needed to make 1 dm³ of 0.1 mol/dm³ acid"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "hclc",
+        "interactions": [
+          {
+            "with": "any",
+            "type": "strong acid",
+            "kind": "instant",
+            "equation": "as dilute HCl (H⁺ + Cl⁻)",
+            "status": "validated (engine acid rules); heat of dilution not modelled"
+          }
+        ],
+        "observable_effects": [
+          "Teacher-only warning on every pour"
+        ],
+        "reaction_conditions": [],
+        "risk_level": "High (corrosive, fuming): teacher-only"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed in the acid cabinet, low shelf, ventilated; away from alkalis, metals, bleach and nitric acid.",
+        "special_requirements": [
+          "Teacher-only stock (SIM)",
+          "Keep only in original packaging (P234)"
+        ],
+        "retest": "36 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0030",
+        "file": "models/MODEL-CHEM-0030.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 93.6,
+          "label_bottom_mm": 26.7,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 147.0
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.47,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "hcl37_merck",
+          "url": "https://il.mahidol.ac.th/eng/wp-content/uploads/2021/08/Hydrochloric-acid-fuming-37_.pdf"
+        },
+        {
+          "key": "hcl37_merck_product",
+          "url": "https://merckmillipore.com/NO/en/product/Hydrochloric-acid-fuming-370-0,MDA_CHEM-100314"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0031",
+      "batch": "8",
+      "chemical_name": "Nitric acid, concentrated (65 %)",
+      "common_names": [
+        "concentrated nitric acid",
+        "aqua fortis"
+      ],
+      "formula": "HNO₃(aq)",
+      "cas_number": "7697-37-2",
+      "ec_number": "231-714-2",
+      "molecular_weight": 63.01,
+      "molecular_weight_of": "HNO₃",
+      "solvent": null,
+      "category": "A Acids",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless to pale yellow liquid (yellows in light as NO₂ forms)",
+      "concentration": "65 % w/w (≈14.4 mol/dm³, calculated)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.39–1.40 at 20 °C",
+          "basis": "standard value for 65 % nitric acid; not checked against a supplier value in this batch"
+        },
+        "odour": "Acrid, choking odour"
+      },
+      "container": {
+        "container_type": "Boston round reagent bottle",
+        "family": "CTR-BR-1000",
+        "material": "Amber soda-lime glass, plastic-coated",
+        "capacity_ml": 1000,
+        "cap_type": "Acid-resistant screw cap with PTFE liner",
+        "cap_color": "#ff7043",
+        "color": "Amber",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 96,
+          "height_with_cap": 240,
+          "neck_outer_diameter": 33,
+          "cap_diameter": 38,
+          "cap_height": 22
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.75,
+        "content_color": "#fff2c4",
+        "selection_reason": "Amber glass because light decomposes nitric acid to brown NO₂; PTFE liner resists the oxidising acid.",
+        "asset_id": "MODEL-CHEM-0031",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0031",
+        "texture": "labels/LBL-CHEM-0031.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "NITRIC ACID",
+        "formula": "HNO₃(aq)",
+        "ghs_pictograms": [
+          "GHS03",
+          "GHS05",
+          "GHS06"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Ox. Liq. 3",
+          "Met. Corr. 1",
+          "Acute Tox. 3 (inhalation)",
+          "Skin Corr. 1A"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H272",
+            "text": "May intensify fire; oxidiser."
+          },
+          {
+            "code": "H290",
+            "text": "May be corrosive to metals."
+          },
+          {
+            "code": "H314",
+            "text": "Causes severe skin burns and eye damage."
+          },
+          {
+            "code": "H331",
+            "text": "Toxic if inhaled."
+          },
+          {
+            "code": "EUH071",
+            "text": "Corrosive to the respiratory tract."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P210",
+            "text": "Keep away from heat, hot surfaces, sparks, open flames and other ignition sources. No smoking."
+          },
+          {
+            "code": "P260",
+            "text": "Do not breathe dust/fume/gas/mist/vapours/spray."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P303+P361+P353",
+            "text": "IF ON SKIN (or hair): Take off immediately all contaminated clothing. Rinse skin with water [or shower]."
+          },
+          {
+            "code": "P304+P340",
+            "text": "IF INHALED: Remove person to fresh air and keep comfortable for breathing."
+          },
+          {
+            "code": "P310",
+            "text": "Immediately call a POISON CENTER/doctor."
+          }
+        ],
+        "classification_basis": "Harmonised (Annex VI, ATP) for nitric acid ≤ 70 %: Ox. Liq. 3 (≥ 65 %), Acute Tox. 3, Skin Corr. 1A, EUH071 (INRS); Merck 100443 and Chem-Lab 65 % add Met. Corr. 1 (H290).",
+        "lot_number": "SIM-0031-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "24 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed and dark in the acid cabinet, separate from organic chemicals, solvents and hydrochloric acid."
+      },
+      "safety": {
+        "ppe": [
+          "Splash goggles or face shield",
+          "Lab coat",
+          "Acid-resistant gloves",
+          "Fume cupboard"
+        ],
+        "handling_instructions": [
+          "Fume cupboard only (toxic fumes)",
+          "Never mix with organic solvents or wood shavings",
+          "Add acid to water"
+        ],
+        "incompatibilities": [
+          "Organic materials and solvents (fire)",
+          "Metals (toxic NO₂)",
+          "Alkalis",
+          "Hydrochloric acid (aqua regia)"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing at once. Rinse skin with plenty of water for at least 15 minutes (P303+P361+P353). Get medical help.",
+          "eyes": "Rinse immediately with water for at least 15 minutes, holding eyelids open; remove contact lenses if easy (P305+P351+P338). Get medical help at once (P310).",
+          "inhalation": "Move to fresh air at once and keep comfortable for breathing (P304+P340). Effects on the lungs can be delayed: get medical help (P310).",
+          "ingestion": "Rinse mouth. Do NOT induce vomiting (P331). Get medical help at once."
+        },
+        "spill_response": "Evacuate and ventilate; keep combustibles away; neutralise with sodium carbonate and collect.",
+        "disposal": "Dilute into plenty of water, neutralise, collect as acid waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Copper with concentrated nitric acid: brown NO₂ (teacher demonstration, fume cupboard)",
+          "Teacher preparation of dilute HNO₃ for anion tests"
+        ],
+        "chemical_equations": [
+          "Cu + 4HNO₃(conc) → Cu(NO₃)₂ + 2NO₂ + 2H₂O"
+        ],
+        "expected_observations": [
+          "Brown fumes and a green-blue solution with copper"
+        ],
+        "common_mistakes": [
+          "Storing next to organic solvents"
+        ],
+        "wassce_relevance": [
+          "Nitric acid as an oxidising acid; test for nitrate (brown ring uses conc. H₂SO₄)"
+        ],
+        "exam_questions": [
+          "Name the brown gas formed when copper reacts with concentrated nitric acid"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "hno3c",
+        "interactions": [],
+        "observable_effects": [
+          "Teacher-only warning on every pour"
+        ],
+        "reaction_conditions": [],
+        "risk_level": "High (oxidiser, corrosive, toxic fumes): teacher-only",
+        "modelled": false,
+        "unmodelled_reason": "an oxidising acid: metals give NO₂, not hydrogen, so the engine's dilute-acid rules must not apply"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed and dark in the acid cabinet, separate from organic chemicals, solvents and hydrochloric acid.",
+        "special_requirements": [
+          "Teacher-only stock (SIM)",
+          "Keep away from combustibles"
+        ],
+        "retest": "24 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0031",
+        "file": "models/MODEL-CHEM-0031.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 89.0,
+          "label_bottom_mm": 40.8,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 170.6
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "hno3_merck",
+          "url": "https://www.merckmillipore.com/TW/en/product/Nitric-acid-650-0,MDA_CHEM-100443"
+        },
+        {
+          "key": "hno3_inrs",
+          "url": "https://inrs.fr/dam/ficheTox/FicheFicheTox/FICHETOX_9-1.pdf"
+        },
+        {
+          "key": "hno3_chemlab",
+          "url": "https://deca.upc.edu/en/laboratories/latem/security/reactius-quimics/nitric-acid-65-chemlab.pdf"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0032",
+      "batch": "8",
+      "chemical_name": "Potassium hydroxide solution, 0.1 mol/dm³",
+      "common_names": [
+        "caustic potash solution",
+        "KOH solution"
+      ],
+      "formula": "KOH(aq)",
+      "cas_number": "1310-58-3",
+      "ec_number": "215-181-3",
+      "molecular_weight": 56.11,
+      "molecular_weight_of": "KOH",
+      "solvent": null,
+      "category": "B Bases and alkalis",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless liquid",
+      "concentration": "0.1 mol/dm³ (5.61 g per dm³, ≈0.56 % w/w, calculated)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.00",
+          "basis": "calculated from composition; not measured"
+        },
+        "pH": {
+          "value": "≈13",
+          "basis": "calculated, strong base at 0.1 mol/dm³"
+        },
+        "solubility": "Fully miscible with water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Narrow-mouth round reagent bottle",
+        "family": "CTR-HDPE-NM-500",
+        "material": "HDPE (natural, translucent)",
+        "capacity_ml": 500,
+        "cap_type": "28 mm polypropylene screw cap",
+        "cap_color": "#5c6bc0",
+        "color": "Translucent milky white",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 74,
+          "height_with_cap": 175,
+          "neck_outer_diameter": 28,
+          "cap_diameter": 33,
+          "cap_height": 20
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#f4f8fb",
+        "selection_reason": "HDPE for alkali, same bottle as 0.1 M NaOH but an indigo cap so the two are not swapped.",
+        "asset_id": "MODEL-CHEM-0032",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0032",
+        "texture": "labels/LBL-CHEM-0032.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "POTASSIUM HYDROXIDE",
+        "formula": "KOH(aq)",
+        "ghs_pictograms": [
+          "GHS05"
+        ],
+        "signal_word": "Warning",
+        "hazard_classes": [
+          "Met. Corr. 1",
+          "Skin Irrit. 2",
+          "Eye Irrit. 2"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H290",
+            "text": "May be corrosive to metals."
+          },
+          {
+            "code": "H315",
+            "text": "Causes skin irritation."
+          },
+          {
+            "code": "H319",
+            "text": "Causes serious eye irritation."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P234",
+            "text": "Keep only in original packaging."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P302+P352",
+            "text": "IF ON SKIN: Wash with plenty of water."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P390",
+            "text": "Absorb spillage to prevent material damage."
+          }
+        ],
+        "classification_basis": "Harmonised SCLs for KOH: Skin Irrit. 2 and Eye Irrit. 2 for 0.5 % ≤ C < 2 %; Sigma-Aldrich lists Met. Corr. 1 from 0.5 %. Labbox 0.1 M SDS: H315, H319 with P234. Australian Chemical Reagents adds H302; the label follows the EU sheets.",
+        "lot_number": "SIM-0032-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "6 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed (absorbs CO₂ from air), on the alkali shelf away from acids."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Pipette with a filler",
+          "Rinse any splash off skin at once"
+        ],
+        "incompatibilities": [
+          "Acids (heat)",
+          "Aluminium and zinc (hydrogen)",
+          "Ammonium salts (ammonia gas)"
+        ],
+        "first_aid": {
+          "skin": "Wash with plenty of water. Get medical advice if irritation persists.",
+          "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing. Get medical advice if irritation persists.",
+          "inhalation": "Move to fresh air.",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Wipe up and rinse with water (P390).",
+        "disposal": "Neutralise and wash to drain with plenty of water where local rules allow."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Alternative alkali for acid–base titration",
+          "Standardisation against KHP"
+        ],
+        "chemical_equations": [
+          "KOH(aq) + HCl(aq) → KCl(aq) + H₂O(l)",
+          "KOH + KHC₈H₄O₄ → K₂C₈H₄O₄ + H₂O"
+        ],
+        "expected_observations": [
+          "Phenolphthalein turns pink"
+        ],
+        "common_mistakes": [
+          "Leaving the bottle open, so CO₂ lowers the concentration"
+        ],
+        "wassce_relevance": [
+          "Acid–base titration (alternative to NaOH)"
+        ],
+        "exam_questions": [
+          "Calculate the volume of 0.1 mol/dm³ KOH needed to neutralise 25.0 cm³ of 0.08 mol/dm³ HCl"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "koh01",
+        "interactions": [
+          {
+            "with": "CHEM-0001",
+            "type": "neutralisation",
+            "kind": "instant",
+            "equation": "OH⁻ + H⁺ → H₂O",
+            "delta_h_kj_per_mol": -57.1,
+            "status": "validated (engine neutralisation rule)"
+          }
+        ],
+        "observable_effects": [
+          "Turns phenolphthalein pink"
+        ],
+        "reaction_conditions": [
+          "Room temperature"
+        ],
+        "risk_level": "Low to moderate (irritant)"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed (absorbs CO₂ from air), on the alkali shelf away from acids.",
+        "special_requirements": [
+          "Keep only in original packaging (P234)"
+        ],
+        "retest": "6 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0032",
+        "file": "models/MODEL-CHEM-0032.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 68.6,
+          "label_bottom_mm": 22.8,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 114.2
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "koh_01m_labbox",
+          "url": "https://labbox.es/wp-content/uploads/FDS/SDS_EN_10400.pdf"
+        },
+        {
+          "key": "koh_scl_sigma",
+          "url": "https://sigmaaldrich.com/US/en/sds/SIGALD/417661"
+        },
+        {
+          "key": "koh_01m_acr",
+          "url": "https://shop.chemsupply.com.au/documents/0028.pdf"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0033",
+      "batch": "8",
+      "chemical_name": "Eriochrome black T (solid indicator)",
+      "common_names": [
+        "EBT",
+        "Solochrome black T",
+        "Mordant black 11"
+      ],
+      "formula": "C₂₀H₁₂N₃NaO₇S",
+      "cas_number": "1787-61-7",
+      "ec_number": "217-250-3",
+      "molecular_weight": 461.38,
+      "molecular_weight_of": "C₂₀H₁₂N₃NaO₇S",
+      "solvent": null,
+      "category": "D Indicators",
+      "physical_state": "Solid",
+      "appearance": "Black to dark brown powder",
+      "concentration": "Indicator grade solid (ground 1 : 100 with NaCl before use)",
+      "properties": {
+        "molar_mass_g_per_mol": {
+          "value": "461.38",
+          "basis": "calculated from formula"
+        },
+        "colour_change": {
+          "value": "wine red with Ca²⁺/Mg²⁺ → blue at the end point (pH 10)",
+          "basis": "standard indicator behaviour; not modelled in the engine"
+        },
+        "solubility": "Soluble in water and ethanol",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Wide-mouth round jar",
+        "family": "CTR-AMBER-WM-50",
+        "material": "Amber soda-lime glass",
+        "capacity_ml": 50,
+        "cap_type": "Polypropylene screw cap",
+        "cap_color": "#37474f",
+        "color": "Amber",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 44,
+          "height_with_cap": 66,
+          "neck_outer_diameter": 34,
+          "cap_diameter": 40,
+          "cap_height": 14
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.5,
+        "content_color": "#1c1c1c",
+        "selection_reason": "Small amber jar: only milligrams are used per titration and the dye fades in light.",
+        "asset_id": "MODEL-CHEM-0033",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0033",
+        "texture": "labels/LBL-CHEM-0033.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "ERIOCHROME BLACK T",
+        "formula": "C₂₀H₁₂N₃NaO₇S",
+        "ghs_pictograms": [
+          "GHS07",
+          "GHS09"
+        ],
+        "signal_word": "Warning",
+        "hazard_classes": [
+          "Eye Irrit. 2",
+          "Aquatic Chronic 2"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H319",
+            "text": "Causes serious eye irritation."
+          },
+          {
+            "code": "H411",
+            "text": "Toxic to aquatic life with long lasting effects."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P264",
+            "text": "Wash hands thoroughly after handling."
+          },
+          {
+            "code": "P273",
+            "text": "Avoid release to the environment."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P337+P313",
+            "text": "If eye irritation persists: Get medical advice/attention."
+          },
+          {
+            "code": "P501",
+            "text": "Dispose of contents/container to an approved waste collection point."
+          }
+        ],
+        "classification_basis": "Merck 103170, Loba and ChemSupply: Eye Irrit. 2, Aquatic Chronic 2, Warning. Hach adds H315, H332, H335. A 1 % mixture in NaCl falls below these limits (calculated).",
+        "lot_number": "SIM-0033-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "36 months (EduLabs policy, SIM)",
+        "storage_information": "Closed, dry and dark."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Gloves (stains)"
+        ],
+        "handling_instructions": [
+          "Use a tiny spatula tip of the NaCl mixture",
+          "Avoid raising dust"
+        ],
+        "incompatibilities": [
+          "Strong oxidisers"
+        ],
+        "first_aid": {
+          "skin": "Wash with plenty of water. Get medical advice if irritation persists.",
+          "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing. Get medical advice if irritation persists.",
+          "inhalation": "Move to fresh air.",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Sweep up without raising dust; wipe with damp cloth.",
+        "disposal": "Do not release to drains (H411); collect as chemical waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "EDTA titration for water hardness"
+        ],
+        "chemical_equations": [
+          "Mg-In (wine red) + EDTA → Mg-EDTA + In (blue)"
+        ],
+        "expected_observations": [
+          "Wine red turns blue at the end point"
+        ],
+        "common_mistakes": [
+          "Forgetting the pH 10 buffer, so no clear colour change"
+        ],
+        "wassce_relevance": [
+          "Hardness of water (extension practical)"
+        ],
+        "exam_questions": [
+          "Why is a buffer of pH 10 needed in the EDTA titration?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "ebt",
+        "interactions": [],
+        "observable_effects": [],
+        "reaction_conditions": [
+          "pH 10 buffer"
+        ],
+        "risk_level": "Low (eye irritant; harmful to aquatic life)",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Closed, dry and dark.",
+        "special_requirements": [],
+        "retest": "36 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0033",
+        "file": "models/MODEL-CHEM-0033.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 3648,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 29,
+          "label_bottom_mm": 6.0,
+          "label_wrap_deg": 241.7,
+          "body_straight_top_mm": 39
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "ebt_merck",
+          "url": "https://www.merckmillipore.com/AR/en/product/Eriochrome-black-T-C.I.-14645,MDA_CHEM-103170"
+        },
+        {
+          "key": "ebt_loba",
+          "url": "https://www.lobachemie.com/lab-chemical-msds/MSDS-ERIOCHROME-BLACK-T-CASNO-1787-61-03669-EN.aspx"
+        },
+        {
+          "key": "ebt_hach",
+          "url": "https://shop.fleischhacker.biz/media/pdf/0d/b1/d2/7705563_Datasheet_EN.pdf"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0034",
+      "batch": "8",
+      "chemical_name": "EDTA disodium salt solution, 0.01 mol/dm³",
+      "common_names": [
+        "EDTA solution",
+        "Titriplex III solution",
+        "sodium edetate"
+      ],
+      "formula": "Na₂H₂EDTA(aq)",
+      "cas_number": "6381-92-6",
+      "ec_number": "205-358-3",
+      "molecular_weight": 372.24,
+      "molecular_weight_of": "C₁₀H₁₄N₂Na₂O₈·2H₂O",
+      "solvent": null,
+      "category": "K Standards",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless liquid",
+      "concentration": "0.01 mol/dm³ (3.72 g dihydrate per dm³, ≈0.37 % w/w, calculated)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "≈1.00",
+          "basis": "calculated from composition; not measured"
+        },
+        "solubility": "Fully miscible with water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Narrow-mouth round reagent bottle",
+        "family": "CTR-HDPE-NM-500",
+        "material": "HDPE (natural, translucent)",
+        "capacity_ml": 500,
+        "cap_type": "28 mm polypropylene screw cap",
+        "cap_color": "#0288d1",
+        "color": "Translucent milky white",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 74,
+          "height_with_cap": 175,
+          "neck_outer_diameter": 28,
+          "cap_diameter": 33,
+          "cap_height": 20
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#f2f6f8",
+        "selection_reason": "Polyethylene, not glass: EDTA slowly picks up metal ions from glass, which would change its concentration.",
+        "asset_id": "MODEL-CHEM-0034",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0034",
+        "texture": "labels/LBL-CHEM-0034.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "EDTA (DISODIUM)",
+        "formula": "Na₂H₂EDTA(aq)",
+        "ghs_pictograms": [],
+        "signal_word": "None",
+        "hazard_classes": [],
+        "hazard_statements": [],
+        "precautionary_statements": [],
+        "classification_basis": "Calculated: 0.37 % EDTA disodium salt is below the generic limits of its classes (STOT RE 2 from 1 %). Merck's 0.01 mol/l concentrate ampoule (108446) is classified before dilution; its ready-to-use solution's label was not found (unverified).",
+        "lot_number": "SIM-0034-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "12 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed in polyethylene."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat"
+        ],
+        "handling_instructions": [
+          "Rinse the burette with the solution first"
+        ],
+        "incompatibilities": [
+          "Strong oxidisers"
+        ],
+        "first_aid": {
+          "skin": "Wash with water.",
+          "eyes": "Rinse with water for several minutes. Get medical advice if irritation persists.",
+          "inhalation": "Not expected. Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Wipe up with water.",
+        "disposal": "Small amounts down the drain with plenty of water where local rules allow."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Total hardness of water (Ca²⁺ + Mg²⁺)"
+        ],
+        "chemical_equations": [
+          "Ca²⁺ + H₂EDTA²⁻ → CaEDTA²⁻ + 2H⁺"
+        ],
+        "expected_observations": [
+          "With EBT at pH 10: wine red to blue at the end point"
+        ],
+        "common_mistakes": [
+          "Storing EDTA in a glass bottle"
+        ],
+        "wassce_relevance": [
+          "Hardness of water (extension)"
+        ],
+        "exam_questions": [
+          "What is the mole ratio of EDTA to Ca²⁺ in the titration?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "edta",
+        "interactions": [],
+        "observable_effects": [],
+        "reaction_conditions": [
+          "pH 10 buffer, EBT indicator"
+        ],
+        "risk_level": "Low",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed in polyethylene.",
+        "special_requirements": [
+          "Do not store in glass"
+        ],
+        "retest": "12 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0034",
+        "file": "models/MODEL-CHEM-0034.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 68.6,
+          "label_bottom_mm": 22.8,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 114.2
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "edta_merck_conc",
+          "url": "https://www.merckmillipore.com/IN/en/product/mm/108446"
+        },
+        {
+          "key": "edta_merck_rtu",
+          "url": "https://b2b.sigmaaldrich.com/HK/en/product/mm/160319"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0035",
+      "batch": "8",
+      "chemical_name": "Ammonia–ammonium chloride buffer, pH 10",
+      "common_names": [
+        "pH 10 buffer",
+        "hardness buffer"
+      ],
+      "formula": "NH₃/NH₄Cl(aq)",
+      "cas_number": "1336-21-6",
+      "ec_number": "215-647-6",
+      "molecular_weight": 17.03,
+      "molecular_weight_of": "NH₃(aq)",
+      "solvent": null,
+      "category": "K Standards",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless liquid with ammonia smell",
+      "concentration": "Ammonia solution with ammonium chloride (Loba: 50–60 % of 25 % ammonia solution, 5–10 % NH₄Cl)",
+      "properties": {
+        "pH": {
+          "value": "≈10",
+          "basis": "buffer specification (Loba, ChemSupply product names)"
+        },
+        "solubility": "Fully miscible with water",
+        "odour": "Strong ammonia odour"
+      },
+      "container": {
+        "container_type": "Narrow-mouth round reagent bottle",
+        "family": "CTR-HDPE-NM-250",
+        "material": "HDPE (natural, translucent)",
+        "capacity_ml": 250,
+        "cap_type": "28 mm polypropylene screw cap",
+        "cap_color": "#ad1457",
+        "color": "Translucent milky white",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 60,
+          "height_with_cap": 148,
+          "neck_outer_diameter": 28,
+          "cap_diameter": 33,
+          "cap_height": 22
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.7,
+        "content_color": "#f2f6f8",
+        "selection_reason": "Polyethylene for an alkaline buffer used in EDTA work; magenta cap.",
+        "asset_id": "MODEL-CHEM-0035",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0035",
+        "texture": "labels/LBL-CHEM-0035.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "AMMONIA BUFFER",
+        "formula": "NH₃/NH₄Cl(aq)",
+        "ghs_pictograms": [
+          "GHS05",
+          "GHS07",
+          "GHS09"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Skin Corr. 1",
+          "STOT SE 3",
+          "Aquatic Acute 1"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H314",
+            "text": "Causes severe skin burns and eye damage."
+          },
+          {
+            "code": "H335",
+            "text": "May cause respiratory irritation."
+          },
+          {
+            "code": "H400",
+            "text": "Very toxic to aquatic life."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P261",
+            "text": "Avoid breathing dust/fume/gas/mist/vapours/spray."
+          },
+          {
+            "code": "P273",
+            "text": "Avoid release to the environment."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P303+P361+P353",
+            "text": "IF ON SKIN (or hair): Take off immediately all contaminated clothing. Rinse skin with water [or shower]."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P310",
+            "text": "Immediately call a POISON CENTER/doctor."
+          }
+        ],
+        "classification_basis": "Loba Chemie ammonia buffer 01077: GHS05, GHS07, GHS09, Danger, H314, H335, H400. Weaker school recipes (e.g. Sigma 318604: 3–7 % ammonia) may classify lower; the label follows Loba.",
+        "lot_number": "SIM-0035-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "6 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed (ammonia escapes), cool, away from acids."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Open in a fume cupboard (P261)",
+          "Measure with a measuring cylinder"
+        ],
+        "incompatibilities": [
+          "Acids (heat)",
+          "Hypochlorite bleach (toxic chloramines)",
+          "Silver and iodine compounds"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing at once. Rinse skin with plenty of water for at least 15 minutes (P303+P361+P353). Get medical help.",
+          "eyes": "Rinse immediately with water for at least 15 minutes, holding eyelids open; remove contact lenses if easy (P305+P351+P338). Get medical help at once (P310).",
+          "inhalation": "Move to fresh air and keep comfortable for breathing (P304+P340). Get medical help.",
+          "ingestion": "Rinse mouth. Do NOT induce vomiting (P331). Get medical help at once."
+        },
+        "spill_response": "Ventilate; absorb with inert material; do not let it reach drains (H400).",
+        "disposal": "Neutralise with dilute acid in a fume cupboard and collect as aqueous waste."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Keeping pH at 10 in the EDTA hardness titration"
+        ],
+        "chemical_equations": [
+          "NH₃ + H₂O ⇌ NH₄⁺ + OH⁻"
+        ],
+        "expected_observations": [
+          "Ammonia smell"
+        ],
+        "common_mistakes": [
+          "Leaving out the buffer"
+        ],
+        "wassce_relevance": [
+          "Buffers; hardness of water (extension)"
+        ],
+        "exam_questions": [
+          "What is a buffer solution?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "nh3buf",
+        "interactions": [],
+        "observable_effects": [],
+        "reaction_conditions": [],
+        "risk_level": "Moderate (corrosive, ammonia fumes)",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed (ammonia escapes), cool, away from acids.",
+        "special_requirements": [
+          "Open in a fume cupboard"
+        ],
+        "retest": "6 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0035",
+        "file": "models/MODEL-CHEM-0035.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 55.6,
+          "label_bottom_mm": 17.1,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 89.8
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "nh3buf_loba",
+          "url": "https://www.lobachemie.com/lab-chemical-msds/MSDS-AMMONIA-BUFFER-SOLUTION-CASNO-01077-EN.aspx"
+        },
+        {
+          "key": "nh3buf_cdh",
+          "url": "https://www.cdhfinechemical.com/images/product/msds/12_360440357_804500AMMONIABUFFERSOLUTIONMSDS.pdf"
+        },
+        {
+          "key": "pictograms",
+          "url": "https://www.npmjs.com/package/@ghs-hazard-pictograms/assets"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0036",
+      "batch": "8",
+      "chemical_name": "Potassium hydrogen phthalate (primary standard)",
+      "common_names": [
+        "KHP",
+        "potassium biphthalate"
+      ],
+      "formula": "KHC₈H₄O₄",
+      "cas_number": "877-24-7",
+      "ec_number": "212-889-4",
+      "molecular_weight": 204.22,
+      "molecular_weight_of": "C₈H₅KO₄",
+      "solvent": null,
+      "category": "K Standards",
+      "physical_state": "Solid",
+      "appearance": "White crystalline powder",
+      "concentration": "Solid, primary standard grade (≥ 99.95 %)",
+      "properties": {
+        "molar_mass_g_per_mol": {
+          "value": "204.22",
+          "basis": "Sigma-Aldrich P1088 SDS"
+        },
+        "solubility": "Soluble in water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Wide-mouth round jar",
+        "family": "CTR-HDPE-WM-250",
+        "material": "HDPE (white, opaque)",
+        "capacity_ml": 250,
+        "cap_type": "Polypropylene screw cap",
+        "cap_color": "#1565c0",
+        "color": "White",
+        "transparency": "Opaque",
+        "dimensions_mm": {
+          "body_diameter": 72,
+          "height_with_cap": 100,
+          "neck_outer_diameter": 56,
+          "cap_diameter": 62,
+          "cap_height": 18
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.6,
+        "content_color": "#fbfbf8",
+        "selection_reason": "Wide-mouth jar for weighing out a primary standard.",
+        "asset_id": "MODEL-CHEM-0036",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0036",
+        "texture": "labels/LBL-CHEM-0036.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "POTASSIUM HYDROGEN PHTHALATE",
+        "formula": "KHC₈H₄O₄",
+        "ghs_pictograms": [],
+        "signal_word": "None",
+        "hazard_classes": [],
+        "hazard_statements": [],
+        "precautionary_statements": [],
+        "classification_basis": "NIST SRM 84L and Sigma-Aldrich P1088: not classified.",
+        "lot_number": "SIM-0036-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "60 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed and dry."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat"
+        ],
+        "handling_instructions": [
+          "Weigh by difference"
+        ],
+        "incompatibilities": [
+          "Strong oxidisers"
+        ],
+        "first_aid": {
+          "skin": "Wash with water.",
+          "eyes": "Rinse with water for several minutes. Get medical advice if irritation persists.",
+          "inhalation": "Not expected. Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Sweep up and wipe with water.",
+        "disposal": "Dissolve in water; small amounts to drain where local rules allow."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Standardising NaOH or KOH with phenolphthalein"
+        ],
+        "chemical_equations": [
+          "KHC₈H₄O₄ + NaOH → KNaC₈H₄O₄ + H₂O"
+        ],
+        "expected_observations": [
+          "Colourless to first permanent pink with phenolphthalein"
+        ],
+        "common_mistakes": [
+          "Using methyl orange (weak acid: phenolphthalein is needed)"
+        ],
+        "wassce_relevance": [
+          "Primary standards (extension)"
+        ],
+        "exam_questions": [
+          "Give two properties of a good primary standard"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "khp",
+        "interactions": [],
+        "observable_effects": [],
+        "reaction_conditions": [],
+        "risk_level": "Very low",
+        "modelled": false
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed and dry.",
+        "special_requirements": [
+          "Dry at about 110 °C before weighing (standard practice; not verified for this grade)"
+        ],
+        "retest": "60 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0036",
+        "file": "models/MODEL-CHEM-0036.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 3648,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 59,
+          "label_bottom_mm": 6.0,
+          "label_wrap_deg": 300.5,
+          "body_straight_top_mm": 69
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "khp_nist",
+          "url": "https://tsapps.nist.gov/srmext/msds/84l-MSDS.pdf"
+        },
+        {
+          "key": "khp_sigma",
+          "url": "https://www.puc.edu/_media/pdf/academics/sds-sheets/877-24-7.pdf"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0037",
+      "batch": "8",
+      "chemical_name": "Deionised water",
+      "common_names": [
+        "DI water",
+        "demineralised water"
+      ],
+      "formula": "H₂O",
+      "cas_number": "7732-18-5",
+      "ec_number": "231-791-2",
+      "molecular_weight": 18.02,
+      "molecular_weight_of": "H₂O",
+      "solvent": null,
+      "category": "L Distilled and deionised water",
+      "physical_state": "Liquid",
+      "appearance": "Clear, colourless liquid",
+      "concentration": "Ion-exchanged water (conductivity specification: school supply, unverified)",
+      "properties": {
+        "density_g_per_ml": {
+          "value": "0.998 at 20 °C",
+          "basis": "standard value for water"
+        },
+        "solubility": "—",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Narrow-mouth round bottle",
+        "family": "CTR-HDPE-NM-1000",
+        "material": "HDPE (natural, translucent)",
+        "capacity_ml": 1000,
+        "cap_type": "38 mm polypropylene screw cap",
+        "cap_color": "#90caf9",
+        "color": "Translucent milky white",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 96,
+          "height_with_cap": 235,
+          "neck_outer_diameter": 38,
+          "cap_diameter": 45,
+          "cap_height": 24
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.8,
+        "content_color": "#eef6fb",
+        "selection_reason": "Bulk bottle for refilling wash bottles and making standards; pale blue cap for water.",
+        "asset_id": "MODEL-CHEM-0037",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0037",
+        "texture": "labels/LBL-CHEM-0037.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "DEIONISED WATER",
+        "formula": "H₂O",
+        "ghs_pictograms": [],
+        "signal_word": "None",
+        "hazard_classes": [],
+        "hazard_statements": [],
+        "precautionary_statements": [],
+        "classification_basis": "Water is not classified (same basis as CHEM-0007 distilled water).",
+        "lot_number": "SIM-0037-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "3 months (EduLabs policy, SIM)",
+        "storage_information": "Closed, away from fumes (absorbs CO₂ and ammonia)."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles (lab rule)"
+        ],
+        "handling_instructions": [
+          "Not for drinking"
+        ],
+        "incompatibilities": [],
+        "first_aid": {
+          "skin": "Wash with water.",
+          "eyes": "Rinse with water for several minutes. Get medical advice if irritation persists.",
+          "inhalation": "Not expected. Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Mop up (slip hazard).",
+        "disposal": "Down the drain."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Making up standard solutions",
+          "Analytical work where ions would interfere"
+        ],
+        "chemical_equations": [],
+        "expected_observations": [
+          "No precipitate with AgNO₃ (no chloride)"
+        ],
+        "common_mistakes": [
+          "Using tap water to make standard solutions"
+        ],
+        "wassce_relevance": [
+          "Preparation of standard solutions"
+        ],
+        "exam_questions": [
+          "Why is distilled or deionised water used to make standard solutions?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "diwater",
+        "interactions": [],
+        "observable_effects": [
+          "Dilutes the solution"
+        ],
+        "reaction_conditions": [],
+        "risk_level": "None"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Closed, away from fumes (absorbs CO₂ and ammonia).",
+        "special_requirements": [],
+        "retest": "3 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0037",
+        "file": "models/MODEL-CHEM-0037.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 2816,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 89.0,
+          "label_bottom_mm": 35.5,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 160.1
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "water_cas",
+          "url": "https://www.scambientale.unicampania.it/images/SchedeSicurezza/Lab48/48_chim_idrossido_di_sodio.pdf"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0038",
+      "batch": "9",
+      "chemical_name": "Urea, solid",
+      "common_names": [
+        "carbamide",
+        "carbonyl diamide"
+      ],
+      "formula": "CO(NH₂)₂",
+      "cas_number": "57-13-6",
+      "ec_number": "200-315-5",
+      "molecular_weight": 60.06,
+      "molecular_weight_of": "CH₄N₂O",
+      "solvent": null,
+      "category": "E Organic",
+      "physical_state": "Solid",
+      "appearance": "White crystals or prills",
+      "concentration": "Solid, reagent grade",
+      "properties": {
+        "molar_mass_g_per_mol": {
+          "value": "60.06",
+          "basis": "Sigma-Aldrich SDS"
+        },
+        "solubility": "Very soluble in water (solution cools)",
+        "odour": "Odourless (faint ammonia if old)"
+      },
+      "container": {
+        "container_type": "Wide-mouth round jar",
+        "family": "CTR-HDPE-WM-500",
+        "material": "HDPE (white, opaque)",
+        "capacity_ml": 500,
+        "cap_type": "Polypropylene screw cap",
+        "cap_color": "#795548",
+        "color": "White",
+        "transparency": "Opaque",
+        "dimensions_mm": {
+          "body_diameter": 88,
+          "height_with_cap": 128,
+          "neck_outer_diameter": 70,
+          "cap_diameter": 76,
+          "cap_height": 22
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.6,
+        "content_color": "#fbfbf8",
+        "selection_reason": "Wide-mouth jar for a non-hazardous solid; brown cap.",
+        "asset_id": "MODEL-CHEM-0038",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0038",
+        "texture": "labels/LBL-CHEM-0038.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "UREA",
+        "formula": "CO(NH₂)₂",
+        "ghs_pictograms": [],
+        "signal_word": "None",
+        "hazard_classes": [],
+        "hazard_statements": [],
+        "precautionary_statements": [],
+        "classification_basis": "Sigma-Aldrich U4884 and U0631: not a hazardous substance under CLP.",
+        "lot_number": "SIM-0038-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "36 months (EduLabs policy, SIM)",
+        "storage_information": "Tightly closed and dry."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat"
+        ],
+        "handling_instructions": [
+          "Heat gently in a test tube for the ammonia test"
+        ],
+        "incompatibilities": [
+          "Strong oxidisers",
+          "Sodium hypochlorite (forms toxic products)",
+          "Nitrites"
+        ],
+        "first_aid": {
+          "skin": "Wash with water.",
+          "eyes": "Rinse with water for several minutes. Get medical advice if irritation persists.",
+          "inhalation": "Not expected. Move to fresh air if unwell.",
+          "ingestion": "Rinse mouth. Get medical advice if unwell."
+        },
+        "spill_response": "Sweep up and wipe with water.",
+        "disposal": "Dissolve in water; small amounts to drain where local rules allow."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Test for nitrogen in organic compounds: heat with soda lime, ammonia turns red litmus blue",
+          "Endothermic dissolving"
+        ],
+        "chemical_equations": [
+          "CO(NH₂)₂ + 2NaOH → Na₂CO₃ + 2NH₃"
+        ],
+        "expected_observations": [
+          "Ammonia smell; damp red litmus turns blue",
+          "Water cools as urea dissolves"
+        ],
+        "common_mistakes": [
+          "Smelling the gas directly"
+        ],
+        "wassce_relevance": [
+          "Tests for elements in organic compounds; fertilisers"
+        ],
+        "exam_questions": [
+          "How would you show that urea contains nitrogen?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "urea",
+        "interactions": [
+          {
+            "with": "water",
+            "type": "dissolving (endothermic)",
+            "kind": "instant",
+            "equation": "CO(NH₂)₂(s) → CO(NH₂)₂(aq)",
+            "delta_h_kj_per_mol": 15.2,
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "Water cools as it dissolves"
+        ],
+        "reaction_conditions": [],
+        "risk_level": "Very low"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Tightly closed and dry.",
+        "special_requirements": [],
+        "retest": "36 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0038",
+        "file": "models/MODEL-CHEM-0038.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap"
+        ],
+        "triangles": 3648,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 81.6,
+          "label_bottom_mm": 6.0,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 93
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshStandardMaterial",
+            "roughness": 0.5,
+            "opacity": "see GLB alpha"
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "urea_sigma",
+          "url": "https://cochise.edu/_resources/pdfs/sds-library/science-douglas/Science-Douglas-SDS-280-Urea-U4884-Sigma-2024.pdf"
+        },
+        {
+          "key": "urea_sigma_eu",
+          "url": "https://portaleclns.iit.it/files/sds/26%20-%20open%20space/powders%20cabinet/urea_u0631_2021_eng.pdf"
+        }
+      ]
+    },
+    {
+      "chemical_id": "CHEM-0039",
+      "batch": "9",
+      "chemical_name": "Brady's reagent (2,4-dinitrophenylhydrazine in phosphoric acid)",
+      "common_names": [
+        "2,4-DNPH solution",
+        "Brady's reagent",
+        "Borche's reagent"
+      ],
+      "formula": "C₆H₆N₄O₄ in H₃PO₄(aq)",
+      "cas_number": "119-26-6",
+      "ec_number": "204-309-3",
+      "molecular_weight": 198.14,
+      "molecular_weight_of": "C₆H₆N₄O₄",
+      "solvent": null,
+      "category": "J Test reagents",
+      "physical_state": "Liquid",
+      "appearance": "Clear orange-red solution",
+      "concentration": "1–5 % 2,4-DNPH in phosphoric acid (Sigma-Aldrich 42215 composition)",
+      "properties": {
+        "appearance": {
+          "value": "orange-red solution",
+          "basis": "unverified (typical description)"
+        },
+        "solubility": "Miscible with water",
+        "odour": "Odourless"
+      },
+      "container": {
+        "container_type": "Dropper bottle with glass pipette and rubber teat",
+        "family": "CTR-AMBER-DROP-100",
+        "material": "Amber soda-lime glass",
+        "capacity_ml": 100,
+        "cap_type": "Polypropylene screw cap carrying glass pipette and teat",
+        "cap_color": "#202020",
+        "color": "Amber",
+        "transparency": "Translucent",
+        "dimensions_mm": {
+          "body_diameter": 47,
+          "height_with_cap": 146,
+          "neck_outer_diameter": 18,
+          "cap_diameter": 24,
+          "cap_height": 16
+        },
+        "label_position": "Front of body, 340° wrap",
+        "fill_fraction": 0.6,
+        "content_color": "#e8642a",
+        "selection_reason": "Amber dropper bottle like phenolphthalein, but an orange teat; only drops are used.",
+        "asset_id": "MODEL-CHEM-0039",
+        "dimensions_basis": "EduLabs design values modelled on common products of this type; not a specific manufacturer drawing"
+      },
+      "label": {
+        "label_id": "LBL-CHEM-0039",
+        "texture": "labels/LBL-CHEM-0039.png",
+        "label_type": "Educational adaptation (fictional supplier)",
+        "supplier": "EduLabs Reference Reagents (fictional educational supplier)",
+        "chemical_name": "BRADY'S REAGENT",
+        "formula": "C₆H₆N₄O₄ in H₃PO₄(aq)",
+        "ghs_pictograms": [
+          "GHS05"
+        ],
+        "signal_word": "Danger",
+        "hazard_classes": [
+          "Skin Corr. 1"
+        ],
+        "hazard_statements": [
+          {
+            "code": "H314",
+            "text": "Causes severe skin burns and eye damage."
+          }
+        ],
+        "precautionary_statements": [
+          {
+            "code": "P260",
+            "text": "Do not breathe dust/fume/gas/mist/vapours/spray."
+          },
+          {
+            "code": "P280",
+            "text": "Wear protective gloves/protective clothing/eye protection/face protection."
+          },
+          {
+            "code": "P303+P361+P353",
+            "text": "IF ON SKIN (or hair): Take off immediately all contaminated clothing. Rinse skin with water [or shower]."
+          },
+          {
+            "code": "P305+P351+P338",
+            "text": "IF IN EYES: Rinse cautiously with water for several minutes. Remove contact lenses, if present and easy to do. Continue rinsing."
+          },
+          {
+            "code": "P310",
+            "text": "Immediately call a POISON CENTER/doctor."
+          },
+          {
+            "code": "P501",
+            "text": "Dispose of contents/container to an approved waste collection point."
+          }
+        ],
+        "classification_basis": "Sigma-Aldrich 42215 (2,4-DNPH in phosphoric acid): Danger, H314 (from the acid). The solid DNPH it is made from is Flam. Sol. or Expl. 1.1 and Acute Tox. 4 and must be kept wet; the RSC recipe in concentrated sulphuric acid is also H314. Sigma's full label may add statements not seen in the sources consulted (unverified).",
+        "lot_number": "SIM-0039-2612",
+        "prepared": "2026-12 (SIM)",
+        "retest": "6 months (EduLabs policy, SIM)",
+        "storage_information": "Closed, in the acid cabinet. The solid DNPH stock must stay wet: dry DNPH can explode."
+      },
+      "safety": {
+        "ppe": [
+          "Safety goggles",
+          "Lab coat",
+          "Nitrile gloves"
+        ],
+        "handling_instructions": [
+          "Add a few drops to the test compound in a test tube",
+          "Stains skin yellow-orange"
+        ],
+        "incompatibilities": [
+          "Alkalis (heat)",
+          "Oxidisers",
+          "Metals (acid)"
+        ],
+        "first_aid": {
+          "skin": "Take off contaminated clothing at once. Rinse skin with plenty of water for at least 15 minutes (P303+P361+P353). Get medical help.",
+          "eyes": "Rinse immediately with water for at least 15 minutes, holding eyelids open; remove contact lenses if easy (P305+P351+P338). Get medical help at once (P310).",
+          "inhalation": "Move to fresh air and keep comfortable for breathing (P304+P340). Get medical help.",
+          "ingestion": "Rinse mouth. Do NOT induce vomiting (P331). Get medical help at once."
+        },
+        "spill_response": "Neutralise with sodium hydrogencarbonate, absorb and collect.",
+        "disposal": "Collect as hazardous waste; do not let residues dry out."
+      },
+      "educational_usage": {
+        "experiments": [
+          "Test for carbonyl compounds (aldehydes and ketones)"
+        ],
+        "chemical_equations": [
+          "R₂C=O + C₆H₃(NO₂)₂NHNH₂ → R₂C=NNHC₆H₃(NO₂)₂ + H₂O"
+        ],
+        "expected_observations": [
+          "Yellow, orange or red precipitate with an aldehyde or ketone"
+        ],
+        "common_mistakes": [
+          "Expecting it to tell aldehydes from ketones (use Tollens' or Fehling's for that)"
+        ],
+        "wassce_relevance": [
+          "Tests for functional groups (extension)"
+        ],
+        "exam_questions": [
+          "What is observed when Brady's reagent is added to propanone?"
+        ]
+      },
+      "simulation": {
+        "engine_item_id": "brady",
+        "interactions": [
+          {
+            "with": "CHEM-0025",
+            "type": "condensation",
+            "kind": "instant",
+            "equation": "(CH₃)₂C=O + 2,4-DNPH → orange-yellow hydrazone(s) + H₂O",
+            "status": "validated (engine test)"
+          }
+        ],
+        "observable_effects": [
+          "Orange-yellow precipitate with carbonyl compounds"
+        ],
+        "reaction_conditions": [],
+        "risk_level": "Moderate (corrosive): teacher-prepared",
+        "modelled": false,
+        "unmodelled_reason": "the phosphoric acid content (pH) is not modelled"
+      },
+      "storage": {
+        "temperature_requirements": "Room temperature (15–30 °C, EduLabs policy)",
+        "environment": "Closed, in the acid cabinet. The solid DNPH stock must stay wet: dry DNPH can explode.",
+        "special_requirements": [
+          "Teacher prepares and dispenses (SIM)",
+          "Never let the solid dry out"
+        ],
+        "retest": "6 months (EduLabs policy, SIM)"
+      },
+      "asset_3d": {
+        "asset_id": "MODEL-CHEM-0039",
+        "file": "models/MODEL-CHEM-0039.glb",
+        "format": "glTF 2.0 binary (GLB), metres, +Y up, label faces +Z",
+        "nodes": [
+          "body",
+          "contents",
+          "label",
+          "cap",
+          "teat",
+          "pipette"
+        ],
+        "triangles": 4864,
+        "label_texture_px": [
+          4096,
+          1280
+        ],
+        "label_uv": "Band covers label_wrap_deg (≤340°) starting at −wrap/4 around +Y; u 0–0.5 = front panel (centred on +Z), u 0.5–1 = rear panel; v = height",
+        "label_geometry_mm": {
+          "label_height_mm": 43.6,
+          "label_bottom_mm": 10.7,
+          "label_wrap_deg": 340.0,
+          "body_straight_top_mm": 65
+        },
+        "realtime_material_hint": {
+          "body": {
+            "three": "MeshPhysicalMaterial",
+            "transmission": 1.0,
+            "ior": 1.52,
+            "roughness": 0.05,
+            "thickness_mm": 2.5
+          },
+          "contents": "liquid: transmission 0.9–1.0 with attenuationColor = content_color; powder: rough opaque"
+        }
+      },
+      "sources": [
+        {
+          "key": "dnph_sigma_sol",
+          "url": "https://www.sigmaaldrich.com/sds/sial/42215"
+        },
+        {
+          "key": "dnph_rsc",
+          "url": "https://edu.rsc.org/download?ac=513339"
+        },
+        {
+          "key": "dnph_wetted",
+          "url": "https://www.chm.bris.ac.uk/motm/dnph/dnphh.htm"
         },
         {
           "key": "pictograms",

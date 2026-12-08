@@ -121,6 +121,228 @@
       ],
       "level": 1,
       "verifiedBy": "pending (enthalpy of solution not modelled)"
+    },
+    {
+      "id": "rxn-dissolve-kmno4",
+      "name": "Dissolving",
+      "equation": "KMnO4(s) -> K+ + MnO4-",
+      "reactants": {
+        "KMnO4(s)": 1
+      },
+      "products": {
+        "K+": 1,
+        "MnO4-": 1
+      },
+      "mode": "instant",
+      "deltaH_kJ": 0,
+      "observations": [
+        "The purple crystals dissolve: deep purple streaks spread through the water."
+      ],
+      "level": 1,
+      "verifiedBy": "pending (enthalpy of solution neglected: small at this amount)"
+    },
+    {
+      "id": "rxn-dissolve-oxalic",
+      "name": "Dissolving",
+      "equation": "H2C2O4·2H2O(s) -> H2C2O4(aq)",
+      "reactants": {
+        "H2C2O4·2H2O(s)": 1
+      },
+      "products": {
+        "H2C2O4(aq)": 1
+      },
+      "mode": "instant",
+      "deltaH_kJ": 0,
+      "observations": [
+        "The colourless crystals dissolve."
+      ],
+      "level": 1,
+      "verifiedBy": "pending (enthalpy of solution neglected)"
+    },
+    {
+      "id": "rxn-dissolve-fas",
+      "name": "Dissolving",
+      "equation": "(NH4)2Fe(SO4)2·6H2O(s) -> Fe2+ + 2NH4+ + 2SO4^2-",
+      "reactants": {
+        "(NH4)2Fe(SO4)2·6H2O(s)": 1
+      },
+      "products": {
+        "Fe2+": 1,
+        "NH4+": 2,
+        "SO4^2-": 2
+      },
+      "mode": "instant",
+      "deltaH_kJ": 0,
+      "observations": [
+        "The pale green crystals dissolve to a very pale green solution."
+      ],
+      "level": 1,
+      "verifiedBy": "pending (enthalpy of solution neglected)"
+    },
+    {
+      "id": "rxn-dissolve-cacl2",
+      "name": "Dissolving (exothermic)",
+      "equation": "CaCl2(s) -> Ca2+ + 2Cl-",
+      "reactants": {
+        "CaCl2(s)": 1
+      },
+      "products": {
+        "Ca2+": 1,
+        "Cl-": 2
+      },
+      "mode": "instant",
+      "deltaH_kJ": -81.3,
+      "observations": [
+        "The granules dissolve and the water gets warm (dissolving anhydrous CaCl2 is exothermic)."
+      ],
+      "level": 1,
+      "verifiedBy": "pending",
+      "_basis": "Enthalpy of solution of CaCl2 −81.3 kJ/mol (LibreTexts table of enthalpies of solution at 25 °C)"
+    },
+    {
+      "id": "rxn-dissolve-urea",
+      "name": "Dissolving (endothermic)",
+      "equation": "CO(NH2)2(s) -> CO(NH2)2(aq)",
+      "reactants": {
+        "CO(NH2)2(s)": 1
+      },
+      "products": {
+        "CO(NH2)2(aq)": 1
+      },
+      "mode": "instant",
+      "deltaH_kJ": 15.2,
+      "observations": [
+        "The urea dissolves and the water gets colder (dissolving urea is endothermic)."
+      ],
+      "level": 1,
+      "verifiedBy": "pending",
+      "_basis": "About +15.2 kJ/mol from the AP Chemistry 2010 Q2 calorimetry data (5.13 g urea in 91.95 g water, −3.2 °C)"
+    },
+    {
+      "id": "rxn-redox-mno4-fe",
+      "name": "Redox: permanganate + iron(II)",
+      "equation": "MnO4- + 5Fe2+ + 8H+ -> Mn2+ + 5Fe3+ + 4H2O",
+      "reactants": {
+        "MnO4-": 1,
+        "Fe2+": 5,
+        "H+": 8
+      },
+      "products": {
+        "Mn2+": 1,
+        "Fe3+": 5
+      },
+      "mode": "instant",
+      "deltaH_kJ": 0,
+      "observations": [
+        "The purple permanganate is decolourised at once (MnO4- is reduced to almost colourless Mn2+)."
+      ],
+      "level": 1,
+      "verifiedBy": "pending (heat of reaction neglected)"
+    },
+    {
+      "id": "rxn-redox-mno4-i",
+      "name": "Redox: permanganate + iodide",
+      "equation": "2MnO4- + 10I- + 16H+ -> 2Mn2+ + 5I2 + 8H2O",
+      "reactants": {
+        "MnO4-": 2,
+        "I-": 10,
+        "H+": 16
+      },
+      "products": {
+        "Mn2+": 2,
+        "I2(aq)": 5
+      },
+      "mode": "instant",
+      "deltaH_kJ": 0,
+      "observations": [
+        "The purple colour disappears and the solution turns yellow-brown: iodine is formed."
+      ],
+      "level": 1,
+      "verifiedBy": "pending (heat of reaction neglected)"
+    },
+    {
+      "id": "rxn-iodine-thiosulphate",
+      "name": "Redox: iodine + thiosulphate",
+      "equation": "I2 + 2S2O3^2- -> 2I- + S4O6^2-",
+      "reactants": {
+        "I2(aq)": 1,
+        "S2O3^2-": 2
+      },
+      "products": {
+        "I-": 2,
+        "S4O6^2-": 1
+      },
+      "mode": "instant",
+      "deltaH_kJ": 0,
+      "observations": [
+        "The yellow-brown iodine colour fades as thiosulphate is added."
+      ],
+      "level": 1,
+      "verifiedBy": "pending (heat of reaction neglected)"
+    },
+    {
+      "id": "rxn-redox-mno4-oxalate",
+      "name": "Redox: permanganate + ethanedioic acid (slow when cold)",
+      "equation": "2MnO4- + 5H2C2O4 + 6H+ -> 2Mn2+ + 10CO2 + 8H2O",
+      "reactants": {
+        "MnO4-": 2,
+        "H2C2O4(aq)": 5,
+        "H+": 6
+      },
+      "products": {
+        "Mn2+": 2,
+        "CO2(g)": 10
+      },
+      "mode": "surface",
+      "deltaH_kJ": 0,
+      "observations": [
+        "Cold, the purple colour fades only very slowly. In the WASSCE titration the flask is heated to 60–70 °C first (heating comes with the apparatus update)."
+      ],
+      "level": 1,
+      "verifiedBy": "pending (rate is a display value, not measured)",
+      "rateK": 0.005,
+      "_basis": "Slow at room temperature (textbook behaviour); EduLabs display rate, not a measured rate constant. No Mn2+ autocatalysis or temperature dependence yet."
+    },
+    {
+      "id": "rxn-thiosulphate-acid",
+      "name": "Thiosulphate + acid (cloudy sulphur)",
+      "equation": "S2O3^2- + 2H+ -> S + SO2 + H2O",
+      "reactants": {
+        "S2O3^2-": 1,
+        "H+": 2
+      },
+      "products": {
+        "S(s)": 1,
+        "SO2(aq)": 1
+      },
+      "mode": "surface",
+      "deltaH_kJ": 0,
+      "observations": [
+        "The solution slowly turns cloudy pale yellow as sulphur forms (the 'disappearing cross' reaction)."
+      ],
+      "level": 1,
+      "verifiedBy": "pending (rate is a display value, not measured)",
+      "rateK": 4e-05,
+      "_basis": "Textbook rate-of-reaction practical; EduLabs display rate chosen so a typical school mixture clouds in about a minute, not a measured rate constant."
+    },
+    {
+      "id": "rxn-brady-carbonyl",
+      "name": "Brady's test (carbonyl)",
+      "equation": "R2C=O + 2,4-DNPH -> 2,4-dinitrophenylhydrazone (s) + H2O",
+      "reactants": {
+        "DNPH(aq)": 1,
+        "CH3COCH3(l)": 1
+      },
+      "products": {
+        "DNP-hydrazone(s)": 1
+      },
+      "mode": "instant",
+      "deltaH_kJ": 0,
+      "observations": [
+        "An orange-yellow precipitate forms: a carbonyl compound (aldehyde or ketone) is present."
+      ],
+      "level": 1,
+      "verifiedBy": "pending"
     }
   ],
   "spectators": [
@@ -131,7 +353,13 @@
     "Ca2+",
     "Mg2+",
     "Cu(OH)2(s)",
-    "Cu(s)"
+    "Cu(s)",
+    "starch(aq)",
+    "S4O6^2-",
+    "S(s)",
+    "DNP-hydrazone(s)",
+    "CO(NH2)2(aq)",
+    "SO2(aq)"
   ],
   "noReaction": [
     [
@@ -153,6 +381,54 @@
     [
       "H+",
       "Cu2+"
+    ],
+    [
+      "MnO4-",
+      "H+"
+    ],
+    [
+      "Fe2+",
+      "H+"
+    ],
+    [
+      "NH4+",
+      "H+"
+    ],
+    [
+      "I-",
+      "H+"
+    ],
+    [
+      "I2(aq)",
+      "H+"
+    ],
+    [
+      "I2(aq)",
+      "I-"
+    ],
+    [
+      "I-",
+      "Fe2+"
+    ],
+    [
+      "S2O3^2-",
+      "I-"
+    ],
+    [
+      "Fe2+",
+      "NH4+"
+    ],
+    [
+      "Fe3+",
+      "H+"
+    ],
+    [
+      "Mn2+",
+      "H+"
+    ],
+    [
+      "MnO4-",
+      "Mn2+"
     ]
   ],
   "indicators": {
@@ -258,6 +534,14 @@
       "_basis": "Hydrated Fe2+ is pale green (standard descriptive chemistry); intensity scale is an EduLabs display choice"
     },
     {
+      "species": "Fe3+",
+      "color": "#d9b44a",
+      "label": "pale yellow",
+      "minM": 0.002,
+      "fullM": 0.2,
+      "_basis": "Hydrated iron(III) solutions are pale yellow-brown (standard descriptive chemistry); scale is an EduLabs display choice"
+    },
+    {
       "species": "MnO4-",
       "color": "#6a1b9a",
       "label": "purple",
@@ -280,6 +564,32 @@
         "label": "pale yellow"
       },
       "_basis": "Iodine in KI(aq) is yellow-brown, pale yellow when dilute; scale is an EduLabs display choice"
+    },
+    {
+      "species": "I2(aq)",
+      "with": "starch(aq)",
+      "color": "#141432",
+      "label": "blue-black",
+      "minM": 1e-06,
+      "fullM": 0.0001,
+      "_basis": "Starch–iodine complex is blue-black even with traces of iodine (textbook end-point colour)"
+    }
+  ],
+  "precipitates": [
+    {
+      "species": "Cu(OH)2(s)",
+      "color": "#8ec5f0",
+      "label": "pale blue"
+    },
+    {
+      "species": "S(s)",
+      "color": "#f2e6a0",
+      "label": "pale yellow"
+    },
+    {
+      "species": "DNP-hydrazone(s)",
+      "color": "#f0a030",
+      "label": "orange-yellow"
     }
   ]
 }

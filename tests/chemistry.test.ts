@@ -194,9 +194,9 @@ describe("Batch 1 titration set", () => {
 });
 
 describe("Batch 2 redox set (stockroom)", () => {
-  it("puts the 11 Batch 2 bottles in the stockroom", () => {
+  it("puts every bottle from Batch 2 onwards (CHEM-0014 to 0039) in the stockroom", () => {
     const stock = items.filter((i) => i.shelf === "stock").map((i) => i.chemId);
-    expect(stock).toEqual(Array.from({ length: 11 }, (_, k) => `CHEM-00${14 + k}`));
+    expect(stock).toEqual(Array.from({ length: 26 }, (_, k) => `CHEM-00${14 + k}`));
   });
 
   it("withholds pH (NaN) once an unmodelled substance is in the beaker, and says why", () => {
@@ -234,12 +234,127 @@ describe("Batch 2 redox set (stockroom)", () => {
     expect(readings(c, data).colourLabel).toBe("blue");
   });
 
-  it("treats K+ as a spectator, so KI and acid raise no false warning about K+", () => {
+  it("treats K+ as a spectator and still flags real gaps honestly", () => {
     const v = createVessel(250);
     addItem(v, item("h2so4b"), data, 0);
     addItem(v, item("ki"), data, 1);
     expect(v.observations.some((o) => /K\+ with/.test(o.text))).toBe(false);
-    // I- with H+ has no rule yet, so the engine says so instead of inventing a result.
-    expect(v.observations.some((o) => /no verified data for I- with H\+/.test(o.text))).toBe(true);
+    expect(v.observations.some((o) => /no verified data/.test(o.text))).toBe(false); // I- + H+: known no-reaction
+    // Cu2+ + I- really reacts (CuI + I2) but is not coded yet, so the engine says so.
+    addItem(v, item("cuso4"), data, 2);
+    expect(v.observations.some((o) => /no verified data for Cu2\+ with I-/.test(o.text))).toBe(true);
+  });
+});
+
+describe("Batch 2 and Batches 7–9 reactions", () => {
+  const run = (v: ReturnType<typeof createVessel>, seconds: number, start = 0) => {
+    let t = start;
+    for (let i = 0; i < Math.round(seconds * 20); i++) {
+      t += 0.05;
+      step(v, data, 0.05, t);
+    }
+    return t;
+  };
+  const label = (v: ReturnType<typeof createVessel>) => readings(v, data).colourLabel;
+
+  it("acidified permanganate is decolourised by iron(II) (1 : 5), and turns purple once in excess", () => {
+    const v = createVessel(250);
+    addItem(v, item("fas"), data, 0); // 0.001 mol Fe2+ in 1.0 M H2SO4
+    addItem(v, item("kmno4"), data, 1); // 0.0002 mol MnO4-: exactly 1 : 5
+    run(v, 0.5, 1);
+    expect(v.species["MnO4-"] ?? 0).toBeLessThan(1e-9);
+    expect(v.species["Fe3+"]).toBeCloseTo(0.001, 6);
+    expect(label(v)).toBe("pale yellow");
+    expect(v.observations.some((o) => /decolourised at once/.test(o.text))).toBe(true);
+    addItem(v, item("kmno4"), data, 2); // now in excess
+    run(v, 0.5, 2);
+    expect(label(v)).toBe("purple");
+  });
+
+  it("iodometry: permanganate frees iodine from KI, starch turns it blue-black, thiosulphate clears it", () => {
+    const v = createVessel(250);
+    addItem(v, item("h2so4b"), data, 0);
+    addItem(v, item("ki"), data, 1);
+    addItem(v, item("kmno4"), data, 2); // 0.0002 MnO4- -> 0.0005 I2
+    run(v, 0.5, 2);
+    expect(v.species["I2(aq)"]).toBeCloseTo(0.0005, 6);
+    expect(label(v)).toBe("yellow-brown");
+    addItem(v, item("starch"), data, 3);
+    expect(label(v)).toBe("blue-black");
+    addItem(v, item("thio"), data, 4); // 0.001 S2O3^2- reacts with 0.0005 I2
+    run(v, 0.5, 4);
+    expect(v.species["I2(aq)"] ?? 0).toBeLessThan(1e-9);
+    expect(label(v)).toBe("colourless");
+  });
+
+  it("permanganate and oxalic acid react only slowly when cold", () => {
+    const v = createVessel(250);
+    addItem(v, item("h2so4b"), data, 0);
+    addItem(v, item("oxa"), data, 0);
+    addItem(v, item("kmno4"), data, 0);
+    run(v, 1);
+    const after1 = v.species["MnO4-"];
+    expect(after1).toBeGreaterThan(0.00019); // still almost all there after 1 s
+    expect(label(v)).toBe("purple");
+    run(v, 60, 1);
+    expect(v.species["MnO4-"]).toBeLessThan(after1); // but it does go down
+  });
+
+  it("thiosulphate and acid slowly give a pale yellow sulphur precipitate", () => {
+    const v = createVessel(250);
+    addItem(v, item("thio"), data, 0);
+    addItem(v, item("h2so4b"), data, 0);
+    run(v, 60);
+    const r = readings(v, data);
+    expect(r.solids.precipitate).toBeGreaterThan(1e-5);
+    expect(r.colourLabel).toMatch(/cloudy pale yellow precipitate/);
+    expect(r.precipitateColor).toBe("#f2e6a0");
+  });
+
+  it("anhydrous calcium chloride warms the water; urea cools it", () => {
+    const hot = createVessel(250);
+    addItem(hot, item("water"), data, 0);
+    addItem(hot, item("cacl2"), data, 0);
+    run(hot, 0.1);
+    expect(hot.tempC).toBeGreaterThan(26.5); // about +2.4 °C for 0.0025 mol in 20 mL
+    expect(Number.isFinite(pH(hot))).toBe(true);
+    const cold = createVessel(250);
+    addItem(cold, item("water"), data, 0);
+    addItem(cold, item("urea"), data, 0);
+    run(cold, 0.1);
+    expect(cold.tempC).toBeLessThan(24.8); // about −0.45 °C
+  });
+
+  it("Brady's reagent gives an orange-yellow precipitate with propanone", () => {
+    const v = createVessel(250);
+    addItem(v, item("acetone"), data, 0);
+    addItem(v, item("brady"), data, 1);
+    run(v, 0.5, 1);
+    const r = readings(v, data);
+    expect(r.colourLabel).toMatch(/orange-yellow precipitate/);
+  });
+
+  it("dissolving solid permanganate gives a purple solution with a real pH", () => {
+    const v = createVessel(250);
+    addItem(v, item("water"), data, 0);
+    addItem(v, item("kmno4s"), data, 0);
+    run(v, 0.5);
+    expect(label(v)).toBe("purple");
+    expect(pH(v)).toBe(7);
+  });
+
+  it("concentrated acids carry a teacher-only warning; conc. nitric acid never makes hydrogen with magnesium", () => {
+    const v = createVessel(250);
+    addItem(v, item("water"), data, 0);
+    addItem(v, item("hno3c"), data, 1);
+    addItem(v, item("mg"), data, 2);
+    run(v, 5, 2);
+    expect(v.observations.some((o) => o.kind === "warning" && /teacher-only/.test(o.text))).toBe(true);
+    expect(v.lastGasAt["H2(g)"]).toBeUndefined();
+    const h = createVessel(250);
+    addItem(h, item("water"), data, 0);
+    addItem(h, item("hclc"), data, 1);
+    expect(h.observations.some((o) => /Concentrated hydrochloric acid is teacher-only/.test(o.text))).toBe(true);
+    expect(pH(h)).toBeLessThan(1);
   });
 });

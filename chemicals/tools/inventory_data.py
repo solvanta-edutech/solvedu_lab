@@ -5,19 +5,24 @@ this module merges them. Add a new batch by importing it here and appending to B
 """
 from batch1_data import CHEMICALS as _BATCH_1, H, P, SRC, SUPPLIER, PREPARED  # noqa: F401
 import batch2_data as _b2
+import batch7_9_data as _b79
 
 BATCHES = {
     "1": "Acid-base titration set",
     "1b": "Bench reagents",
     "2": "Redox titration set",
+    "7": "Solvents and drying agents",
+    "8": "Advanced standards",
+    "9": "Advanced organic tests",
 }
 
-for extra, target in ((_b2.H_ADD, H), (_b2.P_ADD, P), (_b2.SRC_ADD, SRC)):
+for extra, target in ((_b2.H_ADD, H), (_b2.P_ADD, P), (_b2.SRC_ADD, SRC),
+                      (_b79.H_ADD, H), (_b79.P_ADD, P), (_b79.SRC_ADD, SRC)):
     clash = {k for k in extra if k in target and target[k] != extra[k]}
     assert not clash, f"conflicting definitions for {sorted(clash)}"
     target.update(extra)
 
-CHEMICALS = _BATCH_1 + _b2.BATCH_2
+CHEMICALS = _BATCH_1 + _b2.BATCH_2 + _b79.BATCH_7_9
 
 _ids = [c["chemical_id"] for c in CHEMICALS]
 assert len(_ids) == len(set(_ids)), "duplicate chemical_id"
