@@ -137,6 +137,100 @@ const String instrumentsJson = r'''
   "bathMinC": 30,
   "bathMaxC": 95,
   "_basis": "EduLabs estimates of the heat that actually reaches the liquid (a 500 W hot plate or a 1–2 kW Bunsen loses most of its heat to the air), chosen so 50 cm³ of water warms by about 1 K every 2 s on 'medium' and boils in roughly 2–3 minutes over a Bunsen; not measured. Water-bath range is a typical thermostatic bath (ambient + 5 to 95 °C)."
+ },
+ "meters": {
+  "phMeter": {
+   "id": "phmeter",
+   "resolution": 0.01,
+   "accuracyCalibrated": 0.02,
+   "buffers": [
+    4.0,
+    7.0
+   ],
+   "uncalibratedOffsetMax": 0.3,
+   "uncalibratedSlopeErrorMax": 0.05,
+   "_basis": "School/lab pH meters: 0.01 pH resolution, ±0.02 pH accuracy after calibration, two-point calibration with pH 4 and 7 buffers corrects offset and slope (Flinn, Thermo Fisher, Hanna specs). The size of the error before calibration (up to ±0.3 pH offset, ±5 % slope) is an EduLabs teaching choice, not a measured value."
+  },
+  "conductivity": {
+   "id": "conductivity",
+   "unit": "µS/cm",
+   "sigFigs": 3,
+   "accuracyPct": 1,
+   "tempCoeffPerK": 0.02,
+   "lambda": {
+    "H+": 349.65,
+    "K+": 73.48,
+    "Na+": 50.08,
+    "NH4+": 73.5,
+    "Ag+": 61.9,
+    "Mg2+": 106.0,
+    "Ca2+": 118.94,
+    "Cu2+": 107.2,
+    "Zn2+": 105.6,
+    "Fe2+": 108.0,
+    "Fe3+": 204.0,
+    "Mn2+": 107.0,
+    "Ba2+": 127.2,
+    "Pb2+": 142.0,
+    "OH-": 198.0,
+    "Cl-": 76.31,
+    "Br-": 78.1,
+    "I-": 76.8,
+    "NO3-": 71.42,
+    "MnO4-": 61.3,
+    "HCO3-": 44.5,
+    "HSO4-": 52.0,
+    "CH3COO-": 40.9,
+    "SO4^2-": 160.0,
+    "CO3^2-": 138.6,
+    "S2O3^2-": 170.0,
+    "C2O4^2-": 148.22
+   },
+   "_basis": "Molar ionic conductivities at infinite dilution, 25 °C, from the CRC Handbook of Chemistry and Physics (Vanýsek, 'Ionic Conductivity and Diffusion at Infinite Dilution'); the table gives values per 1/z ion, stored here per mole (× |z|). κ = Σ λᵢcᵢ (Kohlrausch's law of independent migration). Values rise 2–3 % per K above 25 °C (CRC); 2 %/K used. Infinite-dilution values over-estimate concentrated solutions (e.g. real 0.1 M HCl is about 8 % lower): an EduLabs simplification, shown on screen. ±1 % accuracy: typical school meter (Flinn)."
+  },
+  "colorimeter": {
+   "id": "colorimeter",
+   "pathCm": 1,
+   "decimals": 3,
+   "maxA": 3,
+   "filters": [
+    {
+     "nm": 430,
+     "name": "Blue 430 nm"
+    },
+    {
+     "nm": 470,
+     "name": "Blue 470 nm"
+    },
+    {
+     "nm": 525,
+     "name": "Green 525 nm"
+    },
+    {
+     "nm": 565,
+     "name": "Yellow-green 565 nm"
+    },
+    {
+     "nm": 635,
+     "name": "Red 635 nm"
+    }
+   ],
+   "epsilon": {
+    "MnO4-": {
+     "525": 2530
+    }
+   },
+   "turbidity": {
+    "species": "S(s)",
+    "perMolPerL": 4000
+   },
+   "unzeroedOffset": 0.02,
+   "_basis": "Permanganate ε(525 nm) ≈ 2530 L mol⁻¹ cm⁻¹, from APHA Standard Methods 4500-KMnO₄ (absorbance 0.016 for 1 mg/L KMnO₄ in a 1 cm cell; M = 158.03 g/mol). Other coloured species have no sourced ε in EduLabs yet: the meter shows '---' rather than guess. Sulphur turbidity (apparent absorbance 4000 per mol/L of sulphur, chosen so a mixture that has just gone cloudy reads about 0.3) and the 0.02 offset before zeroing on a blank are EduLabs display values."
+  },
+  "stopwatch": {
+   "id": "stopwatch",
+   "resolution": 0.01
+  }
  }
 }
 ''';

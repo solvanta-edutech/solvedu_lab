@@ -9,6 +9,7 @@ import { GREEN_TIPS, INFO_TEXT, type GreenTally, type PPEKey } from "./features/
 import { assetUrl, isFlammable, portionMassG, recordFor, withInventory } from "./data/inventory";
 import { InstrumentPanel } from "./ui/instruments";
 import { instrumentSpecs } from "./engine/instruments";
+import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
 import { LabScene, TRAY_SLOTS, type InfoKey, type Place } from "./scene/lab";
 import { APPARATUS } from "./scene/world";
 import { ROOMS, STOCK_UNITS } from "./scene/layout";
@@ -380,6 +381,86 @@ $<HTMLInputElement>("bath-set").onchange = (e) => {
 document.querySelectorAll<HTMLButtonElement>(".place-row [data-place]").forEach((b) => (b.onclick = () => placeVessel(activeId, b.dataset.place as Place)));
 $("heat-fetch").onclick = () => scene.goTo("store");
 
+/* ---------- meters ---------- */
+/** Seeded from the session's instrument seed once the instruments exist (see below). */
+let phMeter = new PhMeter(1);
+const colorimeter = new Colorimeter();
+const stopwatch = new Stopwatch();
+const colFilter = $<HTMLSelectElement>("col-filter");
+colFilter.innerHTML = meterSpecs.colorimeter.filters.map((f) => `<option value="${f.nm}" ${f.nm === 525 ? "selected" : ""}>${f.name}</option>`).join("");
+colFilter.onchange = () => {
+  colorimeter.nm = Number(colFilter.value);
+  recorder.log(t, "meter", { meter: "colorimeter", filter: colorimeter.nm });
+};
+$("ph-calibrate").onclick = () => {
+  phMeter.calibrate();
+  note("pH meter calibrated: electrode rinsed with distilled water, set to 7.00 in the pH 7 buffer, rinsed, then set to 4.00 in the pH 4 buffer. Rinse it again before each reading.");
+  recorder.log(t, "meter", { meter: "ph", action: "calibrate" });
+  renderMeters();
+};
+$("col-zero").onclick = () => {
+  colorimeter.zeroed = true;
+  note("Colorimeter zeroed on a cuvette of distilled water (the blank). Wipe the clear faces of the cuvette before each reading.");
+  recorder.log(t, "meter", { meter: "colorimeter", action: "zero" });
+  renderMeters();
+};
+$("sw-start").onclick = () => {
+  if (stopwatch.running) stopwatch.stop(t);
+  else stopwatch.start(t);
+  recorder.log(t, "meter", { meter: "stopwatch", action: stopwatch.running ? "start" : "stop", s: stopwatch.elapsed(t) });
+  $("sw-start").textContent = stopwatch.running ? "Stop" : "Start";
+};
+$("sw-lap").onclick = () => {
+  stopwatch.lap(t);
+  $("sw-laps").innerHTML = stopwatch.laps.map((l) => `<li>${formatStopwatch(l)}</li>`).join("");
+};
+$("sw-reset").onclick = () => {
+  stopwatch.reset();
+  $("sw-start").textContent = "Start";
+  $("sw-laps").innerHTML = "";
+};
+$("meter-fetch").onclick = () => scene.goTo("store");
+
+function renderMeters() {
+  const has = (id: string) => collected.has(id);
+  $("m-ph").hidden = !has("phmeter");
+  $("m-cond").hidden = !has("conductivity");
+  $("m-col").hidden = !has("colorimeter");
+  $("m-sw").hidden = !has("stopwatch");
+  $("meter-need").hidden = ["phmeter", "conductivity", "colorimeter", "stopwatch"].some(has);
+  $("ph-cal").textContent = phMeter.calibrated ? "calibrated" : "not calibrated";
+  $("ph-cal").classList.toggle("warn", !phMeter.calibrated);
+  $("col-zero-badge").textContent = colorimeter.zeroed ? "zeroed" : "not zeroed";
+  $("col-zero-badge").classList.toggle("warn", !colorimeter.zeroed);
+  scene.setProbes({ ph: has("phmeter"), cond: has("conductivity") });
+}
+
+/** Live meter displays (a few times a second). */
+function updateMeters(pH: number) {
+  if (collected.has("phmeter")) {
+    const r = phMeter.read(vessel.volumeMl > 0 ? pH : NaN);
+    $("ph-val").textContent = r.value === null ? "---" : r.value.toFixed(2);
+  }
+  if (collected.has("conductivity")) {
+    const c = conductivity(vessel);
+    const k = c.uScm;
+    $("cond-val").textContent = k === null ? "---" : k >= 2000 ? `${(k / 1000).toPrecision(3)} mS/cm` : `${k.toPrecision(3)} µS/cm`;
+    $("cond-note").textContent = c.missing.length
+      ? `Not counted (no conductivity data yet): ${c.missing.join(", ")}.`
+      : "Ideal (infinite-dilution) values: real concentrated solutions read a little lower.";
+  }
+  if (collected.has("colorimeter")) {
+    const r = colorimeter.read(vessel, data);
+    $("col-val").textContent = r.A === null ? "---" : `A ${r.A.toFixed(3)}   ${r.T!.toFixed(1)} %T`;
+    $("col-note").textContent = r.reason ?? "1 cm cuvette of the working vessel's liquid.";
+  }
+  if (collected.has("stopwatch")) {
+    const s = formatStopwatch(stopwatch.elapsed(t));
+    $("sw-val").textContent = s;
+    hud.setStopwatch(stopwatch.running || stopwatch.elapsed(t) > 0 ? s : null);
+  }
+}
+
 /** Does the learner have this instrument at the bench? */
 function hasInstrument(kind: "burette" | "pipette" | "cylinder" | "thermometer" | "balance", size?: number) {
   return APPARATUS.some((a) => collected.has(a.id) && a.instrument === kind && (size === undefined || a.size === undefined || a.size === size || a.id === `pipette${size}`));
@@ -403,6 +484,7 @@ function renderTray() {
   });
   panel.markOnBench([...tray.filter((x): x is string => !!x)]);
   renderHeating();
+  renderMeters();
 }
 
 const select = (id: string) => {
@@ -518,6 +600,7 @@ const instruments = new InstrumentPanel(items, {
   fetch: () => scene.goTo("store"),
 });
 const set = instruments.set;
+phMeter = new PhMeter(set.seed);
 recorder.log(0, "instruments", { seed: set.seed });
 
 const panel = new Panel(items, {
@@ -677,6 +760,7 @@ function loop(now: number) {
   const r = readings(vessel, data);
   const rb = activeId === "beaker" ? r : readings(vessels.beaker, data);
   const rf = activeId === "flask" ? r : readings(vessels.flask, data);
+  if (frameCount % 6 === 0) updateMeters(r.pH);
   if (frameCount++ % 15 === 0) {
     const where = PLACE_NAME[placeOf[activeId]];
     const heat = vessel.heatW ? ` · heating (${placeOf[activeId] === "hotplate" ? `hot plate ${hotplateLevel}` : "Bunsen"})` : vessel.bathC != null ? ` · bath set to ${bathSetC} °C` : "";

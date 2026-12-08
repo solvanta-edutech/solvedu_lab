@@ -86,6 +86,32 @@
           </div>
           <p id="heat-status" class="hint" aria-live="polite"></p>
         </section>
+        <section id="meters-sec">
+          <h2>Meters <span class="zone">read the working vessel</span></h2>
+          <p id="meter-need" class="hint need"><span>Collect a pH meter, conductivity meter, colorimeter or stopwatch from the equipment store.</span> <button id="meter-fetch" class="link">🧰 Go to the equipment store</button></p>
+          <div class="meter" id="m-ph" hidden>
+            <div class="meter-head">pH meter <span id="ph-cal" class="badge warn">not calibrated</span></div>
+            <div class="digits" id="ph-val" aria-live="polite">---</div>
+            <button id="ph-calibrate">Calibrate with pH 7 and pH 4 buffers</button>
+          </div>
+          <div class="meter" id="m-cond" hidden>
+            <div class="meter-head">Conductivity meter</div>
+            <div class="digits" id="cond-val" aria-live="polite">---</div>
+            <p class="hint small" id="cond-note"></p>
+          </div>
+          <div class="meter" id="m-col" hidden>
+            <div class="meter-head">Colorimeter <select id="col-filter" aria-label="Colorimeter filter"></select> <span id="col-zero-badge" class="badge warn">not zeroed</span></div>
+            <div class="digits" id="col-val" aria-live="polite">---</div>
+            <button id="col-zero">Zero on a blank (distilled water)</button>
+            <p class="hint small" id="col-note"></p>
+          </div>
+          <div class="meter" id="m-sw" hidden>
+            <div class="meter-head">Stopwatch</div>
+            <div class="digits" id="sw-val">0:00.00</div>
+            <div class="row"><button id="sw-start">Start</button><button id="sw-lap">Lap</button><button id="sw-reset">Reset</button></div>
+            <ol class="laps small" id="sw-laps"></ol>
+          </div>
+        </section>
         <section>
           <h2>2 · Readings</h2>
           <dl class="readings">

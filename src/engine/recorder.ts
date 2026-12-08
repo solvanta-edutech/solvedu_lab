@@ -7,7 +7,7 @@ export interface LabEvent {
     | "select" | "pour" | "test" | "reset" | "warning" | "undo" | "ppe" | "ppe-missing"
     | "safety-info" | "practical" | "practical-complete" | "burner" | "flame-rule" | "read-label" | "fetch-stock"
     | "instruments" | "pipette" | "cylinder" | "burette-fill" | "burette-run" | "burette-drop" | "burette-misread" | "titre"
-    | "return-stock" | "take-apparatus" | "return-apparatus" | "walk-to" | "enter-room" | "inspect-stock" | "inspect-apparatus" | "vessel" | "read-burette-eye-level" | "place-vessel" | "hotplate" | "bath-set";
+    | "return-stock" | "take-apparatus" | "return-apparatus" | "walk-to" | "enter-room" | "inspect-stock" | "inspect-apparatus" | "vessel" | "read-burette-eye-level" | "place-vessel" | "hotplate" | "bath-set" | "meter";
   detail: Record<string, unknown>;
 }
 
