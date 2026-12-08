@@ -5,7 +5,8 @@ export interface LabEvent {
   t: number; // seconds since session start
   type:
     | "select" | "pour" | "test" | "reset" | "warning" | "undo" | "ppe" | "ppe-missing"
-    | "safety-info" | "practical" | "practical-complete" | "burner" | "flame-rule" | "read-label" | "fetch-stock";
+    | "safety-info" | "practical" | "practical-complete" | "burner" | "flame-rule" | "read-label" | "fetch-stock"
+    | "instruments" | "pipette" | "cylinder" | "burette-fill" | "burette-run" | "burette-drop" | "burette-misread" | "titre";
   detail: Record<string, unknown>;
 }
 

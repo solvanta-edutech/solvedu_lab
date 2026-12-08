@@ -40,10 +40,30 @@ function isAqueous(s: Species) {
 }
 
 /** Add one dispense of an item to the vessel. Returns false if it was refused. */
-export function addItem(v: Vessel, item: Item, data: ReactionData, t: number): boolean {
+export interface AddOptions {
+  /** What the learner is told was added (e.g. "25.0 cm³ by pipette"); the true volume stays hidden. */
+  shown?: string;
+  /** Burette drops and runs: no "poured in" note and no repeated caution each time. */
+  quiet?: boolean;
+}
+
+/**
+ * Add any volume of a liquid item, scaling its dispense amounts (amounts are per
+ * dispense.volumeMl). Used by the pipette, measuring cylinder and burette.
+ */
+export function addVolume(v: Vessel, item: Item, volumeMl: number, data: ReactionData, t: number, opts: AddOptions = {}): boolean {
+  const base = item.dispense.volumeMl;
+  if (!(base > 0) || !(volumeMl > 0) || item.kind === "solid") return false;
+  const f = volumeMl / base;
+  const adds: Record<string, number> = {};
+  for (const [s, n] of Object.entries(item.dispense.adds)) adds[s] = n * f;
+  return addItem(v, { ...item, dispense: { ...item.dispense, volumeMl, adds } }, data, t, opts);
+}
+
+export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, opts: AddOptions = {}): boolean {
   const addVol = item.dispense.volumeMl;
   if (v.volumeMl + addVol > v.capacityMl) {
-    note(v, t, `The beaker would overflow (capacity ${v.capacityMl} mL). Nothing was added.`, "warning");
+    note(v, t, `The flask would overflow (capacity ${v.capacityMl} mL). Nothing was added.`, "warning");
     return false;
   }
 
@@ -68,11 +88,22 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number): b
 
   const verb = item.kind === "solid" ? "added" : item.kind === "indicator" ? "added" : "poured in";
   const unmodelled = item.modelled === false;
+  const newUnmodelled = unmodelled && !(v.unmodelled ?? []).includes(item.name);
   if (unmodelled) {
     v.unmodelled ??= [];
     if (!v.unmodelled.includes(item.name)) v.unmodelled.push(item.name);
   }
-  const amountText = item.kind === "indicator" ? ` (${Math.max(1, Math.round(addVol / DROP_ML))} drops)` : addVol ? ` (${addVol} mL)` : "";
+  if (opts.quiet) {
+    if (newUnmodelled) {
+      note(v, t, `EduLabs does not model ${item.name} yet: no reactions or pH are shown while it is in the flask.`, "warning");
+    } else if (!unmodelled) {
+      warnIfUnsupported(v, item, before, data, t);
+    }
+    return true;
+  }
+  const amountText = opts.shown
+    ? ` (${opts.shown})`
+    : item.kind === "indicator" ? ` (${Math.max(1, Math.round(addVol / DROP_ML))} drops)` : addVol ? ` (${addVol} mL)` : "";
   note(v, t, `${item.name} ${verb}${amountText}.`, "info");
   if (item.kind === "solid" && v.volumeMl === 0) note(v, t, "The solid sits in an empty beaker. Add a liquid to see any reaction.", "info");
 

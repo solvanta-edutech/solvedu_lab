@@ -110,6 +110,25 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.7: measuring instruments with real accuracy
+
+Burette, pipettes, measuring cylinders, volumetric flask, thermometer and balance, on the web bench and in the app (same engine, same seeded results).
+
+| Instrument | Accuracy used | Source |
+|---|---|---|
+| Burette 50 cm³, Class B | ±0.10 cm³; 0.10 divisions, read to 0.05 | ISO 385; WAEC 2 d.p. |
+| Pipette 25 cm³ / 20 cm³, Class B | ±0.06 cm³ | ISO 648 |
+| Measuring cylinders 10 / 25 / 50 / 100 cm³, Class B | ±0.2 / ±0.5 / ±1 / ±1 cm³ | ISO 4788 |
+| Volumetric flask 250 cm³, Class B | ±0.30 cm³ | ISO 1042 |
+| Thermometer −10 to 110 °C | ±1 °C, read to 0.5 °C | supplier specs |
+| Balance 200 g | 0.01 g readability | EduLabs design value |
+
+- **Two kinds of error:** each item has a fixed calibration error inside its class (seeded per session and logged, so a session can be replayed), and scales are read to half a division.
+- **The learner reads the burette.** A close-up of the scale shows the meniscus; the learner types the reading (2 d.p., ending in 0 or 5). Dark solutions (KMnO₄, iodine) are read at the top of the meniscus. The burette starts a little below 0.00 on purpose.
+- **Titration results table** in the WAEC layout: rough titre, concordant titres (within 0.10 cm³) highlighted, average of the concordant titres only.
+- **Engine:** `src/engine/instruments.ts` and `app/lib/engine/instruments.dart`; specs in `src/data/instruments.json` (copied into the Dart file by `gen_dart_data.py`, checked in CI). `addVolume()` adds any volume of a solution.
+- The drop size (≈0.05 cm³), tap flow rate and balance are display values, marked in the JSON.
+
 ## v0.3: chemical inventory, Batch 1
 
 - Bottles come from the EduLabs chemical inventory (`src/data/chemicals_inventory.json`, CHEM-0001 to CHEM-0013):

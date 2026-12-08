@@ -119,13 +119,43 @@ class LabReadings {
 
 bool _isAqueous(String s) => !s.endsWith('(s)') && !s.endsWith('(g)');
 
+/// Adds any volume of a liquid [item], scaling its dispense amounts (amounts are
+/// per [LabItem.volumeMl]). Used by the pipette, measuring cylinder and burette.
+bool addVolume(Vessel v, LabItem item, double volumeMl, double t,
+    {String? shown, bool quiet = false}) {
+  if (!(item.volumeMl > 0) || !(volumeMl > 0) || item.kind == ItemKind.solid) {
+    return false;
+  }
+  final f = volumeMl / item.volumeMl;
+  final scaled = LabItem(
+    id: item.id,
+    name: item.name,
+    formula: item.formula,
+    label: item.label,
+    kind: item.kind,
+    volumeMl: volumeMl,
+    adds: {for (final e in item.adds.entries) e.key: e.value * f},
+    color: item.color,
+    indicator: item.indicator,
+    hazard: item.hazard,
+    chemId: item.chemId,
+    stock: item.stock,
+    modelled: item.modelled,
+    caution: item.caution,
+  );
+  return addItem(v, scaled, t, shown: shown, quiet: quiet);
+}
+
 /// Adds one dispense of [item]. Returns false (and notes why) if refused.
-bool addItem(Vessel v, LabItem item, double t) {
+/// [shown] is what the learner is told was added (the true volume stays hidden);
+/// [quiet] is for burette drops and runs: no "poured in" note or repeated caution.
+bool addItem(Vessel v, LabItem item, double t,
+    {String? shown, bool quiet = false}) {
   final addVol = item.volumeMl;
   if (v.volumeMl + addVol > v.capacityMl) {
     v.note(
         t,
-        'The beaker would overflow (capacity ${v.capacityMl.round()} mL). '
+        'The flask would overflow (capacity ${v.capacityMl.round()} mL). '
         'Nothing was added.',
         ObsKind.warning);
     return false;
@@ -157,11 +187,24 @@ bool addItem(Vessel v, LabItem item, double t) {
     }
   }
 
-  if (!item.modelled && !v.unmodelled.contains(item.name)) {
-    v.unmodelled.add(item.name);
+  final newUnmodelled = !item.modelled && !v.unmodelled.contains(item.name);
+  if (newUnmodelled) v.unmodelled.add(item.name);
+  if (quiet) {
+    if (newUnmodelled) {
+      v.note(
+          t,
+          'EduLabs does not model ${item.name} yet: no reactions or pH are '
+          'shown while it is in the flask.',
+          ObsKind.warning);
+    } else if (item.modelled) {
+      _warnIfUnsupported(v, item, before, t);
+    }
+    return true;
   }
   final verb = item.kind == ItemKind.liquid ? 'poured in' : 'added';
-  final vol = item.kind == ItemKind.indicator
+  final vol = shown != null
+      ? ' ($shown)'
+      : item.kind == ItemKind.indicator
       ? ' (${_drops(addVol)} drops)'
       : addVol > 0
           ? ' (${_fmt(addVol)} mL)'

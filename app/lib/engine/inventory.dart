@@ -110,7 +110,11 @@ class ChemicalRecord {
     required this.mistakes,
     this.properties = const [],
     this.sources = const [],
+    this.molecularWeight = 0,
   });
+
+  /// g/mol, from the inventory record (0 when not given).
+  final double molecularWeight;
 
   final String id;
   final String name;
@@ -189,6 +193,7 @@ class ChemicalRecord {
       id: j['chemical_id'] as String,
       name: j['chemical_name'] as String,
       physicalState: j['physical_state'] as String,
+      molecularWeight: (j['molecular_weight'] as num?)?.toDouble() ?? 0,
       category: (j['category'] as String?) ?? '',
       concentration: j['concentration'] as String,
       cas: j['cas_number'] as String,
@@ -239,4 +244,12 @@ class Inventory {
   }
 
   bool isFlammable(LabItem? item) => forItem(item)?.flammable ?? false;
+
+  /// Mass of one solid portion in grams (amount added × molar mass), or null.
+  /// Shown on the balance to 0.01 g. Same rule as the web bench.
+  double? portionMassG(LabItem item) {
+    if (item.kind != ItemKind.solid || item.adds.length != 1) return null;
+    final mw = forItem(item)?.molecularWeight ?? 0;
+    return mw > 0 ? item.adds.values.first * mw : null;
+  }
 }

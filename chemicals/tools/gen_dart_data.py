@@ -119,16 +119,35 @@ BLOCKS = {
 }
 
 
+INSTR_DART = ROOT / "app/lib/engine/instruments.dart"
+TRIPLE = "'" * 3
+
+
+def instruments_json() -> str:
+    """The instrument specs as a raw Dart string, parsed at start-up (same data as the web)."""
+    spec = json.loads((ROOT / "src/data/instruments.json").read_text(encoding="utf-8"))
+    text = json.dumps(spec, ensure_ascii=False, indent=1)
+    assert TRIPLE not in text
+    return f"const String instrumentsJson = r{TRIPLE}\n{text}\n{TRIPLE};"
+
+
 def main() -> int:
-    src = DART.read_text(encoding="utf-8")
-    for name, fn in BLOCKS.items():
+    for path, blocks in ((DART, BLOCKS), (INSTR_DART, {"instruments-json": instruments_json})):
+        if regenerate(path, blocks):
+            return 1
+    return 0
+
+
+def regenerate(path: Path, blocks: dict) -> int:
+    src = path.read_text(encoding="utf-8")
+    for name, fn in blocks.items():
         pat = re.compile(rf"(// BEGIN GENERATED {re.escape(name)}[^\n]*\n)(.*?)(^[ \t]*// END GENERATED {re.escape(name)})", re.S | re.M)
         if not pat.search(src):
             print(f"missing markers for {name}", file=sys.stderr)
             return 1
         src = pat.sub(lambda m: m.group(1) + fn() + "\n" + m.group(3), src)
-    DART.write_text(src, encoding="utf-8")
-    print(f"regenerated {len(BLOCKS)} blocks in {DART.relative_to(ROOT)}")
+    path.write_text(src, encoding="utf-8")
+    print(f"regenerated {len(blocks)} blocks in {path.relative_to(ROOT)}")
     return 0
 
 
