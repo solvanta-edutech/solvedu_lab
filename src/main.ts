@@ -18,7 +18,11 @@ const items = withInventory(itemsJson as Item[]);
 const data = dataJson as unknown as ReactionData;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-let vessel = createVessel(250);
+type VesselId = "beaker" | "flask";
+/** Two working vessels: the beaker and (once collected) the conical flask under the burette. */
+const vessels: Record<VesselId, Vessel> = { beaker: createVessel(250), flask: createVessel(250) };
+let activeId: VesselId = "beaker";
+let vessel = vessels.beaker;
 const recorder = new Recorder();
 let selected: string | null = null;
 let t = 0;
@@ -31,12 +35,12 @@ let safetySlips = 0;
 let burnerOn = false;
 let coatWarned = false;
 const green: GreenTally = { liquidMl: 0, portions: 0, drops: 0, wasteMl: 0, wasteSolids: 0 };
-const undoStack: { vessel: Vessel; green: GreenTally }[] = [];
+const undoStack: { id: VesselId; vessel: Vessel; green: GreenTally }[] = [];
 
 const hasSolids = (v: Vessel) => Object.keys(v.species).some((k) => k.endsWith("(s)") && v.species[k] > 1e-6);
 
 function snapshot() {
-  undoStack.push({ vessel: structuredClone(vessel), green: { ...green } });
+  undoStack.push({ id: activeId, vessel: structuredClone(vessel), green: { ...green } });
   if (undoStack.length > 30) undoStack.shift();
   renderUndo();
 }
@@ -44,6 +48,8 @@ function snapshot() {
 function undo() {
   if (scene.busy || !undoStack.length) return;
   const u = undoStack.pop()!;
+  vessels[u.id] = u.vessel;
+  if (u.id !== activeId) setActive(u.id);
   vessel = u.vessel;
   Object.assign(green, u.green);
   panel.resetObs();
@@ -85,11 +91,34 @@ function disposeAndReset() {
     if (hasSolids(vessel)) green.wasteSolids++;
   }
   const hadContents = vessel.volumeMl > 0 || hasSolids(vessel);
-  vessel = createVessel(250);
-  if (hadContents) note("Beaker emptied into the labelled waste container (never down the sink for metal salts). Fresh beaker ready.");
+  vessels[activeId] = createVessel(250);
+  vessel = vessels[activeId];
+  if (hadContents)
+    note(
+      activeId === "flask"
+        ? "Flask emptied into the labelled waste container, rinsed with distilled water and ready for the next titration."
+        : "Beaker emptied into the labelled waste container (never down the sink for metal salts). Fresh beaker ready.",
+    );
   recorder.log(t, "reset");
   task.startIdx = recorder.events.length;
   renderGreen();
+}
+
+/** Switch the working vessel (pours, pipettes, readings and observations follow it). */
+function setActive(id: VesselId) {
+  if (id === "flask" && !collected.has("conical")) {
+    note("Collect a conical flask from the equipment store first.", "warning");
+    return;
+  }
+  if (id === activeId) return;
+  activeId = id;
+  vessel = vessels[id];
+  scene.setActiveVessel(id);
+  panel.setVesselName(id);
+  instruments.setTarget(id);
+  panel.resetObs();
+  recorder.log(t, "vessel", { id });
+  if (id === "flask") hud.flash("Working in the conical flask");
 }
 
 function renderUndo() {
@@ -279,8 +308,11 @@ function hasInstrument(kind: "burette" | "pipette" | "cylinder" | "thermometer" 
 function renderTray() {
   const bottles = tray.filter(Boolean).length;
   hud.setTray(`On your bench: ${bottles}/6 stockroom bottles · ${collected.size} apparatus`);
+  scene.setRig({ burette: collected.has("burette"), flask: collected.has("conical"), tile: collected.has("tile") });
+  scene.setActiveVessel(activeId);
   instruments.setAvailable({
     burette: hasInstrument("burette"),
+    flask: collected.has("conical"),
     pipettes: [25, 20].filter((n) => collected.has(`pipette${n}`)),
     cylinders: [10, 25, 50, 100].filter((n) => collected.has(`cyl${n}`)),
   });
@@ -340,7 +372,7 @@ const add = async () => {
     const ok = addItem(vessel, item, data, t, mass !== null ? { shown: `${set.balance.reading(mass)!.toFixed(2)} g on the balance` } : {});
     recorder.log(t, ok ? "pour" : "warning", { item: item.id, volumeMl: item.dispense.volumeMl, accepted: ok });
     afterPour(item, ok);
-  });
+  }, activeId);
   panel.setBusy(false);
 };
 
@@ -354,11 +386,32 @@ const instruments = new InstrumentPanel(items, {
       renderPPE();
       return false;
     }
-    if (how !== "burette") snapshot();
-    const ok = addVolume(vessel, item, trueCm3, data, t, how === "burette" ? { quiet: true } : { shown });
-    if (how !== "burette") afterPour({ ...item, dispense: { ...item.dispense, volumeMl: trueCm3 } }, ok);
-    else if (ok) green.liquidMl += trueCm3;
-    return ok;
+    if (how === "burette") {
+      // The burette always delivers into the conical flask clamped under it.
+      if (activeId !== "flask") setActive("flask");
+      const into = vessels.flask;
+      const land = () => {
+        const ok = addVolume(into, item, trueCm3, data, t, { quiet: true });
+        if (ok) green.liquidMl += trueCm3;
+      };
+      if (trueCm3 < 0.2) scene.buretteDrop(item.color, land);
+      else {
+        scene.buretteRun(item.color, trueCm3 / set.burette.spec.flowCm3PerS);
+        land();
+      }
+      return true;
+    }
+    if (vessel.volumeMl + trueCm3 > vessel.capacityMl) {
+      note(`The ${activeId === "flask" ? "flask" : "beaker"} would overflow. Nothing was added.`, "warning");
+      return false;
+    }
+    snapshot();
+    const into = vessel;
+    void scene.deliverWith(how, activeId, item.color).then(() => {
+      const ok = addVolume(into, item, trueCm3, data, t, { shown });
+      if (into === vessel) afterPour({ ...item, dispense: { ...item.dispense, volumeMl: trueCm3 } }, ok);
+    });
+    return true;
   },
   log: (type, detail) => recorder.log(t, type, detail),
   note,
@@ -403,6 +456,16 @@ const panel = new Panel(items, {
 
 const scene = new LabScene($("stage"), items, select, add, showInfo, () => setBurner(!burnerOn));
 
+scene.onBeaker = () => (activeId === "beaker" ? void add() : setActive("beaker"));
+scene.onFlask = () => (activeId === "flask" ? void add() : setActive("flask"));
+scene.onBuretteTap = () => instruments.tapDrop();
+scene.onBuretteTube = () => {
+  if (scene.focusMeniscus(set.burette.scale)) {
+    note(set.burette.readsTop() ? "Eye level with the meniscus. Dark solution: read the TOP of the meniscus." : "Eye level with the meniscus. Read the bottom of the meniscus.");
+    recorder.log(t, "read-burette-eye-level", {});
+  }
+};
+
 /* ---------- walking the building ---------- */
 const hud = new Hud($("stage"), scene.walker, {
   goTo: (spot) => {
@@ -419,7 +482,8 @@ scene.onPlace = (room, mode) => {
 
 renderTray();
 // Test hook (headless checks only): ?debug exposes the scene.
-if (new URLSearchParams(location.search).has("debug")) (window as unknown as { __lab: LabScene }).__lab = scene;
+if (new URLSearchParams(location.search).has("debug"))
+  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments } });
 
 const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -504,11 +568,19 @@ function loop(now: number) {
   acc += dt;
   while (acc >= SIM_DT) {
     t += SIM_DT;
-    step(vessel, data, SIM_DT, t);
+    step(vessels.beaker, data, SIM_DT, t);
+    step(vessels.flask, data, SIM_DT, t);
     acc -= SIM_DT;
   }
   const r = readings(vessel, data);
-  scene.frame(dt, r);
+  const rb = activeId === "beaker" ? r : readings(vessels.beaker, data);
+  const rf = activeId === "flask" ? r : readings(vessels.flask, data);
+  const bItem = items.find((i) => i.id === set.burette.itemId);
+  scene.frame(dt, rb, { volumeMl: rf.volumeMl, color: rf.liquidColor, alpha: rf.liquidAlpha }, {
+    filled: !!bItem,
+    scale: set.burette.scale,
+    color: bItem?.color ?? "#dff1ff",
+  });
   uiAcc += dt;
   taskAcc += dt;
   if (uiAcc > 0.2) {

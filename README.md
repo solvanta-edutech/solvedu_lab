@@ -110,6 +110,17 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.9: Phase 2a, a titration rig at your bench
+
+Collect a **burette**, **conical flask** and **white tile** from the equipment store and they are set up on your bench (front-left): retort stand, boss and clamp, burette over the flask on the tile.
+
+- **Two working vessels.** The beaker and the conical flask each hold their own solution and react independently. Tap a vessel to work in it (a green ring marks it); pours, pipettes, cylinders, readings and observations follow the working vessel. The camera moves to a titration view when you work in the flask.
+- **The burette delivers into the flask.** The liquid column in the burette falls as you titrate (driven by the instrument engine), drops fall from the jet (each drop is added when it lands), the tap gives a stream, and the flask swirls after each addition and changes colour at the end point. Tap the burette tap in 3D for one drop.
+- **Read at eye level.** Tap the burette tube to bring your eye level with the meniscus: 0.1 cm³ graduations, numbers every 1 cm³ and a curved meniscus, so the reading can be taken to 0.05 cm³. Tap again to go back.
+- **Pipette and measuring cylinder** deliveries are animated: the pipette drains into the flask with its tip against the neck; the cylinder is tipped over the rim.
+- The flask liquid follows the real conical shape (volume → height table, tested).
+- Check: 25.0 cm³ of 0.1 M HCl titrated with 0.1 M NaOH through the rig reached the phenolphthalein end point at 25.02 cm³ (pH 9.8).
+
 ## v0.8: walkable lab (Phase 1): main lab, stockroom and equipment store
 
 The bench now stands in a real-scale building (1 unit = 1 m) that you can walk around.

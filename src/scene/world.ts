@@ -42,6 +42,9 @@ export const APPARATUS = apparatusJson.items as Apparatus[];
 export const APPARATUS_CATEGORIES = apparatusJson.categories;
 
 /** The side bench beside yours, where collected apparatus is set out. */
+/** Collected items that are set up on your own bench (the titration rig), not the side bench. */
+export const RIG_ITEMS = new Set(["burette", "conical", "tile"]);
+
 export const SIDE_BENCH = { cx: 1.7, cz: -5.525, w: 1.5, d: 0.85 };
 
 /** Bench footprint (width along the bench, metres) of each model, for laying out the side bench. */
@@ -555,6 +558,10 @@ export class World {
     const store = this.apparatus.get(id);
     const a = APPARATUS.find((x) => x.id === id);
     if (!store || !a) return false;
+    if (RIG_ITEMS.has(id)) {
+      store.visible = !onBench;
+      return true;
+    }
     if (onBench) {
       if (this.onBench.has(id)) return true;
       const m = makeApparatus(a.model, a.size);

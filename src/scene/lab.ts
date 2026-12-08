@@ -8,10 +8,15 @@ import type { Item, Readings } from "../engine/types";
 import { assetUrl, recordFor } from "../data/inventory";
 import { World, type InfoKey } from "./world";
 import { Walker } from "./walk";
+import { FLASK_H, TitrationRig, type VesselLook } from "./titration-rig";
 import { BENCH_ORIGIN, BENCH_SCALE, colliders, roomAt, SPOTS, type RoomId } from "./layout";
 
 export type { InfoKey };
 export type ViewMode = "bench" | "walk";
+export type VesselId = "beaker" | "flask";
+
+/** Where the titration rig stands on your bench (bench units): front-left. */
+const RIG_POS = new THREE.Vector3(-2.75, 0, 0.45);
 
 /** Bench-scene units (0.25 m) to world metres. */
 const S = BENCH_SCALE;
@@ -85,6 +90,13 @@ export class LabScene {
   /** Called when a stockroom bottle or store apparatus is tapped while walking. */
   onWorldPick: (kind: "stock" | "apparatus", id: string, onBench: boolean) => void = () => {};
   private lastRoom: RoomId | undefined;
+  /** Titration rig (retort stand, burette, tile, conical flask): shown as each part is collected. */
+  readonly rig = new TitrationRig();
+  activeVessel: VesselId = "beaker";
+  private activeRing!: THREE.Mesh;
+  onFlask: () => void = () => {};
+  onBuretteTap: () => void = () => {};
+  onBuretteTube: () => void = () => {};
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
   private raycaster = new THREE.Raycaster();
@@ -120,7 +132,7 @@ export class LabScene {
     private host: HTMLElement,
     items: Item[],
     private onPick: (id: string) => void,
-    private onBeaker: () => void,
+    public onBeaker: () => void,
     private onInfo: (key: InfoKey) => void = () => {},
     private onBurner: () => void = () => {},
   ) {
@@ -154,6 +166,7 @@ export class LabScene {
     this.buildBeaker();
     this.buildShelf(items);
     this.buildBurner();
+    this.buildRig();
     this.bindPointer();
     this.resize();
     window.addEventListener("resize", () => this.resize());
@@ -444,8 +457,11 @@ export class LabScene {
     return new THREE.Vector3(x, y, z).multiplyScalar(S).add(new THREE.Vector3(BENCH_ORIGIN.x, BENCH_ORIGIN.y, BENCH_ORIGIN.z));
   }
 
-  /** The default view of your bench (bench mode). */
+  /** The default view of your bench, or of the titration rig when you work in the flask. */
   private benchCam(): [THREE.Vector3, THREE.Vector3] {
+    if (this.activeVessel === "flask" && this.rig.flask.visible) {
+      return [this.toWorld(RIG_POS.x + 0.9, 2.4, RIG_POS.z + 4.4), this.toWorld(RIG_POS.x, 1.25, RIG_POS.z - 0.1)];
+    }
     return [this.toWorld(0, 2.5, 5.0), this.toWorld(0, 0.6, -0.3)];
   }
 
@@ -486,6 +502,82 @@ export class LabScene {
     if (!spot) return;
     if (this.mode === "bench") this.setMode("walk");
     this.walker.glideTo(spot.x, spot.z, spot.yaw, spotId === "bench" ? () => this.setMode("bench") : undefined);
+  }
+
+  private buildRig() {
+    this.rig.group.position.copy(RIG_POS);
+    this.rig.group.scale.setScalar(1 / S); // the rig is built in metres
+    this.rig.setParts({ burette: false, flask: false, tile: false });
+    this.root.add(this.rig.group);
+    // Green ring under the vessel you are working in
+    this.activeRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.5, 0.56, 48),
+      new THREE.MeshBasicMaterial({ color: "#2e9a4a", transparent: true, opacity: 0.7 }),
+    );
+    this.activeRing.rotation.x = -Math.PI / 2;
+    this.activeRing.position.set(BEAKER_POS.x, 0.004, BEAKER_POS.z);
+    this.activeRing.visible = false;
+    this.root.add(this.activeRing);
+  }
+
+  /** Show the rig parts that have been collected. */
+  setRig(p: { burette: boolean; flask: boolean; tile: boolean }) {
+    this.rig.setParts(p);
+  }
+
+  /** Choose the working vessel (pours, pipettes and readings go here). */
+  setActiveVessel(id: VesselId) {
+    const changed = id !== this.activeVessel;
+    this.activeVessel = id;
+    const at = id === "beaker" ? BEAKER_POS : RIG_POS;
+    this.activeRing.position.set(at.x, 0.004, at.z);
+    this.activeRing.scale.setScalar(id === "beaker" ? 1 : 0.42);
+    this.activeRing.visible = this.rig.flask.visible; // only needed when there is a choice
+    if (changed && this.mode === "bench" && !this.benchView) {
+      const [pos, target] = this.benchCam();
+      this.startTween(pos, target);
+    }
+  }
+
+  /** Bench-local position of a vessel and its rim height (bench units). */
+  private vesselAt(id: VesselId): { pos: THREE.Vector3; top: number } {
+    return id === "beaker"
+      ? { pos: BEAKER_POS.clone(), top: BEAKER_H }
+      : { pos: RIG_POS.clone(), top: (this.rig.flask.position.y + FLASK_H) / S };
+  }
+
+  /** A drop from the burette (onLand fires as it reaches the flask). */
+  buretteDrop(color: string, onLand?: () => void) {
+    this.rig.drop(color, onLand);
+    this.rig.swirlFlask();
+  }
+
+  buretteRun(color: string, seconds: number) {
+    this.rig.run(color, seconds);
+    this.rig.swirlFlask();
+  }
+
+  /** Animate a pipette draining, or a cylinder being poured, into a vessel. */
+  deliverWith(kind: "pipette" | "cylinder", into: VesselId, color: string): Promise<void> {
+    const v = this.vesselAt(into);
+    // Rig coordinates (metres, relative to the rig)
+    const at = v.pos.clone().sub(RIG_POS).multiplyScalar(S);
+    return new Promise((resolve) => this.rig.deliverWith(kind, at, v.top * S, color, resolve));
+  }
+
+  /** Bring your eye level to the burette meniscus (or back to the bench view). */
+  focusMeniscus(scaleCm3: number): boolean {
+    if (this.mode !== "bench") return false;
+    if (this.benchView) {
+      this.unfocusLabel();
+      return false;
+    }
+    this.benchView = [this.camera.position.clone(), this.controls.target.clone()];
+    const local = new THREE.Vector3(0, this.rig.meniscusY(Math.max(0, scaleCm3)), 0);
+    const target = this.rig.group.localToWorld(local);
+    this.controls.minDistance = 0.02;
+    this.startTween(new THREE.Vector3(target.x, target.y, target.z + 0.09), target);
+    return true;
   }
 
   /** Bunsen burner beside the beaker. Tap it to light or turn it off. */
@@ -609,6 +701,9 @@ export class LabScene {
       const hit = this.pick(e);
       if (!hit) return;
       if (hit.userData.itemId) this.onPick(hit.userData.itemId);
+      else if (hit.userData.buretteTap) this.onBuretteTap();
+      else if (hit.userData.buretteTube) this.onBuretteTube();
+      else if (hit.userData.isFlask) this.onFlask();
       else if (hit.userData.isBeaker) this.onBeaker();
       else if (hit.userData.info) this.onInfo(hit.userData.info);
       else if (hit.userData.isBurner) this.onBurner();
@@ -660,12 +755,12 @@ export class LabScene {
   private pick(e: PointerEvent): THREE.Object3D | null {
     this.ray(e);
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
-    const targets = [this.beaker, this.burner, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
+    const targets = [this.beaker, this.burner, this.rig.group, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
     const hits = this.raycaster.intersectObjects(targets, true);
     for (const h of hits) {
       if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner) o = o.parent;
+      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube) o = o.parent;
       if (o) return o;
     }
     return null;
@@ -695,8 +790,9 @@ export class LabScene {
   }
 
   /** Animate pouring/adding the selected item; onPour fires at the moment it lands. */
-  pour(item: Item, onPour: () => void): Promise<void> {
+  pour(item: Item, onPour: () => void, into: VesselId = "beaker"): Promise<void> {
     const group = this.bottles.get(item.id)!;
+    this.pourInto = into;
     return new Promise((resolve) => {
       this.anim = {
         group,
@@ -711,12 +807,15 @@ export class LabScene {
     });
   }
 
+  private pourInto: VesselId = "beaker";
+
   private stepAnim(dt: number) {
     const a = this.anim;
     if (!a) return;
     a.t += dt;
     const ease = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
-    const above = new THREE.Vector3(BEAKER_POS.x + 0.55, BEAKER_H + 0.55, BEAKER_POS.z);
+    const tgt = this.vesselAt(this.pourInto);
+    const above = new THREE.Vector3(tgt.pos.x + (this.pourInto === "flask" ? 0.45 : 0.55), tgt.top + (this.pourInto === "flask" ? 0.35 : 0.55), tgt.pos.z);
     const g = a.group;
     const h: number = g.userData.height;
     if (a.t < 0.55) {
@@ -730,7 +829,10 @@ export class LabScene {
       this.stream.visible = showStream;
       if (showStream) {
         const mouth = new THREE.Vector3(0, h + 0.12, 0).applyEuler(g.rotation).add(g.position);
-        const surface = this.beaker.position.y + this.liquid.position.y + this.liquid.scale.y;
+        const surface =
+          this.pourInto === "beaker"
+            ? this.beaker.position.y + this.liquid.position.y + this.liquid.scale.y
+            : this.rig.flaskSurfaceY() / S + RIG_POS.y;
         this.stream.position.copy(mouth);
         this.stream.scale.y = Math.max(0.05, mouth.y - surface);
         this.stream.material.color.set(a.color);
@@ -738,6 +840,7 @@ export class LabScene {
       if (!a.poured && a.t > 0.95) {
         a.poured = true;
         a.onPour();
+        if (this.pourInto === "flask") this.rig.swirlFlask();
       }
     } else if (a.t < 1.85) {
       this.stream.visible = false;
@@ -752,7 +855,8 @@ export class LabScene {
   }
 
   /** Called every frame with the latest engine readings. */
-  frame(dt: number, r: Readings) {
+  frame(dt: number, r: Readings, flask?: VesselLook, bur?: { filled: boolean; scale: number; color: string }) {
+    if (flask && bur) this.rig.update(dt, flask, bur);
     if (this.camTween && this.mode === "bench") {
       const tw = this.camTween;
       tw.t = Math.min(1, tw.t + dt / 0.7);
