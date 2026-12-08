@@ -194,9 +194,9 @@ describe("Batch 1 titration set", () => {
 });
 
 describe("Batch 2 redox set (stockroom)", () => {
-  it("puts the 11 Batch 2 bottles in the stockroom", () => {
+  it("puts every bottle from Batch 2 onwards (CHEM-0014 to 0039) in the stockroom", () => {
     const stock = items.filter((i) => i.shelf === "stock").map((i) => i.chemId);
-    expect(stock).toEqual(Array.from({ length: 11 }, (_, k) => `CHEM-00${14 + k}`));
+    expect(stock).toEqual(Array.from({ length: 26 }, (_, k) => `CHEM-00${14 + k}`));
   });
 
   it("withholds pH (NaN) once an unmodelled substance is in the beaker, and says why", () => {

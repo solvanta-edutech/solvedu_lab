@@ -168,6 +168,16 @@ until a chemistry teacher signs it off.
   readable; labels with a pictogram but no signal word (GHS09-only) print no signal word.
 - `chemicals/tools/inventory_data.py` merges the batch files; add a batch there.
 
+## v0.5.1: Batches 7–9 (solvents, advanced standards, advanced organic tests)
+
+- 15 more records, CHEM-0025 to CHEM-0039, all in the stockroom: acetone, kerosene, ethyl ethanoate, hexane,
+  anhydrous calcium chloride, concentrated HCl and HNO₃ (teacher-only), 0.1 M KOH, Eriochrome black T,
+  0.01 M EDTA, pH 10 ammonia buffer, KHP, deionised water, urea and Brady's reagent.
+- The four solvents are flammable liquids, so the Bunsen burner flame rule covers them.
+- Tollens' reagent deliberately has no bottle: it is made fresh and never stored (explosion risk). The
+  inventory doc gives the preparation.
+- Inventory now holds 39 records; Batches 3–6 (cation, anion, gas and organic tests) are next.
+
 ### Chemical inventory tooling (`chemicals/`)
 
 ```bash
@@ -177,4 +187,4 @@ python3 chemicals/tools/elevations.py      # previews/ front, side and rear desi
 python3 chemicals/tools/sync_to_apps.py    # copies everything into src/, public/ and app/assets/
 npm test                                   # checks web and app inventories match
 ```
-`chemicals/tools/batch1_data.py` and `batch2_data.py` hold the records (merged by `inventory_data.py`); they are the single source of truth.
+`chemicals/tools/batch1_data.py`, `batch2_data.py` and `batch7_9_data.py` hold the records (merged by `inventory_data.py`); they are the single source of truth.

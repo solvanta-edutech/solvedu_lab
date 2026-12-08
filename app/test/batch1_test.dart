@@ -112,7 +112,8 @@ void main() {
     });
 
     test('flame rule covers flammable liquids, not magnesium ribbon (P210)', () {
-      expect(labItems.where(inv.isFlammable).map((i) => i.id).toList()..sort(), ['phth', 'univ']);
+      expect(labItems.where(inv.isFlammable).map((i) => i.id).toList()..sort(),
+          ['acetone', 'etac', 'hexane', 'kerosene', 'phth', 'univ']);
       expect(inv.forItem(labItemById('mg'))!.pictograms, contains('GHS02'));
       expect(inv.isFlammable(labItemById('mg')), isFalse);
     });
@@ -177,9 +178,9 @@ void main() {
       }
     });
 
-    test('puts the 11 Batch 2 bottles in the stockroom', () {
+    test('puts every bottle from Batch 2 onwards (CHEM-0014 to 0039) in the stockroom', () {
       expect([for (final i in labItems) if (i.stock) i.chemId],
-          [for (var k = 14; k <= 24; k++) 'CHEM-00$k']);
+          [for (var k = 14; k <= 39; k++) 'CHEM-00$k']);
     });
 
     test('withholds pH (NaN) once an unmodelled substance is in the beaker, and says why', () {
