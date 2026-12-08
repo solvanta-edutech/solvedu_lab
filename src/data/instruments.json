@@ -1,0 +1,82 @@
+{
+  "_about": "Measuring instruments on the EduLabs bench. Tolerances are the published limits for school (Class B) glassware; every piece of glassware gets a fixed calibration error inside its tolerance, like a real item. Readings are rounded the way a careful learner reads them.",
+  "burette": {
+    "id": "BUR-50-B",
+    "name": "Burette, 50 cm³, Class B",
+    "capacityCm3": 50,
+    "divisionCm3": 0.1,
+    "readToCm3": 0.05,
+    "toleranceCm3": 0.1,
+    "dropCm3": 0.05,
+    "dropSpreadCm3": 0.01,
+    "flowCm3PerS": 0.6,
+    "fillStartMaxCm3": 0.6,
+    "standard": "ISO 385, Class B",
+    "_basis": {
+      "tolerance": "Class B 50 mL burette: ±0.10 mL, 0.10 mL subdivisions (EISCO, DIN ISO 385); Class A is ±0.05 mL",
+      "readTo": "Analogue scale read to half a division: ±0.05 cm³, recorded to 2 decimal places (WAEC instructions; RSC, Save My Exams)",
+      "drop": "EduLabs display value: a school burette drop of about 0.05 cm³ (analytical burettes can give ≈0.03 mL drops); not measured",
+      "flow": "EduLabs display value for a fully open tap; not measured",
+      "fillStart": "EduLabs teaching choice: after filling, the meniscus sits a little below 0.00, so the learner must read the initial reading"
+    },
+    "readTopFor": ["kmno4", "iodine"],
+    "_readTopFor": "Dark solutions (permanganate, iodine) are read at the top of the meniscus because the bottom cannot be seen (textbook practice)"
+  },
+  "pipettes": [
+    {
+      "id": "PIP-25-B",
+      "name": "Pipette, 25 cm³, Class B",
+      "capacityCm3": 25,
+      "toleranceCm3": 0.06,
+      "recordAs": "25.0",
+      "standard": "ISO 648, Class B",
+      "_basis": "Fisherbrand Class B 25 mL volumetric pipette ±0.06 mL (Class A ±0.03 mL)"
+    },
+    {
+      "id": "PIP-20-B",
+      "name": "Pipette, 20 cm³, Class B",
+      "capacityCm3": 20,
+      "toleranceCm3": 0.06,
+      "recordAs": "20.0",
+      "standard": "ISO 648, Class B",
+      "_basis": "Class A 20 mL is ±0.03 mL (Fisherbrand); Class B tolerance is twice Class A (DWK), so ±0.06 mL (calculated)"
+    }
+  ],
+  "cylinders": [
+    { "id": "CYL-10-B", "name": "Measuring cylinder, 10 cm³, Class B", "capacityCm3": 10, "divisionCm3": 0.2, "toleranceCm3": 0.2, "standard": "ISO 4788, Class B" },
+    { "id": "CYL-25-B", "name": "Measuring cylinder, 25 cm³, Class B", "capacityCm3": 25, "divisionCm3": 0.5, "toleranceCm3": 0.5, "standard": "ISO 4788, Class B" },
+    { "id": "CYL-50-B", "name": "Measuring cylinder, 50 cm³, Class B", "capacityCm3": 50, "divisionCm3": 1, "toleranceCm3": 1, "standard": "ISO 4788, Class B" },
+    { "id": "CYL-100-B", "name": "Measuring cylinder, 100 cm³, Class B", "capacityCm3": 100, "divisionCm3": 1, "toleranceCm3": 1, "standard": "ISO 4788, Class B" }
+  ],
+  "_cylinders": "ISO 4788:2005 Table 1 (subdivisions and Class B limits); DWK/Pyrex Class B catalogue agrees",
+  "volumetricFlask": {
+    "id": "VF-250-B",
+    "name": "Volumetric flask, 250 cm³, Class B",
+    "capacityCm3": 250,
+    "toleranceCm3": 0.3,
+    "standard": "ISO 1042, Class B",
+    "_basis": "ISO 1042 Table 1: 250 mL Class B ±0.30 mL (Class A ±0.15 mL); MBL Class B 250 mL ±0.30 mL"
+  },
+  "thermometer": {
+    "id": "THM-110",
+    "name": "Thermometer, −10 to 110 °C, liquid-in-glass",
+    "minC": -10,
+    "maxC": 110,
+    "divisionC": 1,
+    "readToC": 0.5,
+    "toleranceC": 1,
+    "_basis": "General-purpose −10 to 110 °C liquid-in-glass thermometers: 1 °C divisions, ±1 °C (Bel-Art H-B, VWR); read to half a division"
+  },
+  "balance": {
+    "id": "BAL-200",
+    "name": "Top-pan balance, 200 g × 0.01 g",
+    "capacityG": 200,
+    "readabilityG": 0.01,
+    "_basis": "EduLabs design value for a school top-pan balance (0.01 g readability); not checked against a specific model"
+  },
+  "titration": {
+    "concordanceCm3": 0.1,
+    "recordDecimals": 2,
+    "_basis": "WAEC asks for burette readings to 2 decimal places and an average of concordant (consistent) titres (WAEC instructions and chief examiner's reports); the 0.10 cm³ concordance limit follows RSC and UK exam-board guidance because no WAEC figure was found (unverified for WAEC)"
+  }
+}

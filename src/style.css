@@ -156,3 +156,17 @@ textarea{width:100%;min-height:110px;font:inherit;font-size:14px;padding:8px;bor
 .chip .sig { color: #fff; }
 .chip .sig.danger { background: #b00020; }
 .chip .sig.warning { background: #e0a800; color: #111; }
+
+/* measuring instruments */
+.inst-row{display:flex;gap:6px;margin-bottom:6px;align-items:center}
+.inst-row select{flex:1.2}.inst-row input{width:70px}.inst-row button{flex:1}
+.burette{display:flex;gap:10px;align-items:flex-start;margin-top:6px}
+#bur-svg svg{display:block;border-radius:6px;background:#fff;border:1px solid #c9d6e0}
+.bur-ctl{flex:1;display:flex;flex-direction:column;gap:6px}
+.bur-read{font-size:12px;display:flex;flex-direction:column;gap:2px}
+.bur-read input{font:inherit;font-variant-numeric:tabular-nums;padding:4px 6px}
+table.titr{border-collapse:collapse;font-size:12px;margin-top:6px;font-variant-numeric:tabular-nums}
+table.titr th,table.titr td{border:1px solid #c9d6e0;padding:3px 6px;text-align:right}
+table.titr th:first-child{text-align:left;font-weight:500}
+table.titr td.conc{background:#e3f4e6;font-weight:600}
+.titr-sum{font-size:13px;margin:6px 0}

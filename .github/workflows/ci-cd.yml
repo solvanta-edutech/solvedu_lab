@@ -67,7 +67,7 @@ jobs:
       - name: Rebuild inventory and compare with committed JSON
         run: python3 chemicals/tools/check_in_sync.py
       - name: Flutter data generated from the web JSON is up to date
-        run: python3 chemicals/tools/gen_dart_data.py && git diff --exit-code app/lib/engine/lab_data.dart
+        run: python3 chemicals/tools/gen_dart_data.py && git diff --exit-code app/lib/engine/lab_data.dart app/lib/engine/instruments.dart
 
   app:
     name: Flutter app (analyse, tests)

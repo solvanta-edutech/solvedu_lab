@@ -138,3 +138,15 @@ export function isFlammable(item: Item | undefined): boolean {
   const r = recordFor(item);
   return !!r && r.label.ghs_pictograms.includes("GHS02") && r.physical_state === "Liquid";
 }
+
+/**
+ * Mass of one solid portion, in grams, from the amount the engine adds and the molar mass
+ * on the inventory record (null when either is missing). Shown on the balance, 0.01 g.
+ */
+export function portionMassG(item: Item): number | null {
+  if (item.kind !== "solid") return null;
+  const r = recordFor(item);
+  const amounts = Object.values(item.dispense.adds);
+  if (!r || !(r.molecular_weight > 0) || amounts.length !== 1) return null;
+  return amounts[0] * r.molecular_weight;
+}

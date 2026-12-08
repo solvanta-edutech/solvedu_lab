@@ -5,7 +5,9 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 
 import '../bench/bench_painter.dart';
+import '../bench/instruments_card.dart';
 import '../engine/chem_engine.dart';
+import '../engine/instruments.dart';
 import '../engine/inventory.dart';
 import '../engine/lab_data.dart';
 import '../engine/lab_session.dart';
@@ -123,10 +125,15 @@ class _LabBenchState extends State<_LabBench>
   Inventory? _inventory;
   bool _burnerOn = false;
 
+  /// This session's measuring instruments (seeded, so the session can be replayed).
+  final InstrumentSet _instruments =
+      InstrumentSet(DateTime.now().millisecondsSinceEpoch % 1000000);
+
   @override
   void initState() {
     super.initState();
     _session = _newSession();
+    _log('instruments', {'seed': _instruments.seed});
     _ticker = createTicker(_onTick)..start();
     rootBundle.loadString(Inventory.assetPath).then((src) {
       if (mounted) setState(() => _inventory = Inventory.fromJsonString(src));
@@ -264,7 +271,11 @@ class _LabBenchState extends State<_LabBench>
       if (!mounted) return;
       _scene.pour = i / 12;
       if (i == 8) {
-        final ok = addItem(_vessel, item, _t);
+        final mass = _inventory?.portionMassG(item);
+        final ok = addItem(_vessel, item, _t,
+            shown: mass == null
+                ? null
+                : '${_instruments.balance.reading(mass)!.toStringAsFixed(2)} g on the balance');
         _log(ok ? 'pour' : 'warning',
             {'item': item.id, 'volumeMl': item.volumeMl, 'accepted': ok});
         if (!ok) {
@@ -439,6 +450,7 @@ class _LabBenchState extends State<_LabBench>
         _safetyCard(),
         _practicalCard(),
         _reagentCard(),
+        _instrumentsCard(),
         _readingsCard(),
         _testsCard(),
         _observationsCard(),
@@ -662,6 +674,48 @@ class _LabBenchState extends State<_LabBench>
     ]);
   }
 
+  String _thermometerText() {
+    final th = _instruments.thermometer.reading(_r.tempC);
+    return th == null ? 'off the scale' : '${th.toStringAsFixed(1)} °C';
+  }
+
+  /// Adds a measured volume from the pipette, cylinder or burette.
+  bool _deliver(LabItem item, double trueCm3, Delivery how, String? shown) {
+    if (_burnerOn && (_inventory?.isFlammable(item) ?? false)) {
+      setState(() {
+        _session.safetySlips++;
+        _vessel.note(_t, 'Stopped: ${_flameWarning(item)}', ObsKind.warning);
+        _log('flame-rule', {'item': item.id, 'blocked': true});
+      });
+      return false;
+    }
+    final quiet = how == Delivery.burette;
+    if (!quiet) {
+      _undo.add(_vessel.copy());
+      if (_undo.length > 30) _undo.removeAt(0);
+    }
+    final ok = addVolume(_vessel, item, trueCm3, _t, shown: shown, quiet: quiet);
+    if (!quiet) {
+      if (!ok) {
+        _undo.removeLast();
+      } else {
+        _checkPpe(item);
+      }
+    }
+    setState(() {});
+    return ok;
+  }
+
+  Widget _instrumentsCard() => _card('Measuring instruments (Class B glassware)', [
+        InstrumentsCard(
+          set: _instruments,
+          selected: labItemById(_selected ?? ''),
+          deliver: _deliver,
+          log: _log,
+          note: (text) => setState(() => _vessel.note(_t, text, ObsKind.info)),
+        ),
+      ]);
+
   Widget _readingsCard() {
     Widget tile(String k, String v) => Container(
           width: 150,
@@ -682,7 +736,7 @@ class _LabBenchState extends State<_LabBench>
     return _card('Readings', [
       Wrap(spacing: 6, runSpacing: 6, children: [
         tile('Volume', '${_r.volumeMl.toStringAsFixed(1)} mL'),
-        tile('Temperature', '${_r.tempC.toStringAsFixed(1)} °C'),
+        tile('Thermometer', _thermometerText()),
         // pH is NaN when the beaker holds a substance the engine does not model yet.
         tile('pH meter', !_r.hasLiquid ? '–' : _r.pH.isNaN ? 'not modelled' : _r.pH.toStringAsFixed(1)),
         tile('Colour', _r.hasLiquid ? _r.colourLabel : 'empty'),

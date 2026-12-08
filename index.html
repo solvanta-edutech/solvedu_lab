@@ -39,11 +39,39 @@
           <div id="selected" class="selected"></div>
           <button id="add" class="primary" disabled>Add to beaker</button>
         </section>
+        <section id="instruments">
+          <h2>Measuring instruments <span class="zone">Class B glassware</span></h2>
+          <div class="inst-row">
+            <select id="pip-size" aria-label="Pipette size"></select>
+            <button id="pip-go" title="Deliver the pipette's volume of the selected solution into the flask">Pipette into flask</button>
+          </div>
+          <div class="inst-row">
+            <select id="cyl-size" aria-label="Measuring cylinder size"></select>
+            <input id="cyl-vol" type="number" min="0" step="0.5" value="20" aria-label="Volume to measure, cm³" />
+            <button id="cyl-go">Measure &amp; pour</button>
+          </div>
+          <div class="burette">
+            <div id="bur-svg"></div>
+            <div class="bur-ctl">
+              <button id="bur-fill">Fill burette with selected solution</button>
+              <div class="row"><button id="bur-run">Open tap 1 s</button><button id="bur-drop">Add 1 drop</button></div>
+              <label class="bur-read">Burette reading / cm³ <input id="bur-read" inputmode="decimal" placeholder="0.00" autocomplete="off" /></label>
+              <div class="row"><button id="bur-init">Record initial</button><button id="bur-final">Record final</button></div>
+              <label class="hint"><input type="checkbox" id="bur-rough" /> This is the rough titration</label>
+              <p id="bur-hint" class="hint"></p>
+            </div>
+          </div>
+          <p id="bur-msg" class="hint" aria-live="polite"></p>
+          <table id="titr-table" class="titr"></table>
+          <p id="titr-sum" class="titr-sum"></p>
+          <div class="row"><button id="titr-clear">Clear results table</button></div>
+          <p class="hint">Burette ±0.10 cm³ (read to 0.05), pipette 25 cm³ ±0.06, cylinders ISO 4788 Class B, thermometer ±1 °C read to 0.5 °C, balance 0.01 g. Each item has its own small calibration error, like real glassware.</p>
+        </section>
         <section>
           <h2>2 · Readings</h2>
           <dl class="readings">
             <div><dt>Volume</dt><dd id="r-vol">0 mL</dd></div>
-            <div><dt>Temperature</dt><dd id="r-temp">25.0 °C</dd></div>
+            <div><dt>Thermometer</dt><dd id="r-temp">25.0 °C</dd></div>
             <div><dt>pH meter</dt><dd id="r-ph">–</dd></div>
             <div><dt>Colour</dt><dd id="r-col">empty</dd></div>
             <div><dt>Gas given off</dt><dd id="r-gas">none</dd></div>

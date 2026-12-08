@@ -1,12 +1,13 @@
 import "./style.css";
 import itemsJson from "./data/items.json";
 import dataJson from "./data/reactions.json";
-import { addItem, createVessel, gasTest, readings, step } from "./engine/chemistry";
+import { addItem, addVolume, createVessel, gasTest, readings, step } from "./engine/chemistry";
 import { Recorder } from "./engine/recorder";
 import type { Item, ReactionData, Vessel } from "./engine/types";
 import { PRACTICALS, stepContext, type TaskFlags } from "./features/practicals";
 import { GREEN_TIPS, INFO_TEXT, type GreenTally, type PPEKey } from "./features/safety";
-import { isFlammable, withInventory } from "./data/inventory";
+import { isFlammable, portionMassG, withInventory } from "./data/inventory";
+import { InstrumentPanel } from "./ui/instruments";
 import { LabScene } from "./scene/lab";
 import type { InfoKey } from "./scene/room";
 import { Panel } from "./ui/panel";
@@ -261,12 +262,35 @@ const add = async () => {
   panel.setBusy(true);
   snapshot();
   await scene.pour(item, () => {
-    const ok = addItem(vessel, item, data, t);
+    const mass = portionMassG(item);
+    const ok = addItem(vessel, item, data, t, mass !== null ? { shown: `${set.balance.reading(mass)!.toFixed(2)} g on the balance` } : {});
     recorder.log(t, ok ? "pour" : "warning", { item: item.id, volumeMl: item.dispense.volumeMl, accepted: ok });
     afterPour(item, ok);
   });
   panel.setBusy(false);
 };
+
+/* ---------- measuring instruments ---------- */
+const instruments = new InstrumentPanel(items, {
+  selectedItem: () => items.find((i) => i.id === selected),
+  deliver: (item, trueCm3, how, shown) => {
+    if (burnerOn && isFlammable(item)) {
+      safetySlips++;
+      note(`Stopped: ${flameWarning(item)}`, "warning");
+      renderPPE();
+      return false;
+    }
+    if (how !== "burette") snapshot();
+    const ok = addVolume(vessel, item, trueCm3, data, t, how === "burette" ? { quiet: true } : { shown });
+    if (how !== "burette") afterPour({ ...item, dispense: { ...item.dispense, volumeMl: trueCm3 } }, ok);
+    else if (ok) green.liquidMl += trueCm3;
+    return ok;
+  },
+  log: (type, detail) => recorder.log(t, type, detail),
+  note,
+});
+const set = instruments.set;
+recorder.log(0, "instruments", { seed: set.seed });
 
 const panel = new Panel(items, {
   select,
@@ -360,6 +384,8 @@ function loop(now: number) {
   if (uiAcc > 0.2) {
     uiAcc = 0;
     panel.update(r, vessel.observations);
+    const th = set.thermometer.reading(r.tempC);
+    $("r-temp").textContent = th === null ? "off the scale" : `${th.toFixed(1)} °C`;
   }
   if (taskAcc > 0.3) {
     taskAcc = 0;
