@@ -1,4 +1,6 @@
-# EduLabs Chemistry Bench (prototype v0.3: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.4: web + mobile app)
+
+[![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
 A browser-based chemistry bench for SHS practicals. Learners pick reagents, pour them into a beaker,
 watch the reaction, read the pH meter and thermometer, and test the gas. Built to run on modest
@@ -29,6 +31,23 @@ edulabs/
 ├── index.html, src/, tests/   web bench (TypeScript + Three.js)
 └── app/                       mobile app (Flutter)
 ```
+
+## CI/CD
+
+`.github/workflows/ci-cd.yml` runs on every push and pull request:
+
+| Job | What it checks |
+| --- | --- |
+| Web bench | `tsc --noEmit`, `npm test`, `npm run build` |
+| Chemical inventory in sync | Rebuilds the inventory from `chemicals/tools/batch1_data.py` and fails if the committed JSON (or its web and app copies) differs. Run `python3 chemicals/tools/check_in_sync.py` locally for the same check. |
+| Flutter app | `flutter analyze`, `flutter test` |
+
+On a push to `main`, once all three pass:
+
+- **GitHub Pages:** the web bench is deployed. One-time setting: Settings → Pages → Build and deployment → Source: **GitHub Actions**.
+- **Android APK:** built (debug-signed, for testing) and attached to the workflow run as a download for 30 days. The Android platform folder is generated in CI, since the repo keeps only `lib/`, `assets/` and `test/`.
+
+Python tool versions for the inventory are pinned in `chemicals/requirements.txt`.
 
 ## Architecture
 
@@ -138,7 +157,7 @@ until a chemistry teacher signs it off.
 ### Chemical inventory tooling (`chemicals/`)
 
 ```bash
-pip install trimesh pillow numpy
+pip install -r chemicals/requirements.txt
 python3 chemicals/tools/build_batch.py     # data/edulabs_chemicals.json, build/labels, build/models (GLB)
 python3 chemicals/tools/elevations.py      # previews/ front, side and rear design references
 python3 chemicals/tools/sync_to_apps.py    # copies everything into src/, public/ and app/assets/

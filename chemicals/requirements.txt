@@ -1,0 +1,5 @@
+# Pinned to the versions the committed inventory was generated with,
+# so CI rebuilds produce the same JSON.
+trimesh==5.2.2
+pillow==13.0.0
+numpy==2.5.3
