@@ -105,9 +105,12 @@ function disposeAndReset() {
 }
 
 /** Switch the working vessel (pours, pipettes, readings and observations follow it). */
+/** Is this vessel on your bench? */
+const haveVessel = (id: VesselId) => collected.has(id === "beaker" ? "beaker250" : "conical");
+
 function setActive(id: VesselId) {
-  if (id === "flask" && !collected.has("conical")) {
-    note("Collect a conical flask from the equipment store first.", "warning");
+  if (!haveVessel(id)) {
+    note(`Collect a ${id === "flask" ? "conical flask" : "250 cm³ beaker"} from the equipment store first.`, "warning");
     return;
   }
   if (id === activeId) return;
@@ -308,7 +311,12 @@ function hasInstrument(kind: "burette" | "pipette" | "cylinder" | "thermometer" 
 function renderTray() {
   const bottles = tray.filter(Boolean).length;
   hud.setTray(`On your bench: ${bottles}/6 stockroom bottles · ${collected.size} apparatus`);
-  scene.setRig({ burette: collected.has("burette"), flask: collected.has("conical"), tile: collected.has("tile") });
+  scene.setRig({ beaker: collected.has("beaker250"), burette: collected.has("burette"), flask: collected.has("conical"), tile: collected.has("tile") });
+  // If the working vessel is not on the bench, switch to one that is.
+  if (!haveVessel(activeId)) {
+    const other: VesselId = activeId === "beaker" ? "flask" : "beaker";
+    if (haveVessel(other)) setActive(other);
+  }
   scene.setActiveVessel(activeId);
   instruments.setAvailable({
     burette: hasInstrument("burette"),
@@ -357,6 +365,12 @@ function setBurner(on: boolean) {
 const add = async () => {
   if (!selected || scene.busy) return;
   const item = items.find((i) => i.id === selected)!;
+  if (!haveVessel(activeId)) {
+    const msg = "Your bench has no beaker or flask yet. Collect a 250 cm³ beaker from the equipment store.";
+    note(msg, "warning");
+    hud.flash(msg);
+    return;
+  }
   if (burnerOn && isFlammable(item)) {
     // Flame rule: block the pour and record a safety slip, as a teacher would stop the student.
     safetySlips++;
@@ -400,6 +414,10 @@ const instruments = new InstrumentPanel(items, {
         land();
       }
       return true;
+    }
+    if (!haveVessel(activeId)) {
+      note("Collect a beaker or conical flask from the equipment store to measure into.", "warning");
+      return false;
     }
     if (vessel.volumeMl + trueCm3 > vessel.capacityMl) {
       note(`The ${activeId === "flask" ? "flask" : "beaker"} would overflow. Nothing was added.`, "warning");

@@ -138,3 +138,26 @@ describe("tap-to-go routes", () => {
     expect(findPath(0, 0, 0, 8, PLAYER_R, boxes)).toBeNull();
   });
 });
+
+import { PRACTICALS, stepContext } from "../src/features/practicals";
+import type { LabEvent } from "../src/engine/recorder";
+
+describe("the beaker comes from the equipment store", () => {
+  it("is an apparatus item set up on your own bench", () => {
+    const b = apparatus.items.find((a) => a.id === "beaker250")!;
+    expect(b.category).toBe("volumetric");
+    expect(b.status).toBe("works");
+  });
+
+  it("every practical starts by collecting it", () => {
+    for (const p of Object.values(PRACTICALS)) expect(p.steps[0][0]).toMatch(/beaker/i);
+  });
+
+  it("has() follows collecting and returning", () => {
+    const ev = (type: string, item: string, t: number) => ({ t, type, detail: { item } }) as unknown as LabEvent;
+    const events = [ev("take-apparatus", "beaker250", 1)];
+    expect(stepContext({}, events, 0).has("beaker250")).toBe(true);
+    expect(stepContext({}, [...events, ev("return-apparatus", "beaker250", 2)], 0).has("beaker250")).toBe(false);
+    expect(stepContext({}, events, 0).has("conical")).toBe(false);
+  });
+});

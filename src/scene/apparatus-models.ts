@@ -111,6 +111,18 @@ const builders: Record<string, (size?: number) => THREE.Group> = {
     g.userData.height = 0.05;
     return g;
   },
+  beaker() {
+    const g = new THREE.Group();
+    g.add(lathe([[0, 0], [0.035, 0], [0.037, 0.003], [0.037, 0.09], [0.039, 0.093]]));
+    // pouring spout
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.012, 3), glass);
+    sp.rotation.z = Math.PI / 2;
+    sp.position.set(0.04, 0.088, 0);
+    g.add(sp);
+    ticks(g, 0.037, 0.02, 0.08, 4);
+    g.userData.height = 0.095;
+    return g;
+  },
   conical() {
     const g = new THREE.Group();
     g.add(lathe([[0, 0], [0.042, 0], [0.044, 0.005], [0.04, 0.03], [0.016, 0.1], [0.016, 0.135], [0.018, 0.14]]));

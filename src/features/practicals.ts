@@ -17,6 +17,8 @@ export interface StepCtx {
   flags: TaskFlags;
   poured: (itemId: string) => boolean;
   tested: (kind: "splint" | "limewater", word: string) => boolean;
+  /** Apparatus collected from the equipment store (at any time, not returned). */
+  has: (apparatusId: string) => boolean;
 }
 
 export interface Practical {
@@ -26,11 +28,15 @@ export interface Practical {
   done: string;
 }
 
+/** Every practical starts by fetching a beaker: the bench starts empty, as in a real lab. */
+const FETCH_BEAKER: [string, (c: StepCtx) => boolean] = ["Collect a 250 cm³ beaker from the equipment store", (c) => c.has("beaker250")];
+
 export const PRACTICALS: Record<string, Practical> = {
   carb: {
     name: "WASSCE: titrate sodium carbonate with 0.1 M HCl (two indicators)",
     aim: "Find both end points when sodium carbonate is neutralised by hydrochloric acid, and compare the acid needed.",
     steps: [
+      FETCH_BEAKER,
       ["Add one portion of anhydrous sodium carbonate", (c) => c.poured("na2co3")],
       ["Add distilled water to dissolve it", (c) => c.poured("water")],
       ["Add phenolphthalein (2–3 drops)", (c) => c.poured("phth")],
@@ -46,6 +52,7 @@ export const PRACTICALS: Record<string, Practical> = {
     name: "Which gas does magnesium give with acid?",
     aim: "Identify the gas made when magnesium reacts with dilute hydrochloric acid.",
     steps: [
+      FETCH_BEAKER,
       ["Pour hydrochloric acid into the beaker", (c) => c.poured("hcl")],
       ["Add magnesium ribbon", (c) => c.poured("mg")],
       ["Observe effervescence (bubbles)", (c) => !!c.flags.bubbles],
@@ -57,6 +64,7 @@ export const PRACTICALS: Record<string, Practical> = {
     name: "Test for carbon dioxide",
     aim: "Show that marble chips (calcium carbonate) give carbon dioxide with acid.",
     steps: [
+      FETCH_BEAKER,
       ["Pour hydrochloric acid into the beaker", (c) => c.poured("hcl")],
       ["Add marble chips", (c) => c.poured("caco3")],
       ["Observe effervescence", (c) => !!c.flags.bubbles],
@@ -68,6 +76,7 @@ export const PRACTICALS: Record<string, Practical> = {
     name: "Neutralise an alkali",
     aim: "Use an indicator to see when an acid exactly neutralises an alkali, and notice the temperature.",
     steps: [
+      FETCH_BEAKER,
       ["Pour sodium hydroxide into the beaker", (c) => c.poured("naoh")],
       ["Add phenolphthalein indicator", (c) => c.poured("phth")],
       ["See the solution turn pink (alkaline)", (c) => !!c.flags.pink],
@@ -80,6 +89,7 @@ export const PRACTICALS: Record<string, Practical> = {
     name: "Make a precipitate",
     aim: "Mix two solutions to form an insoluble solid.",
     steps: [
+      FETCH_BEAKER,
       ["Pour copper(II) sulfate into the beaker", (c) => c.poured("cuso4")],
       ["Add sodium hydroxide", (c) => c.poured("naoh")],
       ["Observe the pale blue precipitate", (c) => !!c.flags.precip],
@@ -90,6 +100,7 @@ export const PRACTICALS: Record<string, Practical> = {
     name: "Displacement reaction",
     aim: "Show that magnesium is more reactive than copper.",
     steps: [
+      FETCH_BEAKER,
       ["Pour copper(II) sulfate into the beaker", (c) => c.poured("cuso4")],
       ["Add magnesium ribbon", (c) => c.poured("mg")],
       ["Observe a reddish-brown copper coating", (c) => !!c.flags.copper],
@@ -104,5 +115,13 @@ export function stepContext(flags: TaskFlags, events: LabEvent[], startIdx: numb
     flags,
     poured: (id) => since.some((e) => e.type === "pour" && e.detail.item === id && e.detail.accepted),
     tested: (kind, word) => since.some((e) => e.type === "test" && e.detail.test === kind && String(e.detail.result).includes(word)),
+    has: (id) => {
+      let held = false;
+      for (const e of events) {
+        if (e.type === "take-apparatus" && e.detail.item === id) held = true;
+        if (e.type === "return-apparatus" && e.detail.item === id) held = false;
+      }
+      return held;
+    },
   };
 }

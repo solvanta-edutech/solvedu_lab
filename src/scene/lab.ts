@@ -459,6 +459,9 @@ export class LabScene {
 
   /** The default view of your bench, or of the titration rig when you work in the flask. */
   private benchCam(): [THREE.Vector3, THREE.Vector3] {
+    if (this.activeVessel === "flask" && this.rig.flask.visible && !this.beaker.visible) {
+      return [this.toWorld(RIG_POS.x + 1.4, 2.0, RIG_POS.z + 4.8), this.toWorld(RIG_POS.x + 0.6, 1.0, RIG_POS.z - 0.1)];
+    }
     if (this.activeVessel === "flask" && this.rig.flask.visible) {
       return [this.toWorld(RIG_POS.x + 0.9, 2.4, RIG_POS.z + 4.4), this.toWorld(RIG_POS.x, 1.25, RIG_POS.z - 0.1)];
     }
@@ -521,8 +524,10 @@ export class LabScene {
   }
 
   /** Show the rig parts that have been collected. */
-  setRig(p: { burette: boolean; flask: boolean; tile: boolean }) {
+  setRig(p: { beaker: boolean; burette: boolean; flask: boolean; tile: boolean }) {
     this.rig.setParts(p);
+    this.beaker.visible = p.beaker;
+    this.activeRing.visible = p.beaker && p.flask;
   }
 
   /** Choose the working vessel (pours, pipettes and readings go here). */
@@ -532,7 +537,7 @@ export class LabScene {
     const at = id === "beaker" ? BEAKER_POS : RIG_POS;
     this.activeRing.position.set(at.x, 0.004, at.z);
     this.activeRing.scale.setScalar(id === "beaker" ? 1 : 0.42);
-    this.activeRing.visible = this.rig.flask.visible; // only needed when there is a choice
+    this.activeRing.visible = this.rig.flask.visible && this.beaker.visible; // only needed when there is a choice
     if (changed && this.mode === "bench" && !this.benchView) {
       const [pos, target] = this.benchCam();
       this.startTween(pos, target);

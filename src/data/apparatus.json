@@ -7,6 +7,9 @@
     { "id": "separation", "name": "Separation & organic" }
   ],
   "items": [
+    { "id": "beaker250", "name": "Beaker, 250 cm³", "category": "volumetric", "model": "beaker", "status": "works",
+      "use": "General container for mixing, dissolving and reactions. Its marks are only rough guides (about ±5 %): measure volumes with a cylinder, pipette or burette.",
+      "safety": "Check for chips and cracks. Use tongs or a heat-proof glove on a hot beaker; never heat it empty." },
     { "id": "burette", "name": "Burette, 50 cm³, on retort stand", "category": "volumetric", "model": "burette", "status": "works", "instrument": "burette",
       "use": "Delivers a variable, accurately known volume in a titration. Read the bottom of the meniscus (top for dark solutions) to 0.05 cm³.",
       "safety": "Fill below eye level with a small funnel, then remove the funnel. Clamp it vertical; never fill it while it is clamped above your head." },
