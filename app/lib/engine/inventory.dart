@@ -4,7 +4,7 @@ import 'lab_data.dart';
 
 /// EduLabs chemical inventory (Batch 1): the verified label, GHS hazards,
 /// PPE and first aid for each bottle. Read from
-/// `assets/chemicals/chemicals_batch1.json`, the same file the web bench uses.
+/// `assets/chemicals/chemicals_inventory.json`, the same file the web bench uses.
 
 class Statement {
   const Statement(this.code, this.text);
@@ -16,6 +16,7 @@ class ChemicalRecord {
   const ChemicalRecord({
     required this.id,
     required this.name,
+    required this.physicalState,
     required this.concentration,
     required this.cas,
     required this.containerType,
@@ -36,6 +37,9 @@ class ChemicalRecord {
 
   final String id;
   final String name;
+
+  /// Solid, Liquid or Gas, from the inventory record.
+  final String physicalState;
   final String concentration;
   final String cas;
   final String containerType;
@@ -55,8 +59,10 @@ class ChemicalRecord {
   final String disposal;
   final List<String> mistakes;
 
-  /// GHS02 (flame) on the label: keep away from ignition sources (P210).
-  bool get flammable => pictograms.contains('GHS02');
+  /// Flammable liquid: GHS02 (flame) on the label and liquid contents, so vapour
+  /// can reach a flame (P210). Flammable solids such as magnesium ribbon are
+  /// excluded: burning a short piece held in tongs is a standard practical.
+  bool get flammable => pictograms.contains('GHS02') && physicalState == 'Liquid';
 
   /// Hazard line used on the bench and by the PPE check.
   String? get hazardLine => hazards.isEmpty
@@ -76,6 +82,7 @@ class ChemicalRecord {
     return ChemicalRecord(
       id: j['chemical_id'] as String,
       name: j['chemical_name'] as String,
+      physicalState: j['physical_state'] as String,
       concentration: j['concentration'] as String,
       cas: j['cas_number'] as String,
       containerType: container['container_type'] as String,
@@ -102,7 +109,7 @@ class ChemicalRecord {
 class Inventory {
   Inventory(this._byId);
 
-  static const assetPath = 'assets/chemicals/chemicals_batch1.json';
+  static const assetPath = 'assets/chemicals/chemicals_inventory.json';
 
   final Map<String, ChemicalRecord> _byId;
 

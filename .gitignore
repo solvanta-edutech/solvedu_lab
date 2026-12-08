@@ -3,3 +3,5 @@ dist/
 .DS_Store
 app/.dart_tool/
 app/build/
+chemicals/build/
+chemicals/tools/__pycache__/

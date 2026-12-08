@@ -992,6 +992,12 @@ class _SafetySheet extends StatelessWidget {
         Text('${r.concentration} · CAS ${r.cas} · ${r.containerType}, ${r.material}',
             style: small.copyWith(color: LabColors.muted)),
         Text('PPE: ${r.ppe.join(', ')}', style: small),
+        const SizedBox(height: 6),
+        OutlinedButton.icon(
+          onPressed: () => _showLabel(context, r),
+          icon: const Icon(Icons.zoom_in),
+          label: const Text('Read the bottle label'),
+        ),
         Theme(
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
@@ -1001,9 +1007,13 @@ class _SafetySheet extends StatelessWidget {
             title: Text('Label and safety sheet (${r.id})',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: LabColors.accent)),
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: Image.asset(r.labelAsset, semanticLabel: 'Bottle label for ${r.name}'),
+              GestureDetector(
+                onTap: () => _showLabel(context, r),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Image.asset(r.labelAsset,
+                      semanticLabel: 'Bottle label for ${r.name} (tap to enlarge)'),
+                ),
               ),
               if (r.precautions.isNotEmpty) ...[
                 const SizedBox(height: 6),
@@ -1025,4 +1035,51 @@ class _SafetySheet extends StatelessWidget {
       ],
     );
   }
+}
+
+
+/// Full-screen label viewer: pinch to zoom up to 8× on the 4096 px label.
+void _showLabel(BuildContext context, ChemicalRecord r) {
+  showDialog<void>(
+    context: context,
+    barrierColor: const Color(0xEB0A1018),
+    builder: (ctx) => Dialog.fullscreen(
+      backgroundColor: const Color(0xFF0A1018),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text('${r.id} label · pinch to zoom, drag to move',
+                      style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close, color: Colors.white),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: InteractiveViewer(
+              minScale: 1,
+              maxScale: 8,
+              constrained: true,
+              boundaryMargin: const EdgeInsets.all(80),
+              child: Center(
+                child: Image.asset(
+                  r.labelAsset,
+                  filterQuality: FilterQuality.high,
+                  semanticLabel: 'Bottle label for ${r.name}',
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

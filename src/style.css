@@ -119,3 +119,17 @@ textarea{width:100%;min-height:110px;font:inherit;font-size:14px;padding:8px;bor
 .sheet summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--accent); }
 .label-img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; }
 .good { color: #15803d; }
+
+/* Label close-up button and full-size label viewer */
+.read-label { width: 100%; margin: 2px 0 8px; padding: 8px 10px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 8px; font-weight: 600; cursor: pointer; }
+.read-label[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.label-img { cursor: zoom-in; }
+#lightbox { position: fixed; inset: 0; z-index: 1000; background: rgba(10, 16, 24, .92); display: flex; flex-direction: column; }
+#lightbox[hidden] { display: none; }
+#lightbox .lb-bar { display: flex; gap: 8px; align-items: center; padding: 10px 12px; color: #fff; }
+#lightbox .lb-bar button { padding: 8px 12px; border-radius: 8px; border: 0; font-weight: 600; cursor: pointer; }
+#lightbox .lb-hint { flex: 1; font-size: 13px; opacity: .8; }
+#lightbox .lb-scroll { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 0 12px 12px; }
+#lightbox .lb-scroll img { display: block; width: 100%; height: auto; background: #fff; border-radius: 6px; }
+#lightbox.full .lb-scroll img { width: 4096px; max-width: none; }
+@media (max-width: 700px) { #lightbox .lb-scroll img { width: 260%; } #lightbox .lb-hint { display: none; } }

@@ -96,7 +96,7 @@ until a chemistry teacher signs it off.
 
 ## v0.3: chemical inventory, Batch 1
 
-- 7 bottles come from the EduLabs chemical inventory (`src/data/chemicals_batch1.json`, CHEM-0001 to CHEM-0007):
+- Bottles come from the EduLabs chemical inventory (`src/data/chemicals_inventory.json`, CHEM-0001 to CHEM-0013):
   real container models, GHS labels, and a label and safety sheet in the side panel when you pick one.
 - Models are in `public/chemicals/models/` as self-contained glTF JSON (`.gltf.json`), because the artifact
   host does not serve `.glb`. The original GLBs are in the inventory asset bundle.
@@ -110,5 +110,28 @@ until a chemistry teacher signs it off.
   is not simulated yet.
 - The Flutter app (`app/`) has the same changes: Batch 1 reagents, carbonate model, drop counting, the
   carbonate practical, the burner and flame rule, and the GHS safety sheet (pictograms, label image, first aid)
-  read from `app/assets/chemicals/chemicals_batch1.json`. That file must stay identical to
-  `src/data/chemicals_batch1.json`; `npm test` checks this.
+  read from `app/assets/chemicals/chemicals_inventory.json`. That file must stay identical to
+  `src/data/chemicals_inventory.json`; `npm test` checks this.
+
+## v0.4: every bench reagent verified, readable labels
+
+- Batch 1b brings the six original bench reagents into the inventory: HCl 1.0 M (CHEM-0008), NaOH 1.0 M
+  (CHEM-0009), copper(II) sulphate 0.5 M (CHEM-0010), magnesium ribbon (CHEM-0011), marble chips
+  (CHEM-0012) and universal indicator pH 4–10 (CHEM-0013). Each has a GHS label checked against supplier
+  SDSs, its own container model, and a safety sheet. Every bottle on the bench is now an inventory record.
+- Labels are 4096 × 1280 px (twice the previous resolution) with anisotropic filtering, so the small print
+  stays sharp up close. On the web, pick a bottle and tap "Read the label on the bottle" for a close-up, or tap
+  the label image for a full-size viewer. In the app, "Read the bottle label" opens a pinch-to-zoom viewer.
+- The flame rule now covers flammable liquids (phenolphthalein, universal indicator). Magnesium ribbon is a
+  flammable solid but is burned in tongs in a standard practical, so it is not blocked.
+
+### Chemical inventory tooling (`chemicals/`)
+
+```bash
+pip install trimesh pillow numpy
+python3 chemicals/tools/build_batch.py     # data/edulabs_chemicals.json, build/labels, build/models (GLB)
+python3 chemicals/tools/elevations.py      # previews/ front, side and rear design references
+python3 chemicals/tools/sync_to_apps.py    # copies everything into src/, public/ and app/assets/
+npm test                                   # checks web and app inventories match
+```
+`chemicals/tools/batch1_data.py` is the single source of truth for every record.

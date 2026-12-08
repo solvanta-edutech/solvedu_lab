@@ -177,10 +177,11 @@ describe("Batch 1 titration set", () => {
   });
 
   it("every Batch 1 bottle links to an inventory record", async () => {
-    const inv = (await import("../src/data/chemicals_batch1.json")).default as { chemicals: { chemical_id: string }[] };
+    const inv = (await import("../src/data/chemicals_inventory.json")).default as { chemicals: { chemical_id: string }[] };
     const ids = new Set(inv.chemicals.map((c) => c.chemical_id));
     const linked = items.filter((i) => i.chemId);
-    expect(linked.length).toBe(7);
+    expect(linked.length).toBe(13);
+    expect(linked.length).toBe(items.length); // every bench bottle is now an inventory record
     for (const i of linked) expect(ids.has(i.chemId!)).toBe(true);
   });
 });

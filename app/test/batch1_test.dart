@@ -97,11 +97,12 @@ void main() {
 
   group('inventory link and flame rule', () {
     final inv = Inventory.fromJsonString(
-        File('assets/chemicals/chemicals_batch1.json').readAsStringSync());
+        File('assets/chemicals/chemicals_inventory.json').readAsStringSync());
 
     test('every Batch 1 item links to a record and its hazard line matches the label', () {
       final linked = labItems.where((i) => i.chemId != null).toList();
-      expect(linked.length, 7);
+      expect(linked.length, 13);
+      expect(linked.length, labItems.length); // every bench reagent is an inventory record
       for (final i in linked) {
         final r = inv.forItem(i);
         expect(r, isNotNull, reason: i.id);
@@ -109,8 +110,10 @@ void main() {
       }
     });
 
-    test('only phenolphthalein carries the flame pictogram (P210 rule)', () {
-      expect(labItems.where(inv.isFlammable).map((i) => i.id).toList(), ['phth']);
+    test('flame rule covers flammable liquids, not magnesium ribbon (P210)', () {
+      expect(labItems.where(inv.isFlammable).map((i) => i.id).toList()..sort(), ['phth', 'univ']);
+      expect(inv.forItem(labItemById('mg'))!.pictograms, contains('GHS02'));
+      expect(inv.isFlammable(labItemById('mg')), isFalse);
     });
 
     test('label and pictogram assets exist', () {

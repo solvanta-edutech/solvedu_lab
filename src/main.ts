@@ -213,6 +213,7 @@ const select = (id: string) => {
   scene.setSelected(selected);
   panel.setSelected(selected);
   recorder.log(t, "select", { item: selected });
+  if (scene.labelFocused) scene.unfocusLabel();
   const item = items.find((i) => i.id === id);
   if (burnerOn && isFlammable(item)) note(flameWarning(item!), "warning");
 };
@@ -266,6 +267,15 @@ const panel = new Panel(items, {
     recorder.log(t, "test", { test: kind, result });
   },
   reset: disposeAndReset,
+  readLabel: () => {
+    if (scene.labelFocused) {
+      scene.unfocusLabel();
+      panel.setLabelFocus(false);
+    } else if (selected && scene.focusLabel(selected)) {
+      panel.setLabelFocus(true);
+      recorder.log(t, "read-label", { item: selected });
+    }
+  },
   exportLog: async () => {
     // Downloads are blocked in some embedded viewers, so also copy the log to the clipboard.
     const json = JSON.stringify(recorder.toJSON(), null, 2);

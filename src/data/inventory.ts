@@ -1,7 +1,7 @@
 // EduLabs chemical inventory: links bench items to their verified records
 // (label, GHS hazards, PPE, first aid, 3D model) from the inventory JSON.
 
-import inventoryJson from "./chemicals_batch1.json";
+import inventoryJson from "./chemicals_inventory.json";
 import type { Item } from "../engine/types";
 
 export interface Statement {
@@ -18,6 +18,8 @@ export interface ChemicalRecord {
   molecular_weight: number;
   concentration: string;
   appearance: string;
+  physical_state: string;
+  batch: string;
   container: { container_type: string; material: string; capacity_ml: number; asset_id: string };
   label: {
     texture: string;
@@ -62,7 +64,12 @@ export function withInventory(items: Item[]): Item[] {
   });
 }
 
-/** True when the bottle's GHS label carries the flame pictogram (GHS02): keep away from ignition sources (P210). */
+/**
+ * True for a flammable liquid: the GHS label carries the flame pictogram (GHS02) and the
+ * contents are liquid, so vapour can reach a flame (P210). Flammable solids such as
+ * magnesium ribbon are excluded: burning a short piece held in tongs is a standard practical.
+ */
 export function isFlammable(item: Item | undefined): boolean {
-  return !!recordFor(item)?.label.ghs_pictograms.includes("GHS02");
+  const r = recordFor(item);
+  return !!r && r.label.ghs_pictograms.includes("GHS02") && r.physical_state === "Liquid";
 }
