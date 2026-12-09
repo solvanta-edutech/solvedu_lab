@@ -38,6 +38,40 @@ export class Immersive {
     });
     this.watchObservations();
     this.setupFullscreen();
+    // Backpack: while walking the dock stays out of view (minimal HUD); Tab or I opens it.
+    document.addEventListener("keydown", (e) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, textarea, select")) return;
+      if ((e.key === "Tab" || e.key.toLowerCase() === "i") && document.body.classList.contains("walking")) {
+        e.preventDefault();
+        if (document.pointerLockElement) document.exitPointerLock();
+        document.body.classList.toggle("backpack");
+        this.refreshHints();
+      }
+    });
+    $("bag-btn").onclick = () => {
+      document.body.classList.toggle("backpack");
+      this.refreshHints();
+    };
+    new MutationObserver(() => this.refreshHints()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    this.refreshHints();
+  }
+
+  private hintText = "";
+  /** Key hints along the bottom, like a game's control strip. */
+  refreshHints() {
+    const fine = window.matchMedia("(pointer: fine)").matches;
+    const walking = document.body.classList.contains("walking");
+    const locked = !!document.pointerLockElement;
+    const k = (key: string, what: string) => `<span><kbd>${key}</kbd>${what}</span>`;
+    let html = "";
+    if (!fine) html = walking ? "Drag to look · stick to move · look at something to use it" : "";
+    else if (walking)
+      html = (locked ? k("Esc", "free the mouse") : k("Click", "look around")) + k("WASD", "move") + k("E", "use") + k("F", "inspect") + k("Tab", "backpack");
+    else html = k("Click", "use what you point at") + k("Q", "step back from the bench") + k("Esc", "close a card");
+    if (html === this.hintText) return;
+    this.hintText = html;
+    $("keys").innerHTML = html;
   }
 
   /** Show one card (closing any other). */

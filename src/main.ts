@@ -779,6 +779,37 @@ const scene = new LabScene(
 );
 scene.onTool = (tool) => ui.toggle(tool);
 
+/* ---------- first-person interaction: E takes or puts back, F inspects ---------- */
+scene.describeWorld = (kind, id) => {
+  if (kind === "stock") {
+    const item = items.find((i) => i.id === id);
+    return { name: item?.name ?? id, verb: onTray(id) ? "Put back on the shelf" : "Take to my bench" };
+  }
+  const a = APPARATUS.find((x) => x.id === id);
+  return { name: a?.name ?? id, verb: collected.has(id) ? "Return to the store" : "Collect for my bench" };
+};
+scene.onWorldTake = (kind, id) => {
+  ui.mute(); // the pick-up notification says it; no second toast
+  if (kind === "stock") {
+    const name = items.find((i) => i.id === id)?.name ?? id;
+    if (onTray(id)) {
+      returnStock(id);
+      scene.ix.notify(`${name} put back`, "↩");
+    } else if (takeStock(id)) scene.ix.notify(`${name} → your bench tray`);
+  } else {
+    const name = APPARATUS.find((x) => x.id === id)?.name ?? id;
+    if (collected.has(id)) {
+      returnApparatus(id);
+      scene.ix.notify(`${name} returned`, "↩");
+    } else {
+      takeApparatus(id);
+      if (collected.has(id)) scene.ix.notify(`${name} → your side bench`);
+    }
+  }
+  hud.hideCard();
+};
+scene.onLookLock = () => ui.refreshHints();
+
 scene.onBeaker = () => (activeId === "beaker" ? void add() : setActive("beaker"));
 scene.onFlask = () => (activeId === "flask" ? void add() : setActive("flask"));
 scene.onTube = (k) => {
