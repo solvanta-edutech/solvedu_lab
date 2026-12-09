@@ -10,6 +10,8 @@ import type { LabEvent } from "../engine/recorder";
 import { InstrumentSet, summariseTitration, titreOf, type TitrationRow } from "../engine/instruments";
 
 export interface InstrumentHooks {
+  /** Optional: show a message where the learner is looking (the cards are often closed). */
+  say?: (text: string) => void;
   selectedItem(): Item | undefined;
   /** Add a true volume of a liquid to the flask; returns false if refused (e.g. overflow). */
   deliver(item: Item, trueCm3: number, how: "pipette" | "cylinder" | "burette", shown?: string): boolean;
@@ -86,6 +88,7 @@ export class InstrumentPanel {
 
   private msg(text: string) {
     $("bur-msg").textContent = text;
+    this.hooks.say?.(text);
   }
 
   /** Enable only what has been collected; otherwise point to the equipment store. */
@@ -162,6 +165,56 @@ export class InstrumentPanel {
 
   private run() {
     this.deliverFromBurette(this.set.burette.run(1), "run");
+  }
+
+  /* ---------- hands-on use (equipment in the 3D bench, no buttons) ---------- */
+
+  /** Fill the burette from a bottle held over it. */
+  fillWith(item: Item): boolean {
+    if (!this.avail.burette) return this.msg("Collect a burette from the equipment store first."), false;
+    if (item.kind !== "liquid") return this.msg(`${item.name} is not a solution: it cannot go in a burette.`), false;
+    this.set.burette.fill(item.id);
+    this.pendingInitial = null;
+    this.announced = false;
+    this.msg(`Burette rinsed and filled with ${item.name}. Look at the scale at eye level and record the initial reading.`);
+    this.hooks.log("burette-fill", { item: item.id, how: "hands" });
+    this.drawBurette();
+    return true;
+  }
+
+  /** Let the open tap run for `seconds` at the burette's rated flow (held open in 3D). Returns the volume delivered. */
+  runFor(seconds: number): number {
+    if (!this.avail.burette || !this.avail.flask) return 0;
+    const v = this.set.burette.run(seconds);
+    if (v > 0) this.deliverFromBurette(v, "run");
+    else if (this.set.burette.itemId) this.msg("The burette is empty: refill it before you go on.");
+    return v;
+  }
+
+  /** True while a titration is open: initial reading recorded, final not yet. */
+  get awaitingFinal(): boolean {
+    return this.pendingInitial !== null;
+  }
+
+  get buretteFilled(): boolean {
+    return !!this.set.burette.itemId;
+  }
+
+  /** Record a burette reading typed at eye level: the first is the initial, the next the final. The first titre is the rough one. */
+  recordReading(text: string): string {
+    $<HTMLInputElement>("bur-read").value = text;
+    if (this.pendingInitial !== null && this.rows.length === 0) $<HTMLInputElement>("bur-rough").checked = true;
+    this.record(this.pendingInitial === null ? "initial" : "final");
+    return $("bur-msg").textContent ?? "";
+  }
+
+  /** The titration results table, for the notebook. */
+  get resultsHtml(): string {
+    return `<table class="titr">${$("titr-table").innerHTML}</table><p class="small">${$("titr-sum").textContent ?? ""}</p>`;
+  }
+
+  get rowsCount(): number {
+    return this.rows.length;
   }
 
   /** Tap on the burette in 3D: one drop. */

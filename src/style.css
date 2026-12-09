@@ -384,3 +384,39 @@ body.immersive #hud-help { display: none !important; }
 body.immersive #stage { height: auto; flex: none; }
 @media (max-width: 760px) { body.immersive .fs-btn { right: 150px; } }
 @media (max-height: 520px) { body.immersive .readout { bottom: 78px; } body.immersive .ix-touch { bottom: 70px; } }
+
+/* ---------- hands-on bench: fewer buttons ---------- */
+/* The dock and the room buttons live in the backpack (🎒 or Tab) in every mode. */
+body.immersive:not(.backpack) .dock { display: none; }
+body.immersive:not(.backpack) .hud-go, body.immersive .hud-place { display: none; }
+body.immersive .bag-btn { display: grid; place-items: center; position: absolute; z-index: 15; right: 12px; bottom: 12px; width: 52px; height: 52px; border-radius: 50%; border: none; background: rgba(255,255,255,.92); font-size: 24px; box-shadow: 0 3px 12px rgba(0,0,0,.3); cursor: pointer; }
+body.immersive.backpack .bag-btn { background: #2f7fe0; bottom: 78px; }
+body.immersive .hud-tray { bottom: 14px; right: 74px; }
+body.immersive:not(.backpack) .keys { bottom: 14px; }
+body.immersive .guide { top: 52px; }
+body.immersive.backpack .guide { top: 92px; }
+
+/* what is in your hand */
+.hand { display: none; }
+body.immersive .hand:not([hidden]) { display: flex; align-items: center; gap: 10px; position: absolute; z-index: 16; left: 50%; transform: translateX(-50%); bottom: 50px;
+  max-width: min(640px, calc(100% - 150px)); padding: 9px 10px 9px 16px; border-radius: 14px; background: rgba(12,18,24,.86); color: #fff; font-size: 14px; line-height: 1.35;
+  box-shadow: 0 6px 22px rgba(0,0,0,.35); animation: card-in .16s ease-out; }
+.hand span span { opacity: .78; }
+.hand .big { font-size: 18px; color: #ffd36b; }
+.hand-x { flex: none; min-width: 34px; min-height: 34px; border: none; border-radius: 50%; background: rgba(255,255,255,.16); color: #fff; font-size: 15px; cursor: pointer; }
+body.immersive.backpack .hand { bottom: 120px; }
+
+/* eye-level burette reading */
+.readpop { display: none; }
+body.immersive .readpop:not([hidden]) { display: block; position: absolute; z-index: 18; right: 16px; top: 50%; transform: translateY(-50%); width: min(280px, calc(100% - 32px));
+  padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.97); box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+.rp-head { display: flex; justify-content: space-between; align-items: center; }
+.rp-head .hand-x { background: #eef2f6; color: #222; }
+.rp-hint { margin: 4px 0; font-size: 12.5px; color: var(--muted); }
+.rp-row { display: flex; align-items: center; gap: 6px; margin: 8px 0 2px; }
+.rp-row input { width: 100px; font-size: 20px; padding: 6px 8px; border: 1.5px solid #9ab; border-radius: 8px; }
+.rp-row button { margin-left: auto; padding: 8px 14px; border: none; border-radius: 8px; background: #2f7fe0; color: #fff; font-weight: 600; cursor: pointer; }
+@media (max-width: 760px) {
+  body.immersive .hand:not([hidden]) { bottom: 74px; max-width: calc(100% - 20px); font-size: 13px; }
+  body.immersive .readpop:not([hidden]) { top: auto; bottom: 80px; transform: none; right: 10px; left: 10px; width: auto; }
+}

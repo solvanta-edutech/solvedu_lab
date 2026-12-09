@@ -42,7 +42,7 @@ export class Immersive {
     document.addEventListener("keydown", (e) => {
       const t = e.target as HTMLElement | null;
       if (t?.closest?.("input, textarea, select")) return;
-      if ((e.key === "Tab" || e.key.toLowerCase() === "i") && document.body.classList.contains("walking")) {
+      if (e.key === "Tab" || e.key.toLowerCase() === "i") {
         e.preventDefault();
         if (document.pointerLockElement) document.exitPointerLock();
         document.body.classList.toggle("backpack");
@@ -65,10 +65,10 @@ export class Immersive {
     const locked = !!document.pointerLockElement;
     const k = (key: string, what: string) => `<span><kbd>${key}</kbd>${what}</span>`;
     let html = "";
-    if (!fine) html = walking ? "Drag to look · stick to move · look at something to use it" : "";
+    if (!fine) html = walking ? "Drag to look · stick to move · look at something to use it" : "Tap to pick up and use · hold the burette tap to let it run";
     else if (walking)
       html = (locked ? k("Esc", "free the mouse") : k("Click", "look around")) + k("WASD", "move") + k("E", "use") + k("F", "inspect") + k("Tab", "backpack");
-    else html = k("Click", "use what you point at") + k("Q", "step back from the bench") + k("Esc", "close a card");
+    else html = k("Click", "pick up · pour · use") + k("Hold", "burette tap to run") + k("Tab", "backpack") + k("Q", "step back");
     if (html === this.hintText) return;
     this.hintText = html;
     $("keys").innerHTML = html;

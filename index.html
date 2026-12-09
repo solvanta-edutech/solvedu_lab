@@ -193,6 +193,13 @@
       <button class="readout" id="readout" title="Open readings for the vessel you are working in"></button>
       <div class="toast" id="toast" aria-live="polite" hidden></div>
       <div class="keys" id="keys" aria-hidden="true"></div>
+      <div class="hand" id="hand" hidden role="status" aria-live="polite"><span id="hand-text"></span><button id="hand-x" class="hand-x" title="Put it down">✕</button></div>
+      <form class="readpop" id="readpop" hidden>
+        <div class="rp-head"><b id="readpop-what">Initial reading</b><button type="button" id="readpop-x" class="hand-x" title="Back to the bench">✕</button></div>
+        <p class="rp-hint" id="readpop-hint"></p>
+        <div class="rp-row"><input id="readpop-in" inputmode="decimal" autocomplete="off" placeholder="e.g. 0.50" aria-label="Burette reading in cm³" /><span>cm³</span><button type="submit">Record</button></div>
+        <p class="rp-hint">Two decimal places, ending in 0 or 5.</p>
+      </form>
       <button class="fs-btn" id="fs-btn" title="Full screen">⛶</button>
       <button class="bag-btn" id="bag-btn" title="Backpack: your lab tools (Tab)">🎒</button>
     </main>
