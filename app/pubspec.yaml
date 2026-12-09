@@ -1,7 +1,7 @@
 name: edulabs_app
 description: EduLabs Chemistry Bench, the mobile app version of the EduLabs web bench.
 publish_to: none
-version: 0.3.0+2
+version: 0.14.0+3
 
 environment:
   sdk: ^3.8.0
@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   shared_preferences: ^2.3.0
+  webview_flutter: ^4.13.0
 
 dev_dependencies:
   flutter_test:
@@ -22,3 +23,7 @@ flutter:
     - assets/chemicals/
     - assets/chemicals/pictograms/
     - assets/chemicals/labels/
+    # The built web lab (3D building and bench), copied in by tool/sync_web.sh.
+    - assets/web/
+    - assets/web/assets/
+    - assets/web/chemicals/models/

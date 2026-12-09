@@ -10,6 +10,22 @@ import { World, type InfoKey } from "./world";
 import { Walker } from "./walk";
 import { FLASK_H, TitrationRig, type VesselLook } from "./titration-rig";
 import { makeApparatus, setScreenText } from "./apparatus-models";
+import { InteractOverlay, type Focus } from "./interact";
+
+const INFO_NAMES: Record<InfoKey, string> = {
+  eyewash: "Eyewash station",
+  extinguisher: "Fire extinguisher",
+  blanket: "Fire blanket",
+  firstaid: "First aid kit",
+  exit: "Emergency exit",
+  fume: "Fume cupboard",
+  notebook: "Lab notebook",
+  shower: "Safety shower",
+};
+/** How far you can reach while walking (metres from the eye). */
+const REACH = 2.4;
+const BENCH_REACH = 3.2;
+const GLINT_RANGE = 6.5;
 import { TUBE_H, TubeRack, type TubeLook } from "./tube-rack";
 import { BENCH_ORIGIN, BENCH_SCALE, colliders, roomAt, SPOTS, type RoomId } from "./layout";
 
@@ -126,6 +142,18 @@ export class LabScene {
   onTube: (k: number) => void = () => {};
   /** A tap on a piece of bench kit that has its own controls (hot plate, bath, meter probes, tube rack). */
   onTool: (tool: ToolKey) => void = () => {};
+  /** Name and main action for a stockroom bottle or store item (main knows what is already on the bench). */
+  describeWorld: (kind: "stock" | "apparatus", id: string) => { name: string; verb: string } = (_k, id) => ({ name: id, verb: "Take" });
+  /** The main action on a stockroom bottle or store item: take it, or put it back. */
+  onWorldTake: (kind: "stock" | "apparatus", id: string) => void = () => {};
+  /** Game-style prompts, glints, reticle and pick-up feed over the canvas. */
+  readonly ix: InteractOverlay;
+  private itemNames = new Map<string, string>();
+  private hoverFocus: Focus | null = null;
+  private locked = false;
+  private swallowClick = false;
+  private ixTick = 0;
+  private readonly finePointer = window.matchMedia("(pointer: fine)").matches;
   private beakerTarget = BEAKER_POS.clone();
   /** pH and conductivity probes dipped into the working vessel. */
   private probes: { ph: THREE.Group; cond: THREE.Group } = { ph: new THREE.Group(), cond: new THREE.Group() };
@@ -174,6 +202,8 @@ export class LabScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(this.renderer.domElement);
+    this.ix = new InteractOverlay(host);
+    for (const i of items) this.itemNames.set(i.id, i.name);
 
     this.scene.background = new THREE.Color("#e9eef3");
     this.root.position.set(BENCH_ORIGIN.x, BENCH_ORIGIN.y, BENCH_ORIGIN.z);
@@ -522,6 +552,14 @@ export class LabScene {
       this.controls.minDistance = 1.4 * S;
     }
     this.mode = mode;
+    this.hoverFocus = null;
+    this.ix.setFocus(null);
+    this.ix.setReticle(mode === "walk");
+    this.ix.setTouchButtons(mode === "walk" && !this.finePointer);
+    if (mode === "bench") {
+      this.ix.hideGlints();
+      if (this.locked) document.exitPointerLock();
+    }
     if (mode === "walk") {
       this.controls.enabled = false;
       this.camTween = null;
@@ -885,11 +923,32 @@ export class LabScene {
       this.downAt = { x: e.clientX, y: e.clientY };
       this.lastDrag = { x: e.clientX, y: e.clientY };
       this.dragging = true;
+      // Desktop walking: the first click captures the mouse for free look, like a first-person game.
+      if (this.mode === "walk" && this.finePointer && e.pointerType === "mouse" && !this.locked) {
+        this.swallowClick = true;
+        void Promise.resolve(el.requestPointerLock?.()).catch(() => (this.swallowClick = false));
+      }
     });
     window.addEventListener("pointerup", () => (this.dragging = false));
     el.addEventListener("pointerup", (e) => {
+      if (this.swallowClick) {
+        this.swallowClick = false;
+        if (this.locked) return;
+      }
+      if (this.locked) {
+        // Mouse is captured: act on what the reticle is on, or walk towards that spot.
+        if (this.ix.focus) this.ix.focus.run();
+        else {
+          this.centreRay();
+          this.walkAct(this.worldHit());
+        }
+        return;
+      }
       if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 8) return; // it was a drag
-      if (this.mode === "walk") return this.walkTap(e);
+      if (this.mode === "walk") {
+        this.ray(e);
+        return this.walkAct(this.worldHit());
+      }
       const hit = this.pick(e);
       if (!hit) return;
       if (hit.userData.itemId) this.onPick(hit.userData.itemId);
@@ -903,47 +962,180 @@ export class LabScene {
       else if (hit.userData.tool) this.onTool(hit.userData.tool);
     });
     el.addEventListener("pointermove", (e) => {
+      if (this.locked) {
+        this.walker.look(e.movementX, e.movementY);
+        return;
+      }
       if (this.mode === "walk" && this.dragging) {
         this.walker.look(e.clientX - this.lastDrag.x, e.clientY - this.lastDrag.y);
         this.lastDrag = { x: e.clientX, y: e.clientY };
         el.style.cursor = "grabbing";
         return;
       }
-      el.style.cursor = this.pick(e) ? "pointer" : "grab";
+      if (this.mode === "walk") {
+        el.style.cursor = "crosshair";
+        return;
+      }
+      const hit = this.pick(e);
+      this.hoverFocus = hit && e.pointerType === "mouse" ? this.benchFocus(hit) : null;
+      el.style.cursor = hit ? "pointer" : "grab";
     });
+    el.addEventListener("pointerleave", () => (this.hoverFocus = null));
+    document.addEventListener("pointerlockchange", () => {
+      this.locked = document.pointerLockElement === el;
+      this.host.classList.toggle("looking", this.locked);
+      this.onLookLock(this.locked);
+    });
+    window.addEventListener("keydown", (e) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const f = this.ix.focus;
+      if (k === "e" && f) {
+        e.preventDefault();
+        f.run();
+      } else if (k === "f" && f?.inspect) {
+        e.preventDefault();
+        f.inspect();
+      } else if (k === "q" && this.mode === "bench") {
+        e.preventDefault();
+        this.setMode("walk");
+      }
+    });
+  }
+
+  /** Called when free look (pointer lock) starts or ends, so the HUD can show the right hints. */
+  onLookLock: (on: boolean) => void = () => {};
+
+  private centreRay() {
+    this.pointer.set(0, 0);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+  }
+
+  /** The nearest usable thing (or floor) under the current ray while walking. */
+  private worldHit(): { o: THREE.Object3D; point: THREE.Vector3; dist: number } | null {
+    const hits = this.raycaster.intersectObjects([...this.world.targets, ...this.world.floor, this.root], true);
+    for (const h of hits) {
+      if (!shown(h.object)) continue;
+      let o: THREE.Object3D | null = h.object;
+      while (o && !o.userData.stockId && !o.userData.apparatusId && !o.userData.info && !o.userData.myBench && !o.userData.floor && o !== this.root) o = o.parent;
+      if (o) return { o, point: h.point, dist: h.distance };
+    }
+    return null;
+  }
+
+  /** A tap or click while walking: use something in reach, walk up to something further away, or walk to a floor spot. */
+  private walkAct(hit: { o: THREE.Object3D; point: THREE.Vector3 } | null) {
+    if (!hit) return;
+    const { o, point } = hit;
+    if (o === this.root || o.userData.myBench) return this.goTo("bench");
+    if (o.userData.info) return this.onInfo(o.userData.info);
+    if (o.userData.floor) {
+      if (!this.walker.glideTo(point.x, point.z)) this.onPlace(this.walker.room, "walk");
+      return;
+    }
+    const kind = o.userData.stockId ? "stock" : "apparatus";
+    const id = (o.userData.stockId ?? o.userData.apparatusId) as string;
+    const onBench = !!o.userData.onBench;
+    const p = o.getWorldPosition(new THREE.Vector3());
+    const near = Math.hypot(p.x - this.walker.x, p.z - this.walker.z) < 1.7;
+    const stand = this.world.approach.get(id);
+    if (near || onBench || !stand) this.onWorldPick(kind, id, onBench);
+    else this.walker.glideTo(stand.x, stand.z, stand.yaw, () => this.onWorldPick(kind, id, onBench));
+  }
+
+  /** What the reticle is on while walking, if it is within reach. */
+  private walkFocus(): Focus | null {
+    this.centreRay();
+    const h = this.worldHit();
+    if (!h || h.o.userData.floor) return null;
+    const o = h.o;
+    if (o === this.root || o.userData.myBench) {
+      if (h.dist > BENCH_REACH) return null;
+      const frame = this.world.targets.find((t) => t.userData.myBench) ?? o;
+      return { id: "my-bench", obj: frame, name: "Your bench", verb: "Use bench", run: () => this.goTo("bench") };
+    }
+    if (h.dist > REACH) return null;
+    if (o.userData.info) {
+      const key = o.userData.info as InfoKey;
+      return { id: `info-${key}`, obj: o, name: INFO_NAMES[key] ?? key, verb: "Inspect", run: () => this.onInfo(key) };
+    }
+    const kind = o.userData.stockId ? "stock" : "apparatus";
+    const id = (o.userData.stockId ?? o.userData.apparatusId) as string;
+    const d = this.describeWorld(kind, id);
+    return {
+      id: `${kind}-${id}`,
+      obj: o,
+      name: d.name,
+      verb: d.verb,
+      alt: "Inspect",
+      run: () => this.onWorldTake(kind, id),
+      inspect: () => this.onWorldPick(kind, id, !!o.userData.onBench),
+    };
+  }
+
+  /** Prompt for something the mouse is over at the bench. */
+  private benchFocus(o: THREE.Object3D): Focus | null {
+    const u = o.userData;
+    const key = "Click";
+    const vesselVerb = (id: VesselId, what: string) => (this.activeVessel === id ? "Add the selected reagent" : `Work in the ${what}`);
+    if (u.itemId) return { id: `item-${u.itemId}`, obj: o, key, name: this.itemNames.get(u.itemId) ?? u.itemId, verb: "Pick up to use", run: () => this.onPick(u.itemId) };
+    if (u.buretteTap) return { id: "bur-tap", obj: o, key, name: "Burette tap", verb: "Let one drop through", run: () => this.onBuretteTap() };
+    if (u.buretteTube) return { id: "bur-tube", obj: o, key, name: "Burette", verb: "Read at eye level", run: () => this.onBuretteTube() };
+    if (u.isFlask) return { id: "flask", obj: o, key, name: "Conical flask", verb: vesselVerb("flask", "flask"), run: () => this.onFlask() };
+    if (u.tube !== undefined) {
+      const k = u.tube as number;
+      return { id: `tube${k}`, obj: o, key, name: `Test tube ${k + 1}`, verb: vesselVerb(TUBE_IDS[k], "test tube"), run: () => this.onTube(k) };
+    }
+    if (u.isBeaker) return { id: "beaker", obj: o, key, name: "Beaker", verb: vesselVerb("beaker", "beaker"), run: () => this.onBeaker() };
+    if (u.info) return { id: `info-${u.info}`, obj: o, key, name: INFO_NAMES[u.info as InfoKey] ?? u.info, verb: "Inspect", run: () => this.onInfo(u.info) };
+    if (u.isBurner) return { id: "burner", obj: o, key, name: "Bunsen burner", verb: "Light or turn off", run: () => this.onBurner() };
+    if (u.tool) {
+      const name =
+        o === this.hotplate ? "Hot plate" : o === this.tripod ? "Tripod and gauze" : o === this.bath ? "Water bath"
+        : o === this.probes.ph ? "pH probe" : o === this.probes.cond ? "Conductivity cell" : u.tool === "separation" ? "Test-tube rack" : "Equipment";
+      return { id: `tool-${name}`, obj: o, key, name, verb: "Use", run: () => this.onTool(u.tool) };
+    }
+    return null;
+  }
+
+  /** Every few frames: update the focus, glints and prompt position. */
+  private updateInteract() {
+    const el = this.renderer.domElement;
+    const w = el.clientWidth;
+    const h = el.clientHeight;
+    if (this.mode === "walk") {
+      if (++this.ixTick % 3 === 0) {
+        const f = this.walkFocus();
+        this.ix.setFocus(f);
+        this.updateGlints(f, w, h);
+      }
+    } else {
+      this.ix.setFocus(this.finePointer ? this.hoverFocus : null);
+    }
+    this.ix.place(this.camera, w, h);
+  }
+
+  private glintPts: THREE.Vector3[] = [];
+  private updateGlints(f: Focus | null, w: number, h: number) {
+    const eye = this.camera.position;
+    const cands: { p: THREE.Vector3; d: number }[] = [];
+    for (const t of this.world.targets) {
+      const u = t.userData;
+      if (!(u.stockId || u.apparatusId || u.info) || u.onBench || t === f?.obj || !shown(t)) continue;
+      const p = t.getWorldPosition(new THREE.Vector3());
+      const d = p.distanceTo(eye);
+      if (d < GLINT_RANGE && d > 0.4) cands.push({ p: p.setY(p.y + 0.05), d });
+    }
+    cands.sort((a, b) => a.d - b.d);
+    this.glintPts = cands.map((c) => c.p);
+    this.ix.placeGlints(this.glintPts, this.camera, w, h);
   }
 
   private ray(e: PointerEvent) {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
-  }
-
-  /** A tap while walking: pick something in reach, walk up to something further away, or walk to a floor spot. */
-  private walkTap(e: PointerEvent) {
-    this.ray(e);
-    const hits = this.raycaster.intersectObjects([...this.world.targets, ...this.world.floor, this.root], true);
-    for (const h of hits) {
-      if (!shown(h.object)) continue;
-      let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.stockId && !o.userData.apparatusId && !o.userData.info && !o.userData.myBench && !o.userData.floor && o !== this.root) o = o.parent;
-      if (!o) continue;
-      if (o === this.root || o.userData.myBench) return this.goTo("bench");
-      if (o.userData.info) return this.onInfo(o.userData.info);
-      if (o.userData.floor) {
-        if (!this.walker.glideTo(h.point.x, h.point.z)) this.onPlace(this.walker.room, "walk");
-        return;
-      }
-      const kind = o.userData.stockId ? "stock" : "apparatus";
-      const id = (o.userData.stockId ?? o.userData.apparatusId) as string;
-      const onBench = !!o.userData.onBench;
-      const p = o.getWorldPosition(new THREE.Vector3());
-      const near = Math.hypot(p.x - this.walker.x, p.z - this.walker.z) < 1.7;
-      const stand = this.world.approach.get(id);
-      if (near || onBench || !stand) this.onWorldPick(kind, id, onBench);
-      else this.walker.glideTo(stand.x, stand.z, stand.yaw, () => this.onWorldPick(kind, id, onBench));
-      return;
-    }
   }
 
   private pick(e: PointerEvent): THREE.Object3D | null {
@@ -1183,6 +1375,7 @@ export class LabScene {
     } else {
       this.controls.update();
     }
+    this.updateInteract();
     this.renderer.render(this.scene, this.camera);
   }
 }

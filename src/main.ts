@@ -766,6 +766,15 @@ const panel = new Panel(items, {
 
 /* ---------- full-screen bench: floating cards instead of a side panel ---------- */
 const ui = new Immersive();
+/** Called by the mobile app's back button: close what is open, or walk back to the bench; false = at the bench with nothing open. */
+(window as unknown as { __eduBack: () => boolean }).__eduBack = () => {
+  if (ui.back()) return true;
+  if (scene.mode === "walk") {
+    scene.goTo("bench");
+    return true;
+  }
+  return false;
+};
 const scene = new LabScene(
   $("stage"),
   items,
@@ -778,6 +787,37 @@ const scene = new LabScene(
   () => setBurner(!burnerOn),
 );
 scene.onTool = (tool) => ui.toggle(tool);
+
+/* ---------- first-person interaction: E takes or puts back, F inspects ---------- */
+scene.describeWorld = (kind, id) => {
+  if (kind === "stock") {
+    const item = items.find((i) => i.id === id);
+    return { name: item?.name ?? id, verb: onTray(id) ? "Put back on the shelf" : "Take to my bench" };
+  }
+  const a = APPARATUS.find((x) => x.id === id);
+  return { name: a?.name ?? id, verb: collected.has(id) ? "Return to the store" : "Collect for my bench" };
+};
+scene.onWorldTake = (kind, id) => {
+  ui.mute(); // the pick-up notification says it; no second toast
+  if (kind === "stock") {
+    const name = items.find((i) => i.id === id)?.name ?? id;
+    if (onTray(id)) {
+      returnStock(id);
+      scene.ix.notify(`${name} put back`, "↩");
+    } else if (takeStock(id)) scene.ix.notify(`${name} → your bench tray`);
+  } else {
+    const name = APPARATUS.find((x) => x.id === id)?.name ?? id;
+    if (collected.has(id)) {
+      returnApparatus(id);
+      scene.ix.notify(`${name} returned`, "↩");
+    } else {
+      takeApparatus(id);
+      if (collected.has(id)) scene.ix.notify(`${name} → your side bench`);
+    }
+  }
+  hud.hideCard();
+};
+scene.onLookLock = () => ui.refreshHints();
 
 scene.onBeaker = () => (activeId === "beaker" ? void add() : setActive("beaker"));
 scene.onFlask = () => (activeId === "flask" ? void add() : setActive("flask"));

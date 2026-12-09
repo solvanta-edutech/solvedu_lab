@@ -4,6 +4,38 @@ The mobile app version of the EduLabs Chemistry Bench. It lives inside the EduLa
 the web bench and uses the same reagents, reactions and five guided practicals. It is a standalone
 product: no Solvanta login, no server. Everything runs and saves offline on the phone.
 
+## The 3D lab inside the app (v0.14)
+
+The app opens the same 3D lab as the website: the building, the stockroom and equipment store, the
+full-screen bench with its floating cards, and the first-person prompts. The built web lab is bundled
+in `assets/web/` and shown full screen in a WebView, so it works offline and every change to the web
+lab reaches the app too.
+
+Android's WebView will not run the lab's JavaScript modules from app files, so `lib/web/lab_server.dart`
+serves them over HTTP on the phone's loopback address only (127.0.0.1, port 47823). Nothing is reachable
+from other devices and nothing is downloaded. The bottle labels and pictograms are not bundled twice:
+the server reads them from `assets/chemicals/`.
+
+The Android back button closes the open card first, then walks you back to your bench; at the bench,
+pressing back twice leaves the app. If the WebView cannot start, the app offers the classic 2D bench
+(`lib/screens/lab_screen.dart`), which still uses the Dart engine in `lib/engine/`.
+
+Before running the app, build the web lab and copy it in:
+
+```bash
+npm run build              # in the repo root
+app/tool/sync_web.sh       # copies dist/ into app/assets/web/ (not committed)
+```
+
+On Android, the app also needs to be allowed to use the network on the phone itself, so it can serve
+the lab to its WebView. Add these two things to `android/app/src/main/AndroidManifest.xml` (CI does it
+automatically):
+
+```xml
+<uses-permission android:name="android.permission.INTERNET"/>
+<application android:usesCleartextTraffic="true" ...>
+```
+
 ## First-time setup
 
 The platform folders (android/, ios/, web/) are not committed. Generate them once, inside this folder:
