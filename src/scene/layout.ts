@@ -10,7 +10,11 @@
  *   │          │  [island]     [island]   │          │
  *   └──────────┤  [island]     [island]   ├──────────┘  z = 2
  *              │  [desks]       [desks]   │
- *              └──────────door────────────┘  z = 6  → Instrument room (Phase 3)
+ *              ├──────────door────────────┤  z = 6
+ *              │  INSTRUMENT ROOM (Phase 3)│
+ *              │ 15 clinical & analytical │
+ *              │ stations round the walls │
+ *              └──────────────────────────┘  z = 14
  *     x = −14  −8                         8         14
  */
 import { rect, wall, type Rect } from "./collide";
@@ -37,13 +41,14 @@ export const ROOMS: Room[] = [
   { id: "lab", name: "Main lab", minX: -8, maxX: 8, minZ: -6, maxZ: 6, floor: "#cfd6dc", wallColor: "#f2f4f6" },
   { id: "stockroom", name: "Stockroom", minX: -14, maxX: -8, minZ: -6, maxZ: 2, floor: "#c9cdc4", wallColor: "#eef0ea" },
   { id: "store", name: "Equipment store", minX: 8, maxX: 14, minZ: -6, maxZ: 2, floor: "#c8ced6", wallColor: "#eef2f6" },
+  { id: "instruments", name: "Instrument room", minX: -8, maxX: 8, minZ: 6, maxZ: 14, floor: "#d3dbe2", wallColor: "#f4f7f9" },
 ];
 
-/** Doors (gap in a wall). The instrument-room door is closed until Phase 3. */
+/** Doors (gap in a wall). */
 export const DOORS = [
   { id: "to-stockroom", axis: "z" as const, at: -8, from: -0.8, to: 0.6, sign: "STOCKROOM", open: true },
   { id: "to-store", axis: "z" as const, at: 8, from: -0.8, to: 0.6, sign: "EQUIPMENT STORE", open: true },
-  { id: "to-instruments", axis: "x" as const, at: 6, from: -0.8, to: 0.8, sign: "INSTRUMENT ROOM · opens in Phase 3", open: false },
+  { id: "to-instruments", axis: "x" as const, at: 6, from: -0.8, to: 0.8, sign: "CLINICAL & ANALYTICAL INSTRUMENTS", open: true },
 ];
 
 /** Your bench: the detailed bench scene sits on it (its origin is the bench-top centre). */
@@ -76,7 +81,7 @@ export const SAFETY = {
   extinguisher: { x: -5.6, z: -5.85 },
   blanket: { x: -5.0, z: -5.95 },
   firstaid: { x: -4.2, z: -5.95 },
-  exit: { x: 0, z: 5.94 },
+  exit: { x: -2.4, z: 5.94 },
 };
 
 /** Stockroom storage units: segregated as in a real chemical store. */
@@ -111,6 +116,59 @@ export const STORE_UNITS: StorageUnit[] = [
   { id: "separation", name: "Separation & organic", cx: 11.0, cz: 1.7, w: 2.6, d: 0.55, h: 2.0, face: "-z", color: "#dfe7ee", shelves: 3, categories: ["separation"] },
 ];
 
+/**
+ * Instrument room stations (Phase 3). Each stands on a counter (or the floor) against a wall;
+ * `face` is the side the learner stands on. Positions in metres.
+ */
+export interface Station {
+  id: string;
+  cx: number;
+  cz: number;
+  w: number;
+  d: number;
+  face: "+x" | "-x" | "+z" | "-z";
+  /** Floor-standing instruments have no counter under them. */
+  floor?: boolean;
+}
+
+export const STATIONS: Station[] = [
+  // Back wall (z = 14), facing into the room
+  { id: "clinchem", cx: -5.6, cz: 13.55, w: 1.5, d: 0.8, face: "-z" },
+  { id: "haem", cx: -3.4, cz: 13.55, w: 1.4, d: 0.8, face: "-z" },
+  { id: "bloodgas", cx: -1.2, cz: 13.55, w: 1.2, d: 0.8, face: "-z" },
+  { id: "massspec", cx: 1.6, cz: 13.5, w: 1.8, d: 0.9, face: "-z", floor: true },
+  { id: "hplc", cx: 4.2, cz: 13.55, w: 1.5, d: 0.8, face: "-z" },
+  // Left wall (x = −8)
+  { id: "centrifuge", cx: -7.55, cz: 7.6, w: 0.8, d: 1.3, face: "+x" },
+  { id: "incubator", cx: -7.5, cz: 9.4, w: 0.9, d: 1.1, face: "+x", floor: true },
+  { id: "autoclave", cx: -7.45, cz: 11.0, w: 1.0, d: 1.1, face: "+x", floor: true },
+  { id: "cellcounter", cx: -7.55, cz: 12.5, w: 0.8, d: 1.1, face: "+x" },
+  // Right wall (x = 8)
+  { id: "platereader", cx: 7.55, cz: 7.6, w: 0.8, d: 1.3, face: "-x" },
+  { id: "pcr", cx: 7.55, cz: 9.2, w: 0.8, d: 1.3, face: "-x" },
+  { id: "liquidhandler", cx: 7.5, cz: 10.9, w: 0.9, d: 1.6, face: "-x" },
+  { id: "flowcyto", cx: 7.55, cz: 12.6, w: 0.8, d: 1.3, face: "-x" },
+  // Centre island
+  { id: "cryostat", cx: -1.6, cz: 10.0, w: 1.0, d: 0.8, face: "-z", floor: true },
+  { id: "microscope", cx: 1.6, cz: 10.0, w: 1.3, d: 0.8, face: "-z" },
+];
+
+/** Where to stand to use a station (in front of its open side) and which way to look. */
+export function stationStand(s: Station): { x: number; z: number; yaw: number } {
+  const gap = 0.75;
+  switch (s.face) {
+    // yaw 0 looks towards −z, so to look at a station on the +z side you face yaw π.
+    case "-z":
+      return { x: s.cx, z: s.cz - s.d / 2 - gap, yaw: Math.PI };
+    case "+z":
+      return { x: s.cx, z: s.cz + s.d / 2 + gap, yaw: 0 };
+    case "+x":
+      return { x: s.cx + s.w / 2 + gap, z: s.cz, yaw: Math.PI / 2 };
+    case "-x":
+      return { x: s.cx - s.w / 2 - gap, z: s.cz, yaw: -Math.PI / 2 };
+  }
+}
+
 /** Tap-to-go spots: where the camera glides to, and which way it looks (yaw, radians; 0 = facing −z). */
 export interface Spot {
   id: string;
@@ -128,6 +186,7 @@ export const SPOTS: Spot[] = [
   { id: "fume", label: "Fume cupboards", x: 5, z: -4.2, yaw: 0, room: "lab" },
   { id: "stockroom", label: "Stockroom", x: -9.0, z: 0.9, yaw: 0.85, room: "stockroom" },
   { id: "store", label: "Equipment store", x: 9.0, z: 0.9, yaw: -0.85, room: "store" },
+  { id: "instruments", label: "Instrument room", x: 0, z: 7.4, yaw: 0.0 + Math.PI, room: "instruments" },
 ];
 
 /** Every collider in the building. */
@@ -141,6 +200,9 @@ export function colliders(): Rect[] {
   // Stockroom and store shells
   out.push(...wall("x", -6, -14, -8), ...wall("x", 2, -14, -8), ...wall("z", -14, -6, 2));
   out.push(...wall("x", -6, 8, 14), ...wall("x", 2, 8, 14), ...wall("z", 14, -6, 2));
+  // Instrument room shell (its door is in the main lab's z = 6 wall)
+  out.push(...wall("x", 14, -8, 8), ...wall("z", -8, 6, 14), ...wall("z", 8, 6, 14));
+  for (const st of STATIONS) out.push(rect(st.cx, st.cz, st.w, st.d));
   // Furniture
   out.push(rect(MY_BENCH.cx, MY_BENCH.cz, MY_BENCH.w, MY_BENCH.d));
   for (const b of [...ISLANDS, ...FUME_CUPBOARDS, ...DESKS]) out.push(rect(b.cx, b.cz, b.w, b.d));

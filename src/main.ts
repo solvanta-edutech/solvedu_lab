@@ -8,6 +8,7 @@ import { Recorder } from "./engine/recorder";
 import type { Item, ReactionData, Vessel } from "./engine/types";
 import { PRACTICALS, stepContext, type TaskFlags } from "./features/practicals";
 import { markTitration } from "./features/marking";
+import { aboutHtml, analyser, ANALYSERS, runRandom } from "./features/analysers";
 import { GREEN_TIPS, INFO_TEXT, type GreenTally, type PPEKey } from "./features/safety";
 import { canHandle } from "./features/lab_policy";
 import { canAccept } from "./engine/transfer";
@@ -1394,6 +1395,41 @@ titrationPanel.render();
 ui.onOpen = (key) => {
   if (key === "titration" && task.id !== "tit") chooseTask("tit");
 };
+
+/* ---------- Phase 3: instrument room (teaching simulations) ---------- */
+scene.analyserName = (id) => analyser(id)?.name ?? id;
+let analyserRuns = 0;
+let analyserTimer = 0;
+scene.onAnalyser = (id) => {
+  const a = analyser(id);
+  if (!a) return;
+  if (document.pointerLockElement) document.exitPointerLock();
+  clearInterval(analyserTimer);
+  const runIt = () => {
+    const sample = ($<HTMLSelectElement>("an-sample")?.value ?? a.samples[0].id) as string;
+    const out = $("an-out");
+    const t0 = performance.now();
+    clearInterval(analyserTimer);
+    recorder.log(t, "analyser-run", { id, sample });
+    analyserTimer = window.setInterval(() => {
+      const pct = Math.min(100, Math.round(((performance.now() - t0) / (a.animS * 1000)) * 100));
+      scene.world.setInstrumentScreen(id, pct < 100 ? `RUN ${pct}%` : "DONE");
+      if (pct < 100) {
+        out.innerHTML = `<div class="an-progress"><i style="width:${pct}%"></i></div><p class="small muted">Running: ${esc(a.samples.find((x) => x.id === sample)?.label ?? sample)}…</p>`;
+        return;
+      }
+      clearInterval(analyserTimer);
+      out.innerHTML = `<h4 class="an-h">Result <span class="an-tag">teaching simulation</span></h4>${a.run(sample, runRandom(set.seed + ++analyserRuns * 7919))}`;
+      scene.ix.notify(`${a.plate}: run complete`, "✓");
+    }, 120);
+  };
+  hud.showCard(esc(a.name), aboutHtml(a), [
+    { label: "▶ Run simulation", primary: true, run: runIt },
+    { label: "Close", run: () => hud.hideCard() },
+  ]);
+  recorder.log(t, "analyser-open", { id });
+};
+void ANALYSERS;
 
 /* ---------- hands-on bench: titrate by handling the equipment, not buttons ----------
  * Tap a bottle to pick it up, then tap glassware to pour, or the burette to fill it.

@@ -155,6 +155,34 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.18: instrument room, test mode, balance and volumetric flask
+
+**Phase 3: the clinical and analytical instrument room** is behind the main lab's front door (🔬 Instruments in the backpack).
+- It has 15 stations: clinical chemistry, haematology, blood gas, mass spectrometer, HPLC, centrifuge, CO₂ incubator, autoclave, cell counter, plate reader, PCR, liquid handler, flow cytometer, cryostat and digital microscope.
+- Walk up to a station and press **E** (or tap it) to open its card. The card covers what the instrument does, how it is used, its safety points and a choice of samples.
+- **Run simulation** shows progress on the instrument's own screen, then draws the result. Depending on the instrument, that is a report with H/L flags, a chromatogram, a mass spectrum, a growth curve, an autoclave cycle, a qPCR curve set, a scatter plot or a microscope view.
+- Results are teaching simulations built from textbook reference values and real formulas: Beer–Lambert, relative centrifugal force, PCR doubling, least-squares calibration. They are labelled as such everywhere and are never a diagnosis. Content: `src/features/analysers.ts`; models: `src/scene/instrument-models.ts`.
+
+**Test mode** is the Practise/Test switch on the practical card.
+- Choose a test (the hot oxalate titration) and press Start. The HCl/NaOH experiment has its own Examination mode in the Titration card (v0.16).
+- A timer runs, the step-by-step hints and the automatic average are hidden, and you hand in your average titre.
+- Marked out of 30 (`src/features/marking.ts`), with a WASSCE-style grade (A1–F9, as a guide):
+  - results table (4)
+  - concordance (4)
+  - accuracy against the supervisor's titre (10)
+  - your stated average (4)
+  - procedure (4)
+  - safety (4)
+
+**Bench additions**
+- **Balance with a weighing boat.** Tap it to tare. Hold a solid's bottle and tap the balance to add a spatula; each spatula varies a little. Then pick up the boat and tip the solid into any vessel. The amount added comes from the mass and the molar mass.
+- **250 cm³ volumetric flask (calibrated).**
+  - Add solids or solutions.
+  - Hold the distilled-water bottle on it to top up: fast into the bulb, slower up the neck, dropwise near the mark.
+  - Past the mark spoils the solution; tap to wash it out.
+  - Tap to stopper and mix, then pipette the standard solution out.
+- **The hot plate is hands-on.** Tap it to stand the vessel on it and switch on; tap again to step the setting.
+- **New practicals:** the hot oxalate titration (KMnO₄ against oxalic acid at 60–70 °C) and making a standard oxalic acid solution.
 ## v0.17: lab shell, dynamic inventory and room polish
 
 The bench now has a compact app bar and a single dynamic inventory instead of a fixed catalogue.
@@ -365,7 +393,7 @@ The bench now stands in a real-scale building (1 unit = 1 m) that you can walk a
 - **Main lab:** your bench (the detailed bench scene, unchanged), a side bench for apparatus, four island benches with sinks, gas taps and stools, two fume cupboards, a safety station (eyewash, safety shower, CO₂ extinguisher, fire blanket, first aid, exit) and write-up desks.
 - **Stockroom:** the 26 stockroom bottles at their real container sizes, with their GHS labels, stored by hazard: acids (corrosives cabinet), flammables (yellow cabinet), oxidisers, salts/bases/standards, indicators/test reagents. Tap a bottle to see its pictograms, H statements and storage, then carry it to your bench tray (6 at most), or put it back.
 - **Equipment store:** 27 items of apparatus in four glass-fronted cupboards (titration and volumetric, heating and measuring, instruments, separation and organic; `src/data/apparatus.json`). Collect what you need; it is set out on the side bench. The burette, pipettes and cylinders in the Measuring instruments panel, the thermometer reading and the balance now work only once collected. Other apparatus can be collected and examined; using it at the bench is Phase 2.
-- **Next:** Phase 2 makes the apparatus work at the bench; Phase 3 adds a clinical and analytical instruments room behind the closed door.
+- **Phase 3:** the clinical and analytical instrument room is open (see v0.16).
 
 ## v0.7: measuring instruments with real accuracy
 

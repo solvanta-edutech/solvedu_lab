@@ -8,7 +8,9 @@ import * as THREE from "three";
 import type { Item } from "../engine/types";
 import apparatusJson from "../data/apparatus.json";
 import { assetUrl, recordFor } from "../data/inventory";
-import { makeApparatus } from "./apparatus-models";
+import { makeApparatus, setScreenText } from "./apparatus-models";
+import { makeInstrument } from "./instrument-models";
+import { ANALYSERS } from "../features/analysers";
 import {
   BENCH_TOP,
   CEILING,
@@ -18,6 +20,8 @@ import {
   ISLANDS,
   MY_BENCH,
   ROOMS,
+  STATIONS,
+  stationStand,
   SAFETY,
   STOCK_UNITS,
   STORE_UNITS,
@@ -109,6 +113,7 @@ export class World {
     this.buildSafety();
     this.buildStockroom();
     this.buildStore();
+    this.buildInstrumentRoom();
   }
 
   // ------------------------------------------------------------------ rooms
@@ -166,6 +171,10 @@ export class World {
     W("z", 14, -6, 2, "#eef2f6");
     W("z", -8, -6, 6, "#f2f4f6");
     W("z", 8, -6, 6, "#f2f4f6");
+    // Instrument room (Phase 3)
+    W("x", 14, -8, 8, "#f4f7f9");
+    W("z", -8, 6, 14, "#f4f7f9");
+    W("z", 8, 6, 14, "#f4f7f9");
     // Floor strip of the main-lab outer walls between z 2 and 6 (outside the side rooms): windows
     for (const x of [-8.07, 8.07]) {
       const win = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.4), new THREE.MeshBasicMaterial({ color: "#bfe1ff" }));
@@ -194,6 +203,55 @@ export class World {
         this.group.add(door, line);
       }
     }
+  }
+
+  // ------------------------------------------------------------------ instrument room (Phase 3)
+  /** The instrument models, by station id, so a run can update their screens. */
+  readonly instruments = new Map<string, THREE.Group>();
+
+  private buildInstrumentRoom() {
+    const counterTop = mat("#e4e8ec", { roughness: 0.4 });
+    const counterBody = mat("#c7cfd6", { roughness: 0.8 });
+    const yawOf = (face: string) => ({ "-z": Math.PI, "+z": 0, "+x": Math.PI / 2, "-x": -Math.PI / 2 })[face] ?? 0;
+    const banner = sign("CLINICAL & ANALYTICAL INSTRUMENT ROOM · teaching simulations", 4.2, 0.3, "#1f3b57");
+    banner.position.set(0, 2.55, 13.93);
+    banner.rotation.y = Math.PI;
+    this.group.add(banner);
+    for (const st of STATIONS) {
+      const info = ANALYSERS.find((a) => a.id === st.id);
+      const base = st.floor ? 0 : BENCH_TOP;
+      if (!st.floor) {
+        this.group.add(box(st.w, BENCH_TOP - 0.04, st.d, counterBody, st.cx, (BENCH_TOP - 0.04) / 2, st.cz));
+        this.group.add(box(st.w + 0.04, 0.04, st.d + 0.04, counterTop, st.cx, BENCH_TOP - 0.02, st.cz));
+      }
+      const model = makeInstrument(st.id);
+      model.position.set(st.cx, base, st.cz);
+      model.rotation.y = yawOf(st.face);
+      model.userData.analyser = st.id;
+      // Generous hit box for looking at / tapping the station
+      const bb = new THREE.Box3().setFromObject(model);
+      const size = bb.getSize(new THREE.Vector3());
+      const hit = new THREE.Mesh(new THREE.BoxGeometry(size.x + 0.1, size.y + 0.1, size.z + 0.1), new THREE.MeshBasicMaterial({ visible: false }));
+      bb.getCenter(hit.position);
+      hit.userData.analyser = st.id;
+      this.group.add(model, hit);
+      this.targets.push(hit);
+      this.instruments.set(st.id, model);
+      // Name plate above the station
+      const plate = sign(info?.plate ?? st.id, 1.1, 0.2, "#2f7fe0");
+      const stand = stationStand(st);
+      const back = { "-z": [0, 0.42], "+z": [0, -0.42], "+x": [-0.42, 0], "-x": [0.42, 0] }[st.face]!;
+      plate.position.set(st.cx + back[0], (st.floor ? 1.75 : 2.0), st.cz + back[1]);
+      plate.rotation.y = Math.atan2(stand.x - st.cx, stand.z - st.cz);
+      this.group.add(plate);
+      this.approach.set(`analyser:${st.id}`, stand);
+    }
+  }
+
+  /** Show text on an instrument's display (e.g. progress during a simulated run). */
+  setInstrumentScreen(id: string, text: string) {
+    const g = this.instruments.get(id);
+    if (g) setScreenText(g, text);
   }
 
   // ------------------------------------------------------------------ main lab

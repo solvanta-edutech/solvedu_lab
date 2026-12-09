@@ -297,6 +297,10 @@ export class LabScene {
   onTube: (k: number) => void = () => {};
   /** A tap on a piece of bench kit that has its own controls (hot plate, bath, meter probes, tube rack). */
   onTool: (tool: ToolKey) => void = () => {};
+  /** Use a Phase 3 instrument station (open its card). */
+  onAnalyser: (id: string) => void = () => {};
+  /** Display names for instrument stations. */
+  analyserName: (id: string) => string = (id) => id;
   /** Name and main action for a stockroom bottle or store item (main knows what is already on the bench). */
   describeWorld: (kind: "stock" | "apparatus", id: string) => { name: string; verb: string } = (_k, id) => ({ name: id, verb: "Take" });
   /** The main action on a stockroom bottle or store item: take it, or put it back. */
@@ -1569,7 +1573,7 @@ export class LabScene {
     for (const h of hits) {
       if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.stockId && !o.userData.apparatusId && !o.userData.info && !o.userData.myBench && !o.userData.floor && o !== this.root) o = o.parent;
+      while (o && !o.userData.stockId && !o.userData.apparatusId && !o.userData.info && !o.userData.analyser && !o.userData.myBench && !o.userData.floor && o !== this.root) o = o.parent;
       if (o) return { o, point: h.point, dist: h.distance };
     }
     return null;
@@ -1581,6 +1585,14 @@ export class LabScene {
     const { o, point } = hit;
     if (o === this.root || o.userData.myBench) return this.goTo("bench");
     if (o.userData.info) return this.onInfo(o.userData.info);
+    if (o.userData.analyser) {
+      const id = o.userData.analyser as string;
+      const p = o.getWorldPosition(new THREE.Vector3());
+      const stand = this.world.approach.get(`analyser:${id}`);
+      if (Math.hypot(p.x - this.walker.x, p.z - this.walker.z) < 2.2 || !stand) return this.onAnalyser(id);
+      this.walker.glideTo(stand.x, stand.z, stand.yaw, () => this.onAnalyser(id));
+      return;
+    }
     if (o.userData.floor) {
       if (!this.walker.glideTo(point.x, point.z)) this.onPlace(this.walker.room, "walk");
       return;
@@ -1610,6 +1622,10 @@ export class LabScene {
     if (o.userData.info) {
       const key = o.userData.info as InfoKey;
       return { id: `info-${key}`, obj: o, name: INFO_NAMES[key] ?? key, verb: "Inspect", run: () => this.onInfo(key) };
+    }
+    if (o.userData.analyser) {
+      const id = o.userData.analyser as string;
+      return { id: `an-${id}`, obj: o, name: this.analyserName(id), verb: "Use (teaching simulation)", run: () => this.onAnalyser(id) };
     }
     const kind = o.userData.stockId ? "stock" : "apparatus";
     const id = (o.userData.stockId ?? o.userData.apparatusId) as string;
@@ -1836,7 +1852,7 @@ export class LabScene {
     const cands: { p: THREE.Vector3; d: number }[] = [];
     for (const t of this.world.targets) {
       const u = t.userData;
-      if (!(u.stockId || u.apparatusId || u.info) || u.onBench || t === f?.obj || !shown(t)) continue;
+      if (!(u.stockId || u.apparatusId || u.info || u.analyser) || u.onBench || t === f?.obj || !shown(t)) continue;
       const p = t.getWorldPosition(new THREE.Vector3());
       const d = p.distanceTo(eye);
       if (d < GLINT_RANGE && d > 0.4) cands.push({ p: p.setY(p.y + 0.05), d });

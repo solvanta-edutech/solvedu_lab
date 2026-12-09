@@ -34,6 +34,7 @@ export class Hud {
         <button data-go="store" title="Equipment store">🧰 Equipment</button>
         <button data-go="safety" title="Eye wash, shower, extinguisher, first aid">🚿 Safety</button>
         <button data-go="fume" title="Fume cupboards">🌬 Fume cupboards</button>
+        <button data-go="instruments" title="Clinical and analytical instrument room">🔬 Instruments</button>
       </nav>
       <div class="hud-tray" id="hud-tray"></div>
       <div class="hud-sw" id="hud-sw" hidden></div>

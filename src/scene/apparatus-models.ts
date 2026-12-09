@@ -55,7 +55,7 @@ function ticks(g: THREE.Group, r: number, y0: number, y1: number, n: number) {
   }
 }
 
-function screen(w: number, h: number, text: string) {
+export function screen(w: number, h: number, text: string) {
   const c = document.createElement("canvas");
   c.width = 128;
   c.height = 64;

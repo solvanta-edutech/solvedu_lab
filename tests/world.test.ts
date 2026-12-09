@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blocked, hits, move, rect, wall } from "../src/scene/collide";
-import { colliders, DOORS, PLAYER_R, ROOMS, roomAt, SPOTS, STOCK_UNITS, STORE_UNITS } from "../src/scene/layout";
+import { colliders, DOORS, PLAYER_R, ROOMS, roomAt, SPOTS, STATIONS, stationStand, STOCK_UNITS, STORE_UNITS } from "../src/scene/layout";
 import apparatus from "../src/data/apparatus.json";
 import itemsJson from "../src/data/items.json";
 import inventory from "../src/data/chemicals_inventory.json";
@@ -64,10 +64,16 @@ describe("building layout", () => {
     for (const s of SPOTS) expect(can(s.x, s.z), s.id).toBe(true);
   });
 
-  it("the instrument-room door stays shut until Phase 3", () => {
+  it("the instrument-room door is open (Phase 3) and every station can be reached", () => {
     const bench = SPOTS.find((s) => s.id === "bench")!;
-    expect(DOORS.find((d) => d.id === "to-instruments")!.open).toBe(false);
-    expect(reachable(bench.x, bench.z)(0, 8)).toBe(false);
+    expect(DOORS.find((d) => d.id === "to-instruments")!.open).toBe(true);
+    const can = reachable(bench.x, bench.z);
+    expect(can(0, 8)).toBe(true);
+    for (const st of STATIONS) {
+      const p = stationStand(st);
+      expect(roomAt(st.cx, st.cz)?.id, st.id).toBe("instruments");
+      expect(can(p.x, p.z), `stand point of ${st.id}`).toBe(true);
+    }
   });
 
   it("rooms do not overlap", () => {
@@ -134,8 +140,8 @@ describe("tap-to-go routes", () => {
     expect(path.length).toBeGreaterThan(1);
   });
 
-  it("refuses targets behind the closed door", () => {
-    expect(findPath(0, 0, 0, 8, PLAYER_R, boxes)).toBeNull();
+  it("walks through the open door into the instrument room", () => {
+    expect(findPath(0, 0, 0, 8, PLAYER_R, boxes)).not.toBeNull();
   });
 });
 
