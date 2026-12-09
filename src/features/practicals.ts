@@ -13,6 +13,13 @@ export interface TaskFlags {
   moEnd?: boolean;
   /** Set by the guided HCl/NaOH titration when its report is complete. */
   titrationComplete?: boolean;
+  /** Conical flask with oxalate at 60 °C or more. */
+  hot?: boolean;
+  /** Permanganate end point in the conical flask: all oxalate used, a trace of MnO4- left (pale pink). */
+  mnEnd?: boolean;
+  /** Phenolphthalein in the conical flask: pink, then the pink just gone. */
+  fPink?: boolean;
+  fNeutral?: boolean;
 }
 
 export interface StepCtx {
@@ -21,6 +28,18 @@ export interface StepCtx {
   tested: (kind: "splint" | "limewater", word: string) => boolean;
   /** Apparatus collected from the equipment store (at any time, not returned). */
   has: (apparatusId: string) => boolean;
+  /** Something of this type was logged since the practical started (optionally matching a test on its detail). */
+  ev: (type: string, test?: (d: Record<string, unknown>) => boolean) => boolean;
+  /** This reagent went in by any means: pour, pipette or measuring cylinder. */
+  delivered: (itemId: string) => boolean;
+}
+
+/** Marking scheme data for practicals that can be set as a test. */
+export interface TestSpec {
+  /** The supervisor's (expected) titre in cm³. */
+  expectedTitre: number;
+  /** Suggested time limit in minutes. */
+  minutes: number;
 }
 
 export interface Practical {
@@ -28,7 +47,10 @@ export interface Practical {
   aim: string;
   steps: [string, (c: StepCtx) => boolean][];
   done: string;
+  test?: TestSpec;
 }
+
+const hasAll = (...ids: string[]) => (c: StepCtx) => ids.every((id) => c.has(id));
 
 /** Every practical starts by fetching a beaker: the bench starts empty, as in a real lab. */
 const FETCH_BEAKER: [string, (c: StepCtx) => boolean] = ["Collect a 250 cm³ beaker from the equipment store", (c) => c.has("beaker250")];
@@ -43,6 +65,36 @@ export const PRACTICALS: Record<string, Practical> = {
     ],
     done:
       "Conclusion: at the end point the faint pink phenolphthalein colour persists for about 30 s. The concordant titres give c(HCl) = c(NaOH) × V(NaOH) / V(HCl); the acid and alkali react in a 1:1 mole ratio (HCl + NaOH → NaCl + H₂O).",
+  },
+  hotox: {
+    name: "WASSCE: hot oxalate titration (KMnO₄ against oxalic acid)",
+    aim: "Find the volume of 0.02 M potassium permanganate that reacts with 25.0 cm³ of 0.05 M oxalic acid in hot, acidified solution.",
+    steps: [
+      ["Collect a burette, a 25 cm³ pipette, a conical flask and a hot plate", hasAll("burette", "pipette25", "conical", "hotplate")],
+      ["Fill the burette with 0.02 M potassium permanganate", (c) => c.ev("burette-fill", (d) => d.item === "kmno4")],
+      ["Pipette 25.0 cm³ of 0.05 M oxalic acid into the conical flask", (c) => c.ev("pipette", (d) => d.item === "oxa")],
+      ["Add about 10 cm³ of 1.0 M sulphuric acid (measuring cylinder)", (c) => c.delivered("h2so4b")],
+      ["Stand the flask on the hot plate and warm it to 60–70 °C", (c) => !!c.flags.hot],
+      ["Read the burette at eye level (top of the meniscus: KMnO₄ is dark) and record the initial reading", (c) => c.ev("burette-initial")],
+      ["Titrate while hot until one drop gives a pale pink that stays", (c) => !!c.flags.mnEnd],
+      ["Record the final reading", (c) => c.ev("titre")],
+    ],
+    done:
+      "2MnO₄⁻ + 5H₂C₂O₄ + 6H⁺ → 2Mn²⁺ + 10CO₂ + 8H₂O. Expected titre about 25.0 cm³. Heating makes this slow reaction fast enough to titrate, and the Mn²⁺ it forms speeds it up further (autocatalysis), so the first drops lose their colour slowly. KMnO₄ is its own indicator.",
+    test: { expectedTitre: 25.0, minutes: 40 },
+  },
+  std: {
+    name: "Make a standard solution of oxalic acid (0.100 M, 250 cm³)",
+    aim: "Weigh about 3.15 g of oxalic acid dihydrate (H₂C₂O₄·2H₂O, M = 126.07) and make it up to exactly 250 cm³.",
+    steps: [
+      ["Collect a top-pan balance and a 250 cm³ volumetric flask", hasAll("balance", "volflask")],
+      ["Tare the balance with the empty weighing boat (tap the balance)", (c) => c.ev("tare")],
+      ["Weigh 3.00–3.30 g of oxalic acid dihydrate (hold the bottle, tap the balance)", (c) => c.ev("weigh", (d) => d.item === "oxs" && /^3\.[0-2]\d|^3\.30/.test(String(d.reading)))],
+      ["Tip the solid into the volumetric flask", (c) => c.ev("transfer-solid", (d) => d.item === "oxs" && d.into === "volumetric flask")],
+      ["Top up with distilled water until the bottom of the meniscus is on the mark", (c) => c.ev("volflask-topup", (d) => !d.spoiled && Math.abs(Number(d.offsetCm3)) <= 0.05)],
+      ["Stopper and invert to mix", (c) => c.ev("volflask-mix", (d) => d.atMark === true)],
+    ],
+    done: "Concentration = (mass ÷ 126.07 g mol⁻¹) ÷ 0.2500 dm³. 3.15 g gives 0.100 mol dm⁻³. Record the mass you actually weighed and work out your own concentration from it.",
   },
   carb: {
     name: "WASSCE: titrate sodium carbonate with 0.1 M HCl (two indicators)",
@@ -127,6 +179,9 @@ export function stepContext(flags: TaskFlags, events: LabEvent[], startIdx: numb
     flags,
     poured: (id) => since.some((e) => e.type === "pour" && e.detail.item === id && e.detail.accepted),
     tested: (kind, word) => since.some((e) => e.type === "test" && e.detail.test === kind && String(e.detail.result).includes(word)),
+    ev: (type, test) => since.some((e) => e.type === type && (!test || test(e.detail))),
+    delivered: (id) =>
+      since.some((e) => (e.type === "pour" ? e.detail.accepted !== false : e.type === "pipette" || e.type === "cylinder") && e.detail.item === id),
     has: (id) => {
       let held = false;
       for (const e of events) {

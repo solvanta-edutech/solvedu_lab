@@ -149,8 +149,33 @@ describe("the beaker comes from the equipment store", () => {
     expect(b.status).toBe("works");
   });
 
-  it("every practical starts by collecting it", () => {
-    for (const p of Object.values(PRACTICALS)) expect(p.steps[0][0]).toMatch(/beaker/i);
+  it("every practical starts by collecting its equipment from the store", () => {
+    for (const p of Object.values(PRACTICALS)) expect(p.steps[0][0]).toMatch(/^Collect/);
+    // The beaker practicals still start with the beaker
+    for (const id of ["h2", "co2", "neut", "ppt", "disp", "carb"]) expect(PRACTICALS[id].steps[0][0]).toMatch(/beaker/i);
+  });
+
+  it("titration practicals check steps done with the burette, pipette and cylinder", () => {
+    const e = (type: string, detail: Record<string, unknown>) => ({ t: 1, type, detail }) as unknown as LabEvent;
+    const ctx = stepContext({}, [e("burette-fill", { item: "kmno4" }), e("pipette", { item: "oxa" }), e("cylinder", { item: "h2so4b" })], 0);
+    const hot = PRACTICALS.hotox.steps;
+    expect(hot[1][1](ctx)).toBe(true); // burette filled with KMnO4
+    expect(hot[2][1](ctx)).toBe(true); // oxalate pipetted
+    expect(hot[3][1](ctx)).toBe(true); // acid by cylinder counts as added
+    expect(hot[4][1](ctx)).toBe(false); // not yet hot
+    expect(hot[4][1]({ ...ctx, flags: { hot: true } })).toBe(true);
+    expect(PRACTICALS.hotox.test?.expectedTitre).toBe(25);
+  });
+
+  it("the standard solution practical needs the mark hit within 0.05 cm³", () => {
+    const e = (type: string, detail: Record<string, unknown>) => ({ t: 1, type, detail }) as unknown as LabEvent;
+    const step = PRACTICALS.std.steps[4][1];
+    expect(step(stepContext({}, [e("volflask-topup", { offsetCm3: 0.03, spoiled: false })], 0))).toBe(true);
+    expect(step(stepContext({}, [e("volflask-topup", { offsetCm3: -0.4, spoiled: false })], 0))).toBe(false);
+    expect(step(stepContext({}, [e("volflask-topup", { offsetCm3: 0.2, spoiled: true })], 0))).toBe(false);
+    const weigh = PRACTICALS.std.steps[2][1];
+    expect(weigh(stepContext({}, [e("weigh", { item: "oxs", reading: "3.12 g" })], 0))).toBe(true);
+    expect(weigh(stepContext({}, [e("weigh", { item: "oxs", reading: "2.40 g" })], 0))).toBe(false);
   });
 
   it("has() follows collecting and returning", () => {

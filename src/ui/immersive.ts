@@ -144,6 +144,7 @@ export class Immersive {
     const head = $("guide-head");
     head.onclick = () => this.setGuide(guide.classList.contains("collapsed"));
     const sync = () => {
+      if (document.body.classList.contains("testing")) return; // the test timer owns the header
       const task = $<HTMLSelectElement>("task");
       const next = document.querySelector("#task-body li.next");
       const done = document.querySelector("#task-body .done");

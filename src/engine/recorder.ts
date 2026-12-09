@@ -15,7 +15,8 @@ export interface LabEvent {
     | "titration-rinse-burette" | "titration-bubbles" | "titration-fill" | "titration-filler" | "titration-rinse-pipette"
     | "titration-pipette" | "titration-indicator" | "titration-swirl" | "titration-endpoint" | "titration-first-pink"
     | "titration-overshoot" | "titration-past-endpoint" | "titration-bubble-loss" | "titration-trial"
-    | "titration-calculation" | "titration-issue" | "titration-complete" | "titration-reset";
+    | "titration-calculation" | "titration-issue" | "titration-complete" | "titration-reset"
+    | "tare" | "weigh" | "transfer-solid" | "volflask-add" | "volflask-topup" | "volflask-mix" | "volflask-reset" | "burette-initial" | "test-start" | "test-result";
   detail: Record<string, unknown>;
 }
 

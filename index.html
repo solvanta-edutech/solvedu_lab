@@ -74,8 +74,13 @@
         </section>
         <section data-card="practical" data-title="Practical">
           <h2>Practical</h2>
+          <div class="mode-row" role="group" aria-label="Practise or take a test">
+            <button id="mode-practise" aria-pressed="true">Practise</button>
+            <button id="mode-test" aria-pressed="false">Test</button>
+          </div>
           <select id="task" aria-label="Choose a guided practical"><option value="">Free practice</option></select>
           <div id="task-body"></div>
+          <div id="test-box" class="test-box" hidden></div>
           <div class="row"><button id="reset-experiment" class="link">↺ Reset experiment</button></div>
         </section>
         <section id="titration" data-card="titration" data-title="Titration">

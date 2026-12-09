@@ -41,7 +41,14 @@ export type BenchTarget =
   | { kind: "handTool"; id: string }
   | { kind: "info"; id: InfoKey }
   | { kind: "burner" }
-  | { kind: "kit"; tool: ToolKey; name: string };
+  | { kind: "kit"; tool: ToolKey; name: string }
+  | { kind: "station"; id: "balance" | "volflask" };
+
+/** Fixed bench stations (bench units): the top-pan balance and the 250 cm³ volumetric flask. */
+const STATION_POS: Record<"balance" | "volflask", [number, number, number]> = {
+  balance: [1.95, 0, -0.85],
+  volflask: [1.05, 0, -0.5],
+};
 
 /** Pipettes and measuring cylinders rest at the front right of your bench (bench units, x right, z towards you). */
 const TOOL_REST: Record<string, { pos: [number, number, number]; lying?: boolean }> = {
@@ -308,6 +315,9 @@ export class LabScene {
   describeBench: (t: BenchTarget) => { name: string; verb: string } | null = () => null;
   private press: { target: BenchTarget; timer: number; held: boolean } | null = null;
   private toolRest = new Map<string, THREE.Group>();
+  private stations = new Map<"balance" | "volflask", THREE.Group>();
+  private boatSolid?: THREE.Mesh;
+  private volLiquid?: { bulb: THREE.Mesh; neck: THREE.Mesh };
   private heldTool: string | null = null;
   private meniscusFocus = false;
   /** Game-style prompts, glints, reticle and pick-up feed over the canvas. */
@@ -1635,6 +1645,7 @@ export class LabScene {
     const u = o.userData;
     if (u.itemId) return { kind: "item", id: u.itemId };
     if (u.handTool) return { kind: "handTool", id: u.handTool };
+    if (u.station) return { kind: "station", id: u.station };
     if (u.buretteTap) return { kind: "buretteTap" };
     if (u.buretteTube) return { kind: "buretteTube" };
     if (u.isFlask) return { kind: "vessel", id: "flask" };
@@ -1680,6 +1691,83 @@ export class LabScene {
       g.visible = want;
     }
     this.setHeldTool(this.heldTool);
+  }
+
+  /** Show the balance and volumetric flask when collected. */
+  setStations(ids: ("balance" | "volflask")[]) {
+    for (const id of ["balance", "volflask"] as const) {
+      let g = this.stations.get(id);
+      const want = ids.includes(id);
+      if (!g && !want) continue;
+      if (!g) {
+        g = new THREE.Group();
+        const model = makeApparatus(id);
+        model.scale.setScalar(1 / S);
+        g.add(model);
+        if (id === "balance") {
+          // Weighing boat on the pan, and the solid in it
+          const boat = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.012, 20, 1, true), new THREE.MeshStandardMaterial({ color: "#f4f4f4", side: THREE.DoubleSide, roughness: 0.6 }));
+          boat.position.set(0, 0.079, -0.03);
+          const solid = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.9 }));
+          solid.position.set(0, 0.074, -0.03);
+          solid.visible = false;
+          model.add(boat, solid);
+          this.boatSolid = solid;
+        } else {
+          const mat = new THREE.MeshStandardMaterial({ color: "#dff1ff", transparent: true, opacity: 0.55, roughness: 0.2 });
+          const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.04, 1, 24), mat);
+          const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0072, 1, 12), mat);
+          bulb.visible = neck.visible = false;
+          model.add(bulb, neck);
+          this.volLiquid = { bulb, neck };
+        }
+        g.position.set(...STATION_POS[id]);
+        g.userData.station = id;
+        const box = new THREE.Box3().setFromObject(model);
+        const size = box.getSize(new THREE.Vector3()).max(new THREE.Vector3(0.45, 0.45, 0.45));
+        const hit = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), new THREE.MeshBasicMaterial({ visible: false }));
+        box.getCenter(hit.position);
+        g.add(hit);
+        this.root.add(g);
+        this.stations.set(id, g);
+      }
+      g.visible = want;
+    }
+  }
+
+  /** Balance display text, and the solid shown in the weighing boat. */
+  setBalance(text: string, solid: { color: string; massG: number } | null) {
+    const g = this.stations.get("balance");
+    if (!g) return;
+    setScreenText(g, text);
+    if (this.boatSolid) {
+      this.boatSolid.visible = !!solid && solid.massG > 0;
+      if (solid) {
+        (this.boatSolid.material as THREE.MeshStandardMaterial).color.set(solid.color);
+        this.boatSolid.scale.setScalar(Math.min(1.3, 0.35 + Math.cbrt(solid.massG) * 0.4));
+      }
+    }
+  }
+
+  /** Liquid in the volumetric flask: volume (cm³), where the mark is (cm³), colour. */
+  setVolFlask(volumeMl: number, markMl: number, color: string, alpha: number) {
+    const l = this.volLiquid;
+    if (!l) return;
+    const bulbFull = markMl - 10; // the last 10 cm³ fills the neck up to the mark
+    const bh = 0.095 * Math.min(1, volumeMl / bulbFull);
+    l.bulb.visible = volumeMl > 0.5;
+    l.bulb.scale.y = Math.max(0.001, bh);
+    l.bulb.position.y = 0.002 + bh / 2;
+    const neckMl = volumeMl - bulbFull;
+    l.neck.visible = neckMl > 0;
+    const nh = Math.max(0.001, (neckMl / 10) * 0.08); // mark is 0.08 m above the bulb top
+    l.neck.scale.y = nh;
+    l.neck.position.y = 0.1 + nh / 2;
+    for (const m of [l.bulb, l.neck]) {
+      const mat = m.material as THREE.MeshStandardMaterial;
+      mat.color.set(color);
+      mat.opacity = Math.max(0.35, Math.min(0.85, alpha + 0.3));
+    }
   }
 
   /** Lift the tool you are holding off the bench (null = put it back). */
@@ -1768,7 +1856,7 @@ export class LabScene {
     this.ray(e);
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
     const kit = [this.hotplate, this.tripod, this.bath, this.probes.ph, this.probes.cond].filter((g) => g.visible);
-    const tools = [...this.toolRest.values()].filter((g) => g.visible);
+    const tools = [...this.toolRest.values(), ...this.stations.values()].filter((g) => g.visible);
     const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
     const hits = this.raycaster.intersectObjects(targets, true);
     // A meter probe stands inside the glass: let a tap on it win over the vessel wall in front.
@@ -1779,7 +1867,7 @@ export class LabScene {
     for (const h of hits) {
       if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined && !o.userData.tool && !o.userData.handTool) o = o.parent;
+      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined && !o.userData.tool && !o.userData.handTool && !o.userData.station) o = o.parent;
       if (o) return o;
     }
     return null;

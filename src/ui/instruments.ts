@@ -299,6 +299,18 @@ export class InstrumentPanel {
     return `<table class="titr">${$("titr-table").innerHTML}</table><p class="small">${$("titr-sum").textContent ?? ""}</p>`;
   }
 
+  /** The titrations recorded so far (for test marking). */
+  get rowsData(): TitrationRow[] {
+    return this.rows.map((r) => ({ ...r }));
+  }
+
+  /** Start a fresh results table (a test starts with a clean sheet). */
+  clearTable() {
+    this.rows = [];
+    this.pendingInitial = null;
+    this.renderTable();
+  }
+
   get rowsCount(): number {
     return this.rows.length;
   }
@@ -338,6 +350,7 @@ export class InstrumentPanel {
     }
     if (which === "initial") {
       this.pendingInitial = check.value!;
+      this.hooks.log("burette-initial", { value: check.value! });
       this.msg(`Initial reading ${check.value!.toFixed(2)} cm³ recorded. Now titrate to the end point.`);
     } else {
       if (this.pendingInitial === null) return this.msg("Record the initial reading before you start.");
