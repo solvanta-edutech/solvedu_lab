@@ -31,6 +31,28 @@ import { BENCH_ORIGIN, BENCH_SCALE, colliders, roomAt, SPOTS, type RoomId } from
 
 export type { InfoKey };
 export type ViewMode = "bench" | "walk";
+/** Something on the bench the learner can tap or hold. */
+export type BenchTarget =
+  | { kind: "item"; id: string }
+  | { kind: "vessel"; id: VesselId }
+  | { kind: "buretteTap" }
+  | { kind: "buretteTube" }
+  | { kind: "handTool"; id: string }
+  | { kind: "info"; id: InfoKey }
+  | { kind: "burner" }
+  | { kind: "kit"; tool: ToolKey; name: string };
+
+/** Pipettes and measuring cylinders rest at the front right of your bench (bench units, x right, z towards you). */
+const TOOL_REST: Record<string, { pos: [number, number, number]; lying?: boolean }> = {
+  // Pipettes lie on their rests in front of the burette stand; cylinders stand between the stand and the bottles.
+  pipette25: { pos: [-1.95, 0, 1.1] },
+  pipette20: { pos: [-1.95, 0, 0.65] },
+  cyl10: { pos: [-2.0, 0, -0.35] },
+  cyl25: { pos: [-1.7, 0, -0.35] },
+  cyl50: { pos: [-2.0, 0, 0.1] },
+  cyl100: { pos: [-1.65, 0, 0.1] },
+};
+
 export type ToolKey = "heating" | "meters" | "separation" | "instruments";
 export type TubeId = "tube0" | "tube1" | "tube2" | "tube3" | "tube4";
 export type VesselId = "beaker" | "flask" | TubeId;
@@ -146,6 +168,22 @@ export class LabScene {
   describeWorld: (kind: "stock" | "apparatus", id: string) => { name: string; verb: string } = (_k, id) => ({ name: id, verb: "Take" });
   /** The main action on a stockroom bottle or store item: take it, or put it back. */
   onWorldTake: (kind: "stock" | "apparatus", id: string) => void = () => {};
+  /**
+   * Hands-on bench: main decides what a tap or a press-and-hold on a piece of equipment does
+   * (pour, fill the burette, open its tap, fill a pipette...). benchTap returns true when it
+   * handled the tap; otherwise the default action runs.
+   */
+  benchTap: (t: BenchTarget) => boolean = () => false;
+  /** Can this be pressed and held (e.g. the burette tap, or a bottle while holding a cylinder)? */
+  canHold: (t: BenchTarget) => boolean = () => false;
+  /** Press-and-hold started (down = true) or ended. */
+  benchHold: (t: BenchTarget, down: boolean) => void = () => {};
+  /** Name and action shown when pointing at something on the bench (depends on what is in hand). */
+  describeBench: (t: BenchTarget) => { name: string; verb: string } | null = () => null;
+  private press: { target: BenchTarget; timer: number; held: boolean } | null = null;
+  private toolRest = new Map<string, THREE.Group>();
+  private heldTool: string | null = null;
+  private meniscusFocus = false;
   /** Game-style prompts, glints, reticle and pick-up feed over the canvas. */
   readonly ix: InteractOverlay;
   private itemNames = new Map<string, string>();
@@ -803,6 +841,7 @@ export class LabScene {
       return false;
     }
     this.benchView = [this.camera.position.clone(), this.controls.target.clone()];
+    this.meniscusFocus = true;
     const local = new THREE.Vector3(0, this.rig.meniscusY(Math.max(0, scaleCm3)), 0);
     const target = this.rig.group.localToWorld(local);
     this.controls.minDistance = 0.02;
@@ -848,6 +887,7 @@ export class LabScene {
   focusLabel(id: string): boolean {
     const g = this.bottles.get(id);
     if (!g || this.busy || this.mode !== "bench") return false;
+    this.meniscusFocus = false;
     if (!this.benchView) this.benchView = [this.camera.position.clone(), this.controls.target.clone()];
     const box = new THREE.Box3().setFromObject(g);
     const c = box.getCenter(new THREE.Vector3());
@@ -862,6 +902,7 @@ export class LabScene {
 
   /** Return from a label close-up to the bench view. */
   unfocusLabel() {
+    this.meniscusFocus = false;
     if (!this.benchView) return;
     const [pos, target] = this.benchView;
     this.benchView = null;
@@ -950,17 +991,36 @@ export class LabScene {
         return this.walkAct(this.worldHit());
       }
       const hit = this.pick(e);
-      if (!hit) return;
-      if (hit.userData.itemId) this.onPick(hit.userData.itemId);
-      else if (hit.userData.buretteTap) this.onBuretteTap();
-      else if (hit.userData.buretteTube) this.onBuretteTube();
-      else if (hit.userData.isFlask) this.onFlask();
-      else if (hit.userData.tube !== undefined) this.onTube(hit.userData.tube);
-      else if (hit.userData.isBeaker) this.onBeaker();
-      else if (hit.userData.info) this.onInfo(hit.userData.info);
-      else if (hit.userData.isBurner) this.onBurner();
-      else if (hit.userData.tool) this.onTool(hit.userData.tool);
+      if (hit) this.tapTarget(hit);
     });
+    // Press and hold on the bench (open the burette tap, pour into a measuring cylinder...).
+    el.addEventListener("pointerdown", (e) => {
+      if (this.mode !== "bench" || this.busy) return;
+      const hit = this.pick(e);
+      const t = hit && this.targetOf(hit);
+      if (!t || !this.canHold(t)) return;
+      this.controls.enabled = false; // holding is not a camera drag
+      const press = { target: t, held: false, timer: 0 };
+      press.timer = window.setTimeout(() => {
+        press.held = true;
+        this.benchHold(t, true);
+      }, 220);
+      this.press = press;
+    });
+    const endPress = () => {
+      const p = this.press;
+      if (!p) return false;
+      this.press = null;
+      clearTimeout(p.timer);
+      if (this.mode === "bench") this.controls.enabled = true;
+      if (p.held) this.benchHold(p.target, false);
+      return p.held;
+    };
+    el.addEventListener("pointerup", (e) => {
+      if (endPress()) e.stopImmediatePropagation();
+    }, { capture: true });
+    el.addEventListener("pointercancel", endPress);
+    el.addEventListener("pointerleave", () => void endPress());
     el.addEventListener("pointermove", (e) => {
       if (this.locked) {
         this.walker.look(e.movementX, e.movementY);
@@ -1074,9 +1134,94 @@ export class LabScene {
     };
   }
 
+  /** A tap on a bench object: main's hands-on logic first, then the default action. */
+  private tapTarget(hit: THREE.Object3D) {
+    const t = this.targetOf(hit);
+    if (t && this.benchTap(t)) return;
+    if (hit.userData.itemId) this.onPick(hit.userData.itemId);
+    else if (hit.userData.buretteTap) this.onBuretteTap();
+    else if (hit.userData.buretteTube) this.onBuretteTube();
+    else if (hit.userData.isFlask) this.onFlask();
+    else if (hit.userData.tube !== undefined) this.onTube(hit.userData.tube);
+    else if (hit.userData.isBeaker) this.onBeaker();
+    else if (hit.userData.info) this.onInfo(hit.userData.info);
+    else if (hit.userData.isBurner) this.onBurner();
+    else if (hit.userData.tool) this.onTool(hit.userData.tool);
+  }
+
+  /** What a picked bench object is, for main's hands-on logic. */
+  targetOf(o: THREE.Object3D): BenchTarget | null {
+    const u = o.userData;
+    if (u.itemId) return { kind: "item", id: u.itemId };
+    if (u.handTool) return { kind: "handTool", id: u.handTool };
+    if (u.buretteTap) return { kind: "buretteTap" };
+    if (u.buretteTube) return { kind: "buretteTube" };
+    if (u.isFlask) return { kind: "vessel", id: "flask" };
+    if (u.tube !== undefined) return { kind: "vessel", id: TUBE_IDS[u.tube as number] };
+    if (u.isBeaker) return { kind: "vessel", id: "beaker" };
+    if (u.info) return { kind: "info", id: u.info };
+    if (u.isBurner) return { kind: "burner" };
+    if (u.tool) {
+      const name =
+        o === this.hotplate ? "Hot plate" : o === this.tripod ? "Tripod and gauze" : o === this.bath ? "Water bath"
+        : o === this.probes.ph ? "pH probe" : o === this.probes.cond ? "Conductivity cell" : u.tool === "separation" ? "Test-tube rack" : "Equipment";
+      return { kind: "kit", tool: u.tool, name };
+    }
+    return null;
+  }
+
+  /** Show the pipettes and cylinders you have collected, resting on your bench. */
+  setHandTools(ids: string[]) {
+    for (const [id, rest] of Object.entries(TOOL_REST)) {
+      let g = this.toolRest.get(id);
+      const want = ids.includes(id);
+      if (!g && !want) continue;
+      if (!g) {
+        const model = id.startsWith("pipette") ? makeApparatus("pipette") : makeApparatus("cylinder", Number(id.slice(3)));
+        g = new THREE.Group();
+        g.add(model);
+        model.scale.setScalar(1 / S);
+        if (rest.lying) {
+          model.rotation.z = -Math.PI / 2;
+          model.position.y = 0.05;
+        }
+        g.position.set(...rest.pos);
+        g.userData.handTool = id;
+        // Generous invisible hit box: thin glassware is hard to tap on a phone.
+        const box = new THREE.Box3().setFromObject(model);
+        const size = box.getSize(new THREE.Vector3()).max(new THREE.Vector3(0.35, 0.35, 0.35));
+        const hit = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), new THREE.MeshBasicMaterial({ visible: false }));
+        box.getCenter(hit.position);
+        g.add(hit);
+        this.root.add(g);
+        this.toolRest.set(id, g);
+      }
+      g.visible = want;
+    }
+    this.setHeldTool(this.heldTool);
+  }
+
+  /** Lift the tool you are holding off the bench (null = put it back). */
+  setHeldTool(id: string | null) {
+    this.heldTool = id;
+    for (const [tid, g] of this.toolRest) {
+      const rest = TOOL_REST[tid];
+      g.position.set(rest.pos[0], tid === id ? 0.55 : rest.pos[1], rest.pos[2]);
+      g.rotation.z = tid === id && rest.lying ? 0.25 : 0;
+    }
+  }
+
+  /** True while the view is at eye level with the burette meniscus. */
+  get atEyeLevel(): boolean {
+    return this.meniscusFocus && this.benchView !== null;
+  }
+
   /** Prompt for something the mouse is over at the bench. */
   private benchFocus(o: THREE.Object3D): Focus | null {
     const u = o.userData;
+    const t = this.targetOf(o);
+    const d = t && this.describeBench(t);
+    if (t && d) return { id: `${JSON.stringify(t)}|${d.verb}`, obj: o, key: "Click", name: d.name, verb: d.verb, run: () => this.tapTarget(o) };
     const key = "Click";
     const vesselVerb = (id: VesselId, what: string) => (this.activeVessel === id ? "Add the selected reagent" : `Work in the ${what}`);
     if (u.itemId) return { id: `item-${u.itemId}`, obj: o, key, name: this.itemNames.get(u.itemId) ?? u.itemId, verb: "Pick up to use", run: () => this.onPick(u.itemId) };
@@ -1142,7 +1287,8 @@ export class LabScene {
     this.ray(e);
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
     const kit = [this.hotplate, this.tripod, this.bath, this.probes.ph, this.probes.cond].filter((g) => g.visible);
-    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
+    const tools = [...this.toolRest.values()].filter((g) => g.visible);
+    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
     const hits = this.raycaster.intersectObjects(targets, true);
     // A meter probe stands inside the glass: let a tap on it win over the vessel wall in front.
     for (const h of hits) {
@@ -1152,7 +1298,7 @@ export class LabScene {
     for (const h of hits) {
       if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined && !o.userData.tool) o = o.parent;
+      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined && !o.userData.tool && !o.userData.handTool) o = o.parent;
       if (o) return o;
     }
     return null;

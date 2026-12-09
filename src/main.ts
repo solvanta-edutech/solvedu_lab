@@ -112,6 +112,9 @@ function disposeAndReset() {
   renderGreen();
 }
 
+/** Pipettes and cylinders you can pick up at the bench, and their place in the instrument set. */
+const TOOL_INDEX: Record<string, number> = { pipette25: 0, pipette20: 1, cyl10: 0, cyl25: 1, cyl50: 2, cyl100: 3 };
+
 /** Switch the working vessel (pours, pipettes, readings and observations follow it). */
 /** Is this vessel on your bench? */
 const haveVessel = (id: VesselId) => collected.has(id === "beaker" ? "beaker250" : id === "flask" ? "conical" : "testtubes");
@@ -596,6 +599,8 @@ function renderTray() {
   scene.setRig({ beaker: collected.has("beaker250"), burette: collected.has("burette"), flask: collected.has("conical"), tile: collected.has("tile") });
   // If the working vessel is not on the bench, switch to one that is.
   scene.setTubes(collected.has("testtubes"));
+  scene.setHandTools(Object.keys(TOOL_INDEX).filter((id) => collected.has(id)));
+  if (held && !collected.has(held.tool)) putDown();
   if (!haveVessel(activeId)) {
     const other = (["beaker", "flask", "tube0"] as VesselId[]).find((id) => id !== activeId && haveVessel(id));
     if (other) setActive(other);
@@ -678,50 +683,54 @@ const add = async () => {
 };
 
 /* ---------- measuring instruments ---------- */
+/** Deliver a measured volume (pipette, cylinder or burette) into the right vessel. */
+function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder" | "burette", shown?: string): boolean {
+  if (burnerOn && isFlammable(item)) {
+    safetySlips++;
+    note(`Stopped: ${flameWarning(item)}`, "warning");
+    renderPPE();
+    return false;
+  }
+  if (how === "burette") {
+    if (!scene.flaskUnderBurette) {
+      note("The flask is not under the burette. Put it back on the bench or the hot plate under the burette first.", "warning");
+      return false;
+    }
+    // The burette always delivers into the conical flask clamped under it.
+    if (activeId !== "flask") setActive("flask");
+    const into = vessels.flask;
+    const land = () => {
+      const ok = addVolume(into, item, trueCm3, data, t, { quiet: true });
+      if (ok) green.liquidMl += trueCm3;
+    };
+    if (trueCm3 < 0.2) scene.buretteDrop(item.color, land);
+    else {
+      scene.buretteRun(item.color, trueCm3 / set.burette.spec.flowCm3PerS);
+      land();
+    }
+    return true;
+  }
+  if (!haveVessel(activeId)) {
+    note("Collect a beaker or conical flask from the equipment store to measure into.", "warning");
+    return false;
+  }
+  if (vessel.volumeMl + trueCm3 > vessel.capacityMl) {
+    note(`The ${vesselName(activeId)} would overflow. Nothing was added.`, "warning");
+    return false;
+  }
+  snapshot();
+  const into = vessel;
+  void scene.deliverWith(how, activeId, item.color).then(() => {
+    const ok = addVolume(into, item, trueCm3, data, t, { shown });
+    if (into === vessel) afterPour({ ...item, dispense: { ...item.dispense, volumeMl: trueCm3 } }, ok);
+  });
+  return true;
+  }
+
 const instruments = new InstrumentPanel(items, {
   selectedItem: () => items.find((i) => i.id === selected),
-  deliver: (item, trueCm3, how, shown) => {
-    if (burnerOn && isFlammable(item)) {
-      safetySlips++;
-      note(`Stopped: ${flameWarning(item)}`, "warning");
-      renderPPE();
-      return false;
-    }
-    if (how === "burette") {
-      if (!scene.flaskUnderBurette) {
-        note("The flask is not under the burette. Put it back on the bench or the hot plate under the burette first.", "warning");
-        return false;
-      }
-      // The burette always delivers into the conical flask clamped under it.
-      if (activeId !== "flask") setActive("flask");
-      const into = vessels.flask;
-      const land = () => {
-        const ok = addVolume(into, item, trueCm3, data, t, { quiet: true });
-        if (ok) green.liquidMl += trueCm3;
-      };
-      if (trueCm3 < 0.2) scene.buretteDrop(item.color, land);
-      else {
-        scene.buretteRun(item.color, trueCm3 / set.burette.spec.flowCm3PerS);
-        land();
-      }
-      return true;
-    }
-    if (!haveVessel(activeId)) {
-      note("Collect a beaker or conical flask from the equipment store to measure into.", "warning");
-      return false;
-    }
-    if (vessel.volumeMl + trueCm3 > vessel.capacityMl) {
-      note(`The ${vesselName(activeId)} would overflow. Nothing was added.`, "warning");
-      return false;
-    }
-    snapshot();
-    const into = vessel;
-    void scene.deliverWith(how, activeId, item.color).then(() => {
-      const ok = addVolume(into, item, trueCm3, data, t, { shown });
-      if (into === vessel) afterPour({ ...item, dispense: { ...item.dispense, volumeMl: trueCm3 } }, ok);
-    });
-    return true;
-  },
+  deliver: (item, trueCm3, how, shown) => deliverMeasured(item, trueCm3, how, shown),
+  say: (text) => ui.toast(text),
   log: (type, detail) => recorder.log(t, type, detail),
   note,
   fetch: () => scene.goTo("store"),
@@ -729,6 +738,7 @@ const instruments = new InstrumentPanel(items, {
 const set = instruments.set;
 phMeter = new PhMeter(set.seed);
 recorder.log(0, "instruments", { seed: set.seed });
+
 
 const panel = new Panel(items, {
   select,
@@ -818,6 +828,258 @@ scene.onWorldTake = (kind, id) => {
   hud.hideCard();
 };
 scene.onLookLock = () => ui.refreshHints();
+
+/* ---------- hands-on bench: titrate by handling the equipment, not buttons ----------
+ * Tap a bottle to pick it up, then tap glassware to pour, or the burette to fill it.
+ * Tap a pipette to pick it up, tap a bottle to fill it to the line, tap the flask to run it in.
+ * Pick up a measuring cylinder, press and hold a bottle to pour in, let go at the volume.
+ * Tap the burette tap for one drop; press and hold it to let it run.
+ * Tap the burette tube to read it at eye level and record the reading there.
+ */
+type Held =
+  | { kind: "pipette"; tool: string; idx: number; load: Item | null }
+  | { kind: "cylinder"; tool: string; idx: number; load: Item | null; m: { trueCm3: number; recorded: number } | null };
+let held: Held | null = null;
+const toolName = (id: string) => (id.startsWith("pipette") ? `${id.slice(7)} cm³ pipette` : `${id.slice(3)} cm³ measuring cylinder`);
+const itemOf = (id: string | null) => (id ? items.find((i) => i.id === id) : undefined);
+let cylFill: { item: Item; t0: number; ml: number; timer: number } | null = null;
+let flowTimer = 0;
+
+function putDown() {
+  if (held) {
+    held = null;
+    scene.setHeldTool(null);
+  } else if (selected) {
+    selected = null;
+    scene.setSelected(null);
+    panel.setSelected(null);
+  }
+  renderHand();
+}
+
+function holdTool(id: string) {
+  if (selected) {
+    selected = null;
+    scene.setSelected(null);
+    panel.setSelected(null);
+  }
+  held = id.startsWith("pipette")
+    ? { kind: "pipette", tool: id, idx: TOOL_INDEX[id], load: null }
+    : { kind: "cylinder", tool: id, idx: TOOL_INDEX[id], load: null, m: null };
+  scene.setHeldTool(id);
+  recorder.log(t, "pick-up-tool", { tool: id });
+  renderHand();
+}
+
+/** The "in your hand" strip at the bottom of the screen. */
+function renderHand() {
+  const el = $("hand");
+  const item = itemOf(selected);
+  let html = "";
+  if (held?.kind === "pipette") {
+    const p = set.pipettes[held.idx];
+    html = held.load
+      ? `🧪 <b>${toolName(held.tool)}</b>: ${p.spec.recordAs} cm³ of ${esc(held.load.name)}. <span>Tap the flask or beaker to run it in.</span>`
+      : `🧪 <b>${toolName(held.tool)}</b> (empty). <span>Tap a bottle of solution to fill it to the line.</span>`;
+  } else if (held?.kind === "cylinder") {
+    html = cylFill
+      ? `📏 <b>${toolName(held.tool)}</b>: <b class="big">${cylFill.ml.toFixed(1)} cm³</b> <span>Let go at the volume you need.</span>`
+      : held.load && held.m
+        ? `📏 <b>${toolName(held.tool)}</b>: ${held.m.recorded} cm³ of ${esc(held.load.name)}. <span>Tap a beaker or flask to pour it in.</span>`
+        : `📏 <b>${toolName(held.tool)}</b> (empty). <span>Press and hold a bottle to pour into it.</span>`;
+  } else if (item) {
+    html = `🧴 <b>${esc(item.name)}</b> in your hand. <span>Tap glassware to pour${item.kind === "liquid" ? ", or the burette to fill it" : ""}.</span>`;
+  }
+  el.hidden = !html;
+  if (html) $("hand-text").innerHTML = html;
+}
+$("hand-x").onclick = () => putDown();
+
+scene.describeBench = (bt) => {
+  const item = itemOf(selected);
+  switch (bt.kind) {
+    case "handTool":
+      return { name: toolName(bt.id), verb: held?.tool === bt.id ? "Put it down" : "Pick up" };
+    case "item": {
+      const it = itemOf(bt.id);
+      const name = it?.name ?? bt.id;
+      if (held?.kind === "pipette") return { name, verb: held.load ? "Empty the pipette first" : it?.kind === "liquid" ? "Fill the pipette to the line" : "Not a solution" };
+      if (held?.kind === "cylinder") return { name, verb: held.load ? "Empty the cylinder first" : "Hold to pour into the cylinder" };
+      return { name, verb: selected === bt.id ? "Put it down" : "Pick up" };
+    }
+    case "vessel": {
+      const name = vesselName(bt.id);
+      if (held?.kind === "pipette" && held.load) return { name, verb: "Run the pipette in" };
+      if (held?.kind === "cylinder" && held.load && held.m) return { name, verb: `Pour in the ${held.m.recorded} cm³` };
+      if (item) return { name, verb: `Pour ${item.name} in` };
+      return { name, verb: activeId === bt.id ? "Working here" : "Work in this" };
+    }
+    case "buretteTube":
+      return { name: "Burette", verb: item?.kind === "liquid" && !held ? `Fill it with ${item.name}` : "Read it at eye level" };
+    case "buretteTap":
+      return { name: "Burette tap", verb: instruments.buretteFilled ? "Tap: one drop · hold: let it run" : "Fill the burette first" };
+    case "kit":
+      return { name: bt.name, verb: "Use" };
+    case "burner":
+      return { name: "Bunsen burner", verb: burnerOn ? "Turn off" : "Light" };
+    case "info":
+      return null;
+  }
+};
+
+scene.benchTap = (bt) => {
+  switch (bt.kind) {
+    case "handTool":
+      if (held?.tool === bt.id) putDown();
+      else holdTool(bt.id);
+      return true;
+    case "item": {
+      const it = itemOf(bt.id);
+      if (!it) return false;
+      if (held?.kind === "pipette") {
+        if (held.load) ui.toast("Run the pipette into a flask before filling it again.", "warning");
+        else if (it.kind !== "liquid") ui.toast(`${it.name} is not a solution: it cannot be pipetted.`, "warning");
+        else if (it.shelf === "stock" && !onTray(it.id)) ui.toast("Carry this bottle to your bench tray first.", "warning");
+        else {
+          held.load = it;
+          recorder.log(t, "pipette-fill", { item: it.id, tool: held.tool });
+          ui.toast(`Pipette filled with ${it.name} using the filler; bottom of the meniscus on the line.`);
+          renderHand();
+        }
+        return true;
+      }
+      if (held?.kind === "cylinder") {
+        ui.toast(held.load ? "Pour the cylinder into a beaker or flask first." : "Press and hold on the bottle to pour into the cylinder; let go at the volume you need.");
+        return true;
+      }
+      if (selected === bt.id) {
+        putDown();
+        return true;
+      }
+      return false; // default: pick the bottle up (select)
+    }
+    case "vessel": {
+      if (held && !haveVessel(bt.id)) return false;
+      if (held?.kind === "pipette") {
+        if (!held.load) return ui.toast("The pipette is empty: tap a bottle of solution to fill it.", "warning"), true;
+        if (activeId !== bt.id) setActive(bt.id);
+        const p = set.pipettes[held.idx];
+        if (deliverMeasured(held.load, p.trueVolumeCm3, "pipette", `${p.spec.recordAs} cm³ by pipette`)) {
+          recorder.log(t, "pipette", { item: held.load.id, nominal: p.spec.capacityCm3, how: "hands" });
+          held.load = null;
+          renderHand();
+        }
+        return true;
+      }
+      if (held?.kind === "cylinder") {
+        if (!held.load || !held.m) return ui.toast("The cylinder is empty: press and hold a bottle to pour into it.", "warning"), true;
+        if (activeId !== bt.id) setActive(bt.id);
+        const c = set.cylinders[held.idx];
+        if (deliverMeasured(held.load, held.m.trueCm3, "cylinder", `${held.m.recorded} cm³ by ${c.spec.capacityCm3} cm³ measuring cylinder`)) {
+          recorder.log(t, "cylinder", { item: held.load.id, recorded: held.m.recorded, size: c.spec.capacityCm3, how: "hands" });
+          held.load = null;
+          held.m = null;
+          renderHand();
+        }
+        return true;
+      }
+      if (selected) {
+        if (activeId !== bt.id) setActive(bt.id);
+        void add();
+        return true;
+      }
+      return false;
+    }
+    case "buretteTube": {
+      const it = itemOf(selected);
+      if (held) return ui.toast("Put down what you are holding first (tap it, or ✕ in the hand strip).", "warning"), true;
+      if (it && it.kind === "liquid") {
+        if (instruments.fillWith(it)) putDown();
+        return true;
+      }
+      return false; // default: eye-level reading
+    }
+    default:
+      return false;
+  }
+};
+
+scene.canHold = (bt) =>
+  (bt.kind === "buretteTap" && instruments.buretteFilled) || (bt.kind === "item" && held?.kind === "cylinder" && !held.load && itemOf(bt.id)?.kind === "liquid");
+
+scene.benchHold = (bt, down) => {
+  if (bt.kind === "buretteTap") {
+    clearInterval(flowTimer);
+    if (down) {
+      // The longer you hold, the wider the tap opens: a slow run at first, a full stream after about 2 s.
+      const t0 = performance.now();
+      const tick = () => {
+        const open = Math.min(3, 1 + (performance.now() - t0) / 1000);
+        if (instruments.runFor(0.2 * open) <= 0) clearInterval(flowTimer);
+      };
+      tick();
+      flowTimer = window.setInterval(tick, 200);
+      hud.flash("Tap open: the burette is running");
+    } else hud.flash("Tap closed");
+    return;
+  }
+  if (bt.kind === "item" && held?.kind === "cylinder") {
+    const c = set.cylinders[held.idx];
+    if (down) {
+      const it = itemOf(bt.id)!;
+      const fillTime = 4; // seconds to fill the cylinder to its top mark
+      cylFill = { item: it, t0: performance.now(), ml: 0, timer: 0 };
+      cylFill.timer = window.setInterval(() => {
+        if (!cylFill) return;
+        const raw = ((performance.now() - cylFill.t0) / 1000 / fillTime) * c.spec.capacityCm3;
+        cylFill.ml = Math.min(c.spec.capacityCm3, Math.round(raw / c.spec.divisionCm3) * c.spec.divisionCm3);
+        renderHand();
+      }, 80);
+      renderHand();
+    } else if (cylFill) {
+      clearInterval(cylFill.timer);
+      const { item: it, ml } = cylFill;
+      cylFill = null;
+      const err = c.validTarget(ml);
+      if (err) {
+        ui.toast(ml <= 0 ? "Hold a little longer to pour some in." : err, "warning");
+      } else {
+        held.load = it;
+        held.m = c.measure(ml);
+        recorder.log(t, "cylinder-fill", { item: it.id, recorded: held.m.recorded, size: c.spec.capacityCm3 });
+        ui.toast(`${held.m.recorded} cm³ of ${it.name} in the cylinder (read at the bottom of the meniscus).`);
+      }
+      renderHand();
+    }
+  }
+};
+
+/* Eye-level burette reading: the reading box appears beside the scale, nowhere else. */
+function updateReadPop() {
+  const on = scene.atEyeLevel && instruments.buretteFilled;
+  const pop = $("readpop");
+  if (pop.hidden === !on) return;
+  pop.hidden = !on;
+  if (on) {
+    $("readpop-what").textContent = instruments.awaitingFinal ? "Final reading" : "Initial reading";
+    $("readpop-hint").textContent = set.burette.readsTop() ? "Dark solution: read the TOP of the meniscus." : "Read the bottom of the meniscus.";
+    const inp = $<HTMLInputElement>("readpop-in");
+    inp.value = "";
+    if (matchMedia("(pointer: fine)").matches) inp.focus();
+  }
+}
+$("readpop").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const before = [instruments.awaitingFinal, instruments.rowsCount].join();
+  const msg = instruments.recordReading($<HTMLInputElement>("readpop-in").value.trim());
+  if ([instruments.awaitingFinal, instruments.rowsCount].join() !== before) {
+    scene.unfocusLabel();
+    $("readpop").hidden = true;
+    ui.toast(msg);
+  }
+});
+$("readpop-x").onclick = () => scene.unfocusLabel();
+
 
 scene.onBeaker = () => (activeId === "beaker" ? void add() : setActive("beaker"));
 scene.onFlask = () => (activeId === "flask" ? void add() : setActive("flask"));
@@ -948,6 +1210,7 @@ function loop(now: number) {
   const rb = activeId === "beaker" ? r : readings(vessels.beaker, data);
   const rf = activeId === "flask" ? r : readings(vessels.flask, data);
   if (frameCount % 6 === 0) {
+    updateReadPop();
     ui.setReadout(
       `<span class="sw" style="background:${r.hasLiquid ? r.liquidColor : "transparent"}"></span><b>${vesselName(activeId)}</b>` +
         `<span>${vessel.volumeMl.toFixed(1)} cm³</span><span>${r.tempC.toFixed(1)} °C</span>` +

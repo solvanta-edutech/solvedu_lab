@@ -110,6 +110,29 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.15: hands-on bench (titrate with the equipment)
+
+Most on-screen buttons are gone. You work by handling the equipment, and a strip at the bottom of the screen shows what is in your hand and what to do with it.
+
+- **Bottles**
+  - Tap a bottle to pick it up.
+  - Then tap a beaker, flask or test tube to pour into it, or tap the burette to fill it.
+  - Tap the bottle again to put it down.
+- **Pipettes** lie on their rests in front of the burette stand.
+  - Tap one to pick it up, then tap a bottle of solution to fill it to the line.
+  - Tap the flask to run it in. The real calibration applies, e.g. 25.01 cm³.
+- **Measuring cylinders**
+  - Pick one up, then press and hold a bottle to pour into it. The volume climbs in the hand strip.
+  - Let go at the volume you need, then tap the vessel to pour.
+- **The burette tap**
+  - Tap it for one drop.
+  - Press and hold to let it run. The tap opens wider the longer you hold, from about 0.6 to 1.8 cm³/s.
+- **Readings**
+  - Tap the burette tube to read it at eye level. A small box beside the scale takes the reading.
+  - The first reading you record is the initial one, the next the final one. The first titre is marked rough.
+
+The dock and the room buttons are in the backpack (🎒 or Tab). Pointing at anything with the mouse shows what a click will do, and that depends on what you are holding.
+
 ## v0.14: the app shows the same 3D lab
 
 The Flutter app (`app/`, version 0.14.0) now opens this 3D lab full screen, offline, instead of the flat 2D bench. The 2D bench stays in the app as a fallback. See `app/README.md` for how the lab is bundled and served inside the app.
