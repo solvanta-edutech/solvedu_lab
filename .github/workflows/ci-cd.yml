@@ -3,10 +3,12 @@
 # CI (every push and pull request):
 #   web      type-check, unit tests, production build of the 3D bench
 #   data     chemical inventory JSON matches chemicals/tools/batch1_data.py
-#   app      Flutter analyse and tests
+#   app      Flutter analyse and tests (with the web lab copied into the app)
 #
 # CD (push to main only, after CI passes):
-#   apk      build an Android APK and attach it to the run as a download
+#   apk      build an Android APK and attach it to the run as a download.
+#            The app shows the same 3D lab as the website: the web build is
+#            bundled into app/assets/web and served to a WebView on 127.0.0.1.
 #
 # The web build is attached to every run as the "web-dist" artifact.
 
@@ -71,6 +73,7 @@ jobs:
 
   app:
     name: Flutter app (analyse, tests)
+    needs: web
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -78,6 +81,13 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v4
+      - name: Get the web lab build
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+      - name: Copy the web lab into the app
+        run: tool/sync_web.sh ../dist
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -100,6 +110,13 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v4
+      - name: Get the web lab build
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+      - name: Copy the web lab into the app
+        run: tool/sync_web.sh ../dist
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -112,6 +129,12 @@ jobs:
       # platform folder here (existing files are left untouched).
       - name: Generate Android platform files
         run: flutter create --platforms=android --org org.solvanta.edulabs --project-name edulabs_app .
+      - name: Let the app serve the lab to its own WebView (loopback HTTP)
+        run: |
+          m=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.INTERNET' "$m" || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$m"
+          grep -q 'usesCleartextTraffic' "$m" || sed -i '0,/<application/s#<application#<application android:usesCleartextTraffic="true"#' "$m"
+          cat "$m"
       - run: flutter pub get
       - name: Build APK (debug-signed)
         run: flutter build apk --release

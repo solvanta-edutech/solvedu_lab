@@ -192,9 +192,24 @@ export class Immersive {
     }).observe(obs, { childList: true });
   }
 
+  /**
+   * Android back button inside the app: close the top-most thing that is open.
+   * Returns false when there is nothing left to close, so the app can exit.
+   */
+  back(): boolean {
+    const info = document.getElementById("hud-card");
+    if (info && !info.hidden) return (info.hidden = true), true;
+    if (this.current) return this.close(), true;
+    if (document.body.classList.contains("backpack")) return document.body.classList.remove("backpack"), this.refreshHints(), true;
+    const guide = document.getElementById("guide");
+    if (guide && !guide.classList.contains("collapsed")) return this.setGuide(false), true;
+    return false;
+  }
+
   private setupFullscreen() {
     const b = $("fs-btn");
-    if (!document.fullscreenEnabled) {
+    // Inside the mobile app the app itself is full screen.
+    if (!document.fullscreenEnabled || new URLSearchParams(location.search).has("app")) {
       b.hidden = true;
       return;
     }

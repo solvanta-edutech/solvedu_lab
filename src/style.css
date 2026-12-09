@@ -383,3 +383,4 @@ body.immersive .hud-help { display: none; }
 body.immersive #hud-help { display: none !important; }
 body.immersive #stage { height: auto; flex: none; }
 @media (max-width: 760px) { body.immersive .fs-btn { right: 150px; } }
+@media (max-height: 520px) { body.immersive .readout { bottom: 78px; } body.immersive .ix-touch { bottom: 70px; } }

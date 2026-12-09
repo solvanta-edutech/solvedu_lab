@@ -766,6 +766,15 @@ const panel = new Panel(items, {
 
 /* ---------- full-screen bench: floating cards instead of a side panel ---------- */
 const ui = new Immersive();
+/** Called by the mobile app's back button: close what is open, or walk back to the bench; false = at the bench with nothing open. */
+(window as unknown as { __eduBack: () => boolean }).__eduBack = () => {
+  if (ui.back()) return true;
+  if (scene.mode === "walk") {
+    scene.goTo("bench");
+    return true;
+  }
+  return false;
+};
 const scene = new LabScene(
   $("stage"),
   items,

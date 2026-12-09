@@ -110,6 +110,10 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.14: the app shows the same 3D lab
+
+The Flutter app (`app/`, version 0.14.0) now opens this 3D lab full screen, offline, instead of the flat 2D bench. The 2D bench stays in the app as a fallback. See `app/README.md` for how the lab is bundled and served inside the app.
+
 ## v0.14: first-person interaction
 
 Using things in the lab now works the way it does in third-person action games such as The Last of Us.
