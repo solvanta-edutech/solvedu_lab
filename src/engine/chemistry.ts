@@ -29,7 +29,7 @@ const DROP_ML = 0.05;
 const MAX_SENSIBLE_DROPS = 10;
 const KW = 1e-14;
 
-function note(v: Vessel, t: number, text: string, kind: Observation["kind"] = "observation") {
+export function note(v: Vessel, t: number, text: string, kind: Observation["kind"] = "observation") {
   v.observations.push({ t, text, kind });
 }
 
@@ -62,6 +62,7 @@ export function addVolume(v: Vessel, item: Item, volumeMl: number, data: Reactio
 
 export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, opts: AddOptions = {}): boolean {
   const addVol = item.dispense.volumeMl;
+  v.centrifuged = false; // adding anything stirs up a packed pellet
   if (v.volumeMl + addVol > v.capacityMl) {
     note(v, t, `The flask would overflow (capacity ${v.capacityMl} mL). Nothing was added.`, "warning");
     return false;

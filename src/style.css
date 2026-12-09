@@ -222,3 +222,102 @@ button.link { min-height: 30px; padding: 2px 8px; border-color: #e0b84a; backgro
 .badge.warn { background: #fff3d6; color: #7a5200; }
 .laps { margin: 4px 0 0; padding-left: 20px; }
 .hud-sw { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); font: 600 20px ui-monospace, monospace; background: rgba(20,35,50,.82); color: #7dff9a; padding: 3px 12px; border-radius: 8px; pointer-events: none; }
+
+/* separation */
+.tube-row { display: flex; gap: 6px; margin: 6px 0; }
+.tube-chip { flex: 1; min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; padding: 4px 2px; font-size: 11px; border-radius: 8px; }
+.tube-chip .fill { width: 14px; border: 1px solid #9ab; border-top: none; border-radius: 0 0 7px 7px; background: #fff; height: 38px; position: relative; overflow: hidden; }
+.tube-chip .fill i { position: absolute; left: 0; right: 0; bottom: 0; }
+.tube-chip[aria-pressed="true"] { border-color: #2e9a4a; background: #eef9f0; font-weight: 600; }
+.sep-actions { display: grid; gap: 6px; margin-top: 6px; }
+.sep-actions button:disabled { opacity: .45; }
+#tube-ml { width: 56px; }
+
+/* ---------- full-screen immersive bench ---------- */
+body.immersive { overflow: hidden; background: #0f1a24; }
+body.immersive .top { display: none; }
+body.immersive .app { position: fixed; inset: 0; }
+body.immersive #stage { position: absolute; inset: 0; }
+.dock, .readout, .toast, .fs-btn, .guide { display: none; }
+body.immersive .dock, body.immersive .readout, body.immersive .fs-btn, body.immersive .guide { display: flex; }
+body.immersive .toast:not([hidden]) { display: block; }
+
+/* tool card: floats on the right over the scene */
+body.immersive .panel {
+  position: absolute; z-index: 20; right: 10px; top: 52px; bottom: 78px; width: min(360px, calc(100% - 20px));
+  height: auto; max-height: calc(100% - 130px); border: none; border-radius: 14px;
+  background: rgba(255,255,255,.96); backdrop-filter: blur(8px); box-shadow: 0 10px 36px rgba(0,0,0,.32);
+  padding: 0 14px 14px; gap: 12px; animation: card-in .16s ease-out;
+}
+body.immersive .panel[hidden] { display: none; }
+body.immersive .panel > section[hidden], body.immersive .panel > p[hidden] { display: none; }
+body.immersive .panel h2 { margin-top: 2px; }
+.card-head { display: none; }
+body.immersive .card-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 2; background: inherit; padding: 10px 0 6px; margin-bottom: -4px; border-bottom: 1px solid var(--line); }
+body.immersive .card-head h2 { margin: 0; color: var(--ink); font-size: 15px; text-transform: none; letter-spacing: 0; }
+.card-x { min-height: 32px; padding: 2px 10px; border: none; background: #eef2f6; border-radius: 999px; font-size: 15px; cursor: pointer; }
+@keyframes card-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* dock */
+body.immersive .dock {
+  position: absolute; z-index: 15; left: 50%; bottom: 10px; transform: translateX(-50%); gap: 4px; padding: 5px;
+  background: rgba(18,30,42,.82); backdrop-filter: blur(8px); border-radius: 16px; box-shadow: 0 4px 18px rgba(0,0,0,.3);
+  max-width: calc(100% - 20px); overflow-x: auto; scrollbar-width: none;
+}
+.dock button { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 58px; min-height: 52px; padding: 5px 6px; border: none; border-radius: 11px; background: transparent; color: #fff; font-size: 20px; cursor: pointer; }
+.dock button span { font-size: 11px; opacity: .85; }
+.dock button:hover { background: rgba(255,255,255,.12); }
+.dock button[aria-pressed="true"] { background: #2f7fe0; }
+
+/* readings chip (bottom left) */
+body.immersive .readout {
+  position: absolute; z-index: 14; left: 10px; bottom: 14px; align-items: center; gap: 8px; max-width: calc(50% - 200px); min-width: 0;
+  padding: 7px 12px; border: none; border-radius: 12px; background: rgba(255,255,255,.93); box-shadow: 0 2px 10px rgba(0,0,0,.2);
+  font-size: 13px; color: var(--ink); cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden;
+}
+.readout .sw { width: 14px; height: 14px; border-radius: 50%; border: 1px solid #0003; flex: none; }
+.readout b { font-weight: 600; }
+.readout .dim { color: var(--muted); }
+body.immersive .hud.walking ~ .readout, body.walking .readout { display: none; }
+
+/* toast */
+.toast { position: absolute; z-index: 16; left: 50%; bottom: 84px; transform: translateX(-50%); max-width: min(560px, calc(100% - 24px));
+  padding: 9px 16px; border-radius: 12px; background: rgba(18,30,42,.9); color: #fff; font-size: 14px; line-height: 1.35; box-shadow: 0 4px 18px rgba(0,0,0,.3); pointer-events: none; animation: card-in .18s ease-out; }
+.toast.warning { background: rgba(160,52,20,.95); }
+
+/* full-screen button: next to Walk around */
+body.immersive .fs-btn { position: absolute; z-index: 15; top: 8px; right: 140px; min-height: 34px; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.92); border: 1px solid #c9d6e0; font-size: 15px; cursor: pointer; align-items: center; }
+body.immersive .fs-btn[hidden] { display: none; }
+
+/* guided practical: floating card on the left, collapses to the current step */
+body.immersive .guide { position: absolute; z-index: 14; left: 10px; top: 92px; width: min(330px, calc(100% - 20px)); flex-direction: column;
+  background: rgba(255,255,255,.95); backdrop-filter: blur(8px); border-radius: 14px; box-shadow: 0 6px 22px rgba(0,0,0,.25); max-height: calc(100% - 200px); }
+.guide-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 12px; border: none; background: none; text-align: left; font-size: 13px; font-weight: 600; cursor: pointer; }
+.guide-step { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guide .chev { transition: transform .15s; }
+.guide:not(.collapsed) .chev { transform: rotate(180deg); }
+.guide-body { overflow-y: auto; padding: 0 12px 12px; }
+.guide.collapsed .guide-body { display: none; }
+.guide.collapsed { width: auto; max-width: min(330px, calc(100% - 20px)); }
+
+/* the scene's own overlays make room for the dock */
+body.immersive .hud-tray { bottom: 76px; }
+body.immersive .hud-card { z-index: 21; }
+body.immersive .joy { bottom: 84px; }
+body.immersive .hud-help { bottom: 76px; }
+
+@media (max-width: 760px) {
+  body.immersive .panel { top: auto; left: 6px; right: 6px; width: auto; bottom: 74px; max-height: 58%; }
+  body.immersive .readout { bottom: auto; top: 92px; left: auto; right: 10px; max-width: 46%; }
+  body.immersive .guide { top: 92px; max-width: 50%; }
+  body.immersive .fs-btn { right: 128px; }
+  .dock button { min-width: 52px; }
+  body.immersive .hud-tray { display: none; }
+}
+body.immersive .panel > section.lead > h2:first-child { display: none; }
+@media (max-width: 760px) {
+  body.immersive .readout { top: auto; right: auto; left: 10px; bottom: 80px; max-width: calc(100% - 20px); }
+  body.immersive .toast { bottom: 128px; }
+  body.immersive .guide:not(.collapsed) { max-width: none; width: calc(100% - 20px); z-index: 22; }
+}
+@media (max-width: 760px) { body.immersive .guide { top: 134px; } }

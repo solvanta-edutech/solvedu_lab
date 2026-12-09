@@ -171,8 +171,8 @@ export class InstrumentPanel {
   }
 
   /** Where pipettes and cylinders deliver (the working vessel). */
-  setTarget(name: "beaker" | "flask") {
-    $("pip-go").textContent = `Pipette into ${name === "flask" ? "flask" : "beaker"}`;
+  setTarget(name: string) {
+    $("pip-go").textContent = `Pipette into ${name}`;
   }
 
   private drop() {

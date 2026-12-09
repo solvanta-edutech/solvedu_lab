@@ -110,6 +110,37 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.13: full-screen bench
+
+The 3D lab now fills the whole window, and the side panel is gone. Its controls appear as floating cards that you open by tapping things in the lab:
+
+- a **bottle** opens Reagents (with its label and the Add button)
+- the **hot plate, tripod or water bath** opens Heating
+- a **meter probe** opens Meters
+- the **test-tube rack** opens Separation
+- the **burette tube** opens Measure, as well as the eye-level reading view
+
+A dock along the bottom opens any card directly (Reagents, Measure, Heat, Meters, Separate, Vessel, Seen, Notebook, Safety, Green). Press Esc or ✕ to close a card.
+
+Other changes:
+- The guided practical sits in a small card at the top left. It collapses to show only the current step.
+- A chip at the bottom left shows the working vessel's volume, temperature and colour. Tap it to open the vessel's readings, gas tests, Undo and Dispose.
+- Each new observation appears briefly over the scene.
+- ⛶ switches the browser to true full screen.
+- On a phone, cards open as a bottom sheet.
+
+## v0.12: Phase 2d, separation
+
+Collect the kit from the equipment store, then use the **Separation** panel:
+
+- **Test tubes**: five 20 cm³ tubes in a rack on your bench. Pour a set volume from the working vessel into any tube, and tap a tube (in the scene or on its chip) to work in it.
+- **Filtration**: filter the working vessel into a receiver. Solids stay on the paper and are named in the residue line. The paper keeps 1.0 cm³ of liquid.
+- **Centrifuge and decant**: spin a test tube so its precipitate packs into a pellet, then pour the clear liquid off, leaving 0.3 cm³ behind.
+- **Separating funnel**: shows the two layers with their volumes and densities, and runs off the lower layer. Hexane on water forms two layers. Acetone mixes with water, so it forms one.
+- **Distillation**: collects everything that boils below the chosen still-head temperature. For example, acetone at 56 °C separates from water.
+
+Solvent densities, boiling points and water solubilities are in `src/data/separation.json`, with sources listed there; the kerosene figures are estimates. The TypeScript engine (`src/engine/separation.ts`) and its Dart mirror (`app/lib/engine/separation.dart`) are tested against the same data.
+
 ## v0.11: Phase 2c, meters
 
 Collect them from the equipment store; each one reads the working vessel (Meters panel). The pH and conductivity probes stand in the vessel in 3D.

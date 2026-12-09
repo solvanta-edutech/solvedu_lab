@@ -172,9 +172,9 @@ export class Panel {
   private vesselName = "beaker";
 
   /** The working vessel's name, for the Add and Dispose buttons. */
-  setVesselName(name: "beaker" | "flask") {
-    this.vesselName = name === "flask" ? "conical flask" : "beaker";
-    $<HTMLButtonElement>("#reset").textContent = name === "flask" ? "Dispose & wash flask" : "Dispose & new beaker";
+  setVesselName(name: string) {
+    this.vesselName = name;
+    $<HTMLButtonElement>("#reset").textContent = name === "beaker" ? "Dispose & new beaker" : `Dispose & wash ${name}`;
     const cur = document.querySelector<HTMLButtonElement>('#shelf .chip[aria-pressed="true"], #stock-list .chip[aria-pressed="true"]');
     this.setSelected(cur?.dataset.id ?? null);
   }
