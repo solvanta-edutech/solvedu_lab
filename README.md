@@ -26,6 +26,16 @@ flutter create --project-name edulabs_app --org com.edulabs --platforms android,
 flutter run
 ```
 
+Before `flutter analyze` or `flutter test`, sync the built web lab into the
+app's assets — `app/assets/web/` is gitignored, so a fresh clone does not have
+it yet and the analyzer warns about the three missing asset directories (CI
+runs this step too):
+
+```bash
+npm run build          # in the repo root, makes dist/
+app/tool/sync_web.sh   # copies what the app needs into app/assets/web/
+```
+
 ```
 edulabs/
 ├── index.html, src/, tests/   web bench (TypeScript + Three.js)
