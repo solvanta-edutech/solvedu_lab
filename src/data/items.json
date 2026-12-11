@@ -169,6 +169,7 @@
     "formula": "Na2CO3(s)",
     "label": "Na2CO3",
     "kind": "solid",
+    "form": "powder",
     "dispense": {
       "volumeMl": 0,
       "adds": {
@@ -183,6 +184,7 @@
     "formula": "Mg(s)",
     "label": "Mg ribbon",
     "kind": "solid",
+    "form": "ribbon",
     "dispense": {
       "volumeMl": 0,
       "adds": {
@@ -199,6 +201,7 @@
     "formula": "CaCO3(s)",
     "label": "Marble chips",
     "kind": "solid",
+    "form": "chips",
     "dispense": {
       "volumeMl": 0,
       "adds": {

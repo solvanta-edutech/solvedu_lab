@@ -2,11 +2,17 @@
 // Pure TypeScript, no rendering: the 3D scene only reads its results.
 // Laws are written once as data (reactions.json) and applied to whatever is in the vessel.
 
-import type { Item, Observation, Reaction, ReactionData, Readings, Species, Vessel } from "./types";
+import type { Item, Observation, ParticleForm, Reaction, ReactionData, Readings, Species, Vessel } from "./types";
 
 const ROOM_TEMP_C = 25;
 const WATER_HEAT_CAPACITY = 4.18; // J / (g K)
 const EPS = 1e-9;
+
+/** Surface-area multiplier per particle form: relative areas for a school bench, not measured. */
+const FORM_FACTORS: Record<ParticleForm, number> = { powder: 4, granules: 2, ribbon: 1, chips: 1 };
+
+/** Stirring refreshes the liquid at the solid's surface: about twice the rate (teaching approximation). */
+const STIR_FACTOR = 2;
 
 export function createVessel(capacityMl = 250): Vessel {
   return {
@@ -23,6 +29,8 @@ export function createVessel(capacityMl = 250): Vessel {
     observations: [],
     indicatorDrops: {},
     unmodelled: [],
+    stirred: false,
+    forms: {},
   };
 }
 
@@ -77,7 +85,15 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, op
   }
 
   const before = Object.keys(v.species).filter((s) => amount(v, s) > EPS);
-  for (const [s, n] of Object.entries(item.dispense.adds)) v.species[s] = amount(v, s) + n;
+  for (const [s, n] of Object.entries(item.dispense.adds)) {
+    v.species[s] = amount(v, s) + n;
+    // A solid reagent brings its particle form along for the surface-area factor.
+    if (item.form && n > 0 && s.endsWith("(s)")) {
+      const forms = (v.forms ??= {});
+      const byForm = (forms[s] ??= {});
+      byForm[item.form] = (byForm[item.form] ?? 0) + n;
+    }
+  }
   if (item.indicator) {
     if (!v.indicators.includes(item.indicator)) v.indicators.push(item.indicator);
     const prevDrops = v.indicatorDrops[item.indicator] ?? 0;
@@ -167,9 +183,34 @@ export function arrhenius(Ea_kJ: number | undefined, tempC: number): number {
   return Math.exp(((-Ea_kJ * 1000) / GAS_R) * (1 / (tempC + 273.15) - 1 / 298.15));
 }
 
+/**
+ * Combined surface-area factor of a reaction's solid reactants: the amount-weighted mean
+ * of their recorded particle forms (4 powder / 2 granules / 1 ribbon or chips). A solid
+ * with no recorded form — formed in the vessel, or not yet tracked — counts as 1 lump.
+ */
+export function formFactor(v: Vessel, r: Reaction): number {
+  let f = 1;
+  for (const s of Object.keys(r.reactants)) {
+    if (!s.endsWith("(s)")) continue;
+    const byForm = v.forms?.[s];
+    if (!byForm) continue;
+    let moles = 0;
+    let area = 0;
+    for (const [form, n] of Object.entries(byForm)) {
+      if (!(n > 0)) continue;
+      moles += n;
+      area += n * (FORM_FACTORS[form as ParticleForm] ?? 1);
+    }
+    if (moles > EPS) f *= area / moles;
+  }
+  return f;
+}
+
 /** Rate constant for a surface-mode reaction at the vessel's temperature (with any autocatalysis). */
 export function rateConstant(v: Vessel, r: Reaction): number {
   let k = (r.rateK ?? 0.001) * arrhenius(r.Ea_kJ, v.tempC);
+  k *= formFactor(v, r);
+  if (v.stirred) k *= STIR_FACTOR;
   if (r.autocat) {
     const litres = Math.max(v.volumeMl / 1000, EPS);
     k *= 1 + amount(v, r.autocat.species) / litres / r.autocat.halfConc;
@@ -230,7 +271,10 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
     // an amount negative and freezes once a reactant is exhausted.
     v.progress[r.id] = (v.progress[r.id] ?? 0) + extent;
 
-    for (const [s, c] of Object.entries(r.reactants)) v.species[s] = Math.max(0, amount(v, s) - c * extent);
+    for (const [s, c] of Object.entries(r.reactants)) {
+      v.species[s] = Math.max(0, amount(v, s) - c * extent);
+      if (v.species[s] <= EPS) delete v.forms?.[s]; // solid used up: forget its particle form
+    }
     for (const [s, c] of Object.entries(r.products)) {
       if (s.endsWith("(g)")) {
         v.gasRate[s] = (v.gasRate[s] ?? 0) + (c * extent) / Math.max(dt, EPS);

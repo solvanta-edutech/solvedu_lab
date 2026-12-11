@@ -61,6 +61,15 @@ class Vessel {
   /// reagent, freezes when a reactant runs out. Mirrors the TS engine's `progress`.
   final Map<String, double> progress = {};
 
+  /// True while a magnetic stirrer is running: surface reactions roughly double
+  /// (teaching approximation). Mirrors the TS engine's `stirred`.
+  bool stirred = false;
+
+  /// Moles of each solid species per particle form, e.g. `{'Mg(s)': {'powder': 0.01}}`.
+  /// Recorded when a reagent with a `form` is added and forgotten once the solid is
+  /// used up. Mirrors the TS engine's `forms`.
+  final Map<String, Map<String, double>> forms = {};
+
   /// Heating: power delivered into the liquid (W), e.g. a hot plate.
   double heatW = 0;
 
@@ -92,6 +101,10 @@ class Vessel {
     v.indicatorDrops.addAll(indicatorDrops);
     v.species.addAll(species);
     v.progress.addAll(progress);
+    v.stirred = stirred;
+    for (final e in forms.entries) {
+      v.forms[e.key] = Map.of(e.value);
+    }
     v.indicators.addAll(indicators);
     v.lastGasAt.addAll(lastGasAt);
     v.lastActiveAt.addAll(lastActiveAt);
@@ -197,7 +210,15 @@ bool addItem(Vessel v, LabItem item, double t,
       .where((e) => e.value > _eps)
       .map((e) => e.key)
       .toList();
-  item.adds.forEach((s, n) => v.species[s] = v.amount(s) + n);
+  item.adds.forEach((s, n) {
+    v.species[s] = v.amount(s) + n;
+    // A solid reagent brings its particle form along for the surface-area factor.
+    final form = item.form;
+    if (form != null && n > 0 && s.endsWith('(s)')) {
+      final byForm = v.forms.putIfAbsent(s, () => <String, double>{});
+      byForm[form] = (byForm[form] ?? 0) + n;
+    }
+  });
   final ind = item.indicator;
   if (ind != null) {
     if (!v.indicators.contains(ind)) v.indicators.add(ind);
@@ -317,9 +338,42 @@ double arrhenius(double? eaKJ, double tempC) {
   return math.exp(-eaKJ * 1000 / _gasR * (1 / (tempC + 273.15) - 1 / 298.15));
 }
 
+/// Surface-area multiplier per particle form: relative areas for a school bench,
+/// not measured values. Mirrors FORM_FACTORS in the TS engine.
+const _formFactors = <String, double>{'powder': 4, 'granules': 2, 'ribbon': 1, 'chips': 1};
+
+/// Stirring refreshes the liquid at the solid's surface: about twice the rate
+/// (teaching approximation). Mirrors STIR_FACTOR in the TS engine.
+const _stirFactor = 2.0;
+
+/// Combined surface-area factor of a reaction's solid reactants: the amount-weighted
+/// mean of their recorded particle forms (4 powder / 2 granules / 1 ribbon or chips).
+/// A solid with no recorded form — formed in the vessel, e.g. a precipitate —
+/// counts as 1 lump. Mirrors formFactor() in the TS engine.
+double formFactor(Vessel v, LabReaction r) {
+  var f = 1.0;
+  for (final s in r.reactants.keys) {
+    if (!s.endsWith('(s)')) continue;
+    final byForm = v.forms[s];
+    if (byForm == null) continue;
+    var moles = 0.0;
+    var area = 0.0;
+    byForm.forEach((form, n) {
+      if (n > 0) {
+        moles += n;
+        area += n * (_formFactors[form] ?? 1);
+      }
+    });
+    if (moles > _eps) f *= area / moles;
+  }
+  return f;
+}
+
 /// Rate constant for a surface reaction at the vessel's temperature (with autocatalysis).
 double rateConstant(Vessel v, LabReaction r) {
   var k = r.rateK * arrhenius(r.eaKJ, v.tempC);
+  k *= formFactor(v, r);
+  if (v.stirred) k *= _stirFactor;
   final a = r.autocatSpecies;
   if (a != null && r.autocatHalfConc > 0) {
     final litres = math.max(v.volumeMl / 1000, _eps);
@@ -380,8 +434,12 @@ void step(Vessel v, double dt, double t) {
       // never drives an amount negative and freezes once a reactant is exhausted.
       v.progress[r.id] = (v.progress[r.id] ?? 0) + extent;
 
-      r.reactants.forEach(
-          (s, c) => v.species[s] = math.max(0.0, v.amount(s) - c * extent));
+      r.reactants.forEach((s, c) {
+        final left = math.max(0.0, v.amount(s) - c * extent);
+        v.species[s] = left;
+        // Solid used up: forget its particle form.
+        if (left <= _eps) v.forms.remove(s);
+      });
       r.products.forEach((s, c) {
         if (s.endsWith('(g)')) {
           v.gasRate[s] = (v.gasRate[s] ?? 0) + c * extent / math.max(dt, _eps);

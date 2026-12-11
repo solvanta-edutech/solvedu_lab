@@ -22,6 +22,7 @@ class LabItem {
     required this.adds,
     required this.color,
     this.indicator,
+    this.form,
     this.hazard,
     this.chemId,
     this.stock = false,
@@ -34,6 +35,10 @@ class LabItem {
   final String formula;
   final String label;
   final ItemKind kind;
+
+  /// Particle form of a solid reagent (powder > granules > ribbon/chips): a finer
+  /// form gives a surface reaction more area to run on. Liquids have none.
+  final String? form;
 
   /// Volume added by one dispense (0 for solids).
   final double volumeMl;
@@ -294,6 +299,7 @@ const labItems = <LabItem>[
     formula: 'Na2CO3(s)',
     label: 'Na2CO3',
     kind: ItemKind.solid,
+    form: 'powder',
     volumeMl: 0,
     adds: {'Na2CO3(s)': 0.0025},
     color: 0xFFFBFBF8,
@@ -306,6 +312,7 @@ const labItems = <LabItem>[
     formula: 'Mg(s)',
     label: 'Mg ribbon',
     kind: ItemKind.solid,
+    form: 'ribbon',
     volumeMl: 0,
     adds: {'Mg(s)': 0.004},
     color: 0xFFB9BCC2,
@@ -318,6 +325,7 @@ const labItems = <LabItem>[
     formula: 'CaCO3(s)',
     label: 'Marble chips',
     kind: ItemKind.solid,
+    form: 'chips',
     volumeMl: 0,
     adds: {'CaCO3(s)': 0.005},
     color: 0xFFF2EFE8,

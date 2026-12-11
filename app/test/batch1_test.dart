@@ -175,6 +175,7 @@ void main() {
         }, reason: it.id);
         expect(it.stock, w['shelf'] == 'stock', reason: it.id);
         expect(it.modelled, w['modelled'] != false, reason: it.id);
+        expect(it.form, w['form'], reason: it.id); // particle form (stage 2)
       }
     });
 

@@ -3,12 +3,18 @@
 
 export type Species = string; // e.g. "H+", "Mg(s)", "CO2(g)"
 
+/** Particle form of a solid reagent: the finer the form, the larger the surface area. */
+export type ParticleForm = "powder" | "granules" | "ribbon" | "chips";
+
 export interface Item {
   id: string;
   name: string;
   formula: string;
   label: string;
   kind: "liquid" | "solid" | "indicator";
+  /** Particle form of a solid reagent (powder > granules > ribbon/chips): a finer form
+   *  gives a surface reaction more area to run on. Liquids and indicators have none. */
+  form?: ParticleForm;
   indicator?: string;
   dispense: { volumeMl: number; adds: Record<Species, number> }; // moles added per dispense
   color: string;
@@ -117,6 +123,15 @@ export interface Vessel {
    * full extent in the tick they run (that tick is their fast-forward).
    */
   progress: Record<string, number>;
+  /** True while a magnetic stirrer is running: surface reactions roughly double (teaching approximation). */
+  stirred?: boolean;
+  /**
+   * Moles of each solid species per particle form, e.g. `{ "Mg(s)": { powder: 0.01 } }`.
+   * Recorded when a reagent with a `form` is added and forgotten once the solid is used
+   * up, so the amount-weighted surface factor stays right when two forms of one solid
+   * are mixed in the same vessel.
+   */
+  forms?: Record<Species, Partial<Record<ParticleForm, number>>>;
   observations: Observation[];
   /** Indicator drops added, per indicator id (one drop = 0.05 mL). */
   indicatorDrops: Record<string, number>;

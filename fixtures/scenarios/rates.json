@@ -1,0 +1,179 @@
+{
+  "description": "Stage 2 shared fixture: condition-dependent surface rates, run by both tests/scenarios.test.ts (Vitest) and app/test/scenarios_test.dart (Flutter).",
+  "tickDt": 0.05,
+  "scenarios": [
+    {
+      "id": "surface-rates",
+      "description": "Mg + HCl: powder 4x > granules 2x > ribbon = chips, stirring doubles the rate",
+      "reaction": "rxn-acid-metal-mg",
+      "ticks": 50,
+      "runs": [
+        {
+          "label": "powder",
+          "volumeMl": 100,
+          "species": {
+            "Mg(s)": 0.02,
+            "H+": 0.5
+          },
+          "forms": {
+            "Mg(s)": {
+              "powder": 0.02
+            }
+          },
+          "expect": {
+            "progress": 0.009806485389812622,
+            "tempC": 35.87830209547074
+          }
+        },
+        {
+          "label": "granules",
+          "volumeMl": 100,
+          "species": {
+            "Mg(s)": 0.02,
+            "H+": 0.5
+          },
+          "forms": {
+            "Mg(s)": {
+              "granules": 0.02
+            }
+          },
+          "expect": {
+            "progress": 0.004951312131487793,
+            "tempC": 30.492601479982635
+          }
+        },
+        {
+          "label": "ribbon",
+          "volumeMl": 100,
+          "species": {
+            "Mg(s)": 0.02,
+            "H+": 0.5
+          },
+          "forms": {
+            "Mg(s)": {
+              "ribbon": 0.02
+            }
+          },
+          "expect": {
+            "progress": 0.0024877891080492473,
+            "tempC": 27.759792134173484
+          }
+        },
+        {
+          "label": "chips",
+          "volumeMl": 100,
+          "species": {
+            "Mg(s)": 0.02,
+            "H+": 0.5
+          },
+          "forms": {
+            "Mg(s)": {
+              "chips": 0.02
+            }
+          },
+          "expect": {
+            "progress": 0.0024877891080492473,
+            "tempC": 27.759792134173484
+          }
+        },
+        {
+          "label": "ribbon-stirred",
+          "volumeMl": 100,
+          "species": {
+            "Mg(s)": 0.02,
+            "H+": 0.5
+          },
+          "forms": {
+            "Mg(s)": {
+              "ribbon": 0.02
+            }
+          },
+          "stirred": true,
+          "expect": {
+            "progress": 0.004951312131487793,
+            "tempC": 30.492601479982635
+          }
+        }
+      ],
+      "relations": [
+        {
+          "op": "gt",
+          "lhs": "powder",
+          "rhs": "granules"
+        },
+        {
+          "op": "gt",
+          "lhs": "granules",
+          "rhs": "ribbon"
+        },
+        {
+          "op": "eq",
+          "lhs": "chips",
+          "rhs": "ribbon"
+        },
+        {
+          "op": "ratio",
+          "lhs": "powder",
+          "rhs": "ribbon",
+          "value": 4,
+          "tolerance": 0.3
+        },
+        {
+          "op": "ratio",
+          "lhs": "ribbon-stirred",
+          "rhs": "ribbon",
+          "value": 2,
+          "tolerance": 0.05
+        }
+      ]
+    },
+    {
+      "id": "temperature-rate",
+      "description": "thiosulphate + acid: the same reaction is much faster at 35 C than at 25 C (Arrhenius)",
+      "reaction": "rxn-thiosulphate-acid",
+      "ticks": 200,
+      "runs": [
+        {
+          "label": "cold",
+          "tempC": 25,
+          "volumeMl": 100,
+          "species": {
+            "S2O3^2-": 0.01,
+            "H+": 0.02
+          },
+          "expect": {
+            "progress": 0.00000799363705218731,
+            "tempC": 25
+          }
+        },
+        {
+          "label": "warm",
+          "tempC": 35,
+          "volumeMl": 100,
+          "species": {
+            "S2O3^2-": 0.01,
+            "H+": 0.02
+          },
+          "expect": {
+            "progress": 0.000014178212438111587,
+            "tempC": 34.45959468906767
+          }
+        }
+      ],
+      "relations": [
+        {
+          "op": "gt",
+          "lhs": "warm",
+          "rhs": "cold"
+        },
+        {
+          "op": "ratio",
+          "lhs": "warm",
+          "rhs": "cold",
+          "value": 1.7,
+          "tolerance": 0.3
+        }
+      ]
+    }
+  ]
+}
