@@ -110,6 +110,13 @@ export interface Vessel {
   lastGasAt: Record<Species, number>; // time a gas was last produced
   activeSince: Record<string, number>; // reaction id -> time it last started (for observation messages)
   lastActiveAt: Record<string, number>;
+  /**
+   * Cumulative reaction extent (mol of reaction) per reaction id: how far each reaction has
+   * progressed since the vessel was created. Monotonically non-decreasing; a reaction stops
+   * gaining progress when its limiting reagent is exhausted. "instant" reactions record their
+   * full extent in the tick they run (that tick is their fast-forward).
+   */
+  progress: Record<string, number>;
   observations: Observation[];
   /** Indicator drops added, per indicator id (one drop = 0.05 mL). */
   indicatorDrops: Record<string, number>;

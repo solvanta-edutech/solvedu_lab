@@ -19,6 +19,7 @@ export function createVessel(capacityMl = 250): Vessel {
     lastGasAt: {},
     activeSince: {},
     lastActiveAt: {},
+    progress: {},
     observations: [],
     indicatorDrops: {},
     unmodelled: [],
@@ -224,6 +225,11 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
     // Slow reactions can move less than EPS per step and still matter over a minute, so only skip nothing.
     if (!(extent > 0)) continue;
 
+    // Track cumulative progress: how far this reaction has run since the vessel was created.
+    // maxExtent above already caps each tick at the limiting reagent, so progress never makes
+    // an amount negative and freezes once a reactant is exhausted.
+    v.progress[r.id] = (v.progress[r.id] ?? 0) + extent;
+
     for (const [s, c] of Object.entries(r.reactants)) v.species[s] = Math.max(0, amount(v, s) - c * extent);
     for (const [s, c] of Object.entries(r.products)) {
       if (s.endsWith("(g)")) {
@@ -252,6 +258,22 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
 
   if (hasLiquid) heatStep(v, dt, t);
   else v.tempC += (ROOM_TEMP_C - v.tempC) * (1 - Math.exp(-dt / 180));
+}
+
+/**
+ * Advance the vessel by whole fixed ticks at once and return the new session time.
+ * This is the "fast-forward": it is exactly equivalent to calling step() in a loop
+ * (same tick order, same floats), so a scripted scenario can be replayed instantly.
+ * "instant" reactions complete within a tick; "surface" reactions run at real speed.
+ * The engine itself stays deterministic: no RNG, no clock — t is passed in.
+ */
+export function fastForward(v: Vessel, data: ReactionData, seconds: number, t: number, tickDt = 0.05): number {
+  const ticks = Math.max(0, Math.round(seconds / tickDt));
+  for (let i = 0; i < ticks; i++) {
+    t += tickDt;
+    step(v, data, tickDt, t);
+  }
+  return t;
 }
 
 /**

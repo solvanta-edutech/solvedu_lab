@@ -57,6 +57,10 @@ class Vessel {
   /// Names of substances in the vessel the engine does not model (pH withheld).
   final List<String> unmodelled = [];
 
+  /// Cumulative extent per reaction id (moles): monotone, capped by the limiting
+  /// reagent, freezes when a reactant runs out. Mirrors the TS engine's `progress`.
+  final Map<String, double> progress = {};
+
   /// Heating: power delivered into the liquid (W), e.g. a hot plate.
   double heatW = 0;
 
@@ -87,6 +91,7 @@ class Vessel {
       ..centrifuged = centrifuged;
     v.indicatorDrops.addAll(indicatorDrops);
     v.species.addAll(species);
+    v.progress.addAll(progress);
     v.indicators.addAll(indicators);
     v.lastGasAt.addAll(lastGasAt);
     v.lastActiveAt.addAll(lastActiveAt);
@@ -371,6 +376,10 @@ void step(Vessel v, double dt, double t) {
       // Slow reactions can move less than _eps per step and still matter over a minute.
       if (!(extent > 0)) continue;
 
+      // Cumulative extent per reaction: capped by the limiting reagent above, so it
+      // never drives an amount negative and freezes once a reactant is exhausted.
+      v.progress[r.id] = (v.progress[r.id] ?? 0) + extent;
+
       r.reactants.forEach(
           (s, c) => v.species[s] = math.max(0.0, v.amount(s) - c * extent));
       r.products.forEach((s, c) {
@@ -402,6 +411,19 @@ void step(Vessel v, double dt, double t) {
     v.eqPH = null;
     v.tempC += (_roomTempC - v.tempC) * (1 - math.exp(-dt / 180));
   }
+}
+
+/// Advances the vessel by whole fixed ticks of 0.05 s for [seconds] and returns
+/// the new session time. Exactly equivalent to calling [step] in a loop (same
+/// order, same floats) — this is the fast-forward path for "instant" behaviour
+/// and tests, while the 20 ticks/sim-second loop stays the normal drive.
+double fastForward(Vessel v, double seconds, double t, [double tickDt = 0.05]) {
+  final ticks = (seconds / tickDt).round();
+  for (var i = 0; i < ticks; i++) {
+    t += tickDt;
+    step(v, tickDt, t);
+  }
+  return t;
 }
 
 /// Weak acid/base step for dissolved carbonate (same model as the web
