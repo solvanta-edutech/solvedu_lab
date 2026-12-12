@@ -77,7 +77,8 @@ const String separationJson = r'''
  "distilLeavesMl": 2.0,
  "testTubeMl": 20,
  "_volumes": "EduLabs display values: liquid held by a wet filter paper, liquid left over a packed centrifuge pellet, and the volume left in the flask so it is never distilled to dryness; a 150 × 16 mm test tube holds about 20 cm³."
-}''';
+}
+''';
 // END GENERATED separation-json
 
 final Map<String, dynamic> _sep =
