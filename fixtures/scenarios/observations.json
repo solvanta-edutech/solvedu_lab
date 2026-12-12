@@ -1,0 +1,301 @@
+{
+  "description": "Stage 3 shared fixture: precipitate settling and indicator colour blending — the same JSON run by tests/observations.test.ts (Vitest) and app/test/observations_test.dart (Flutter).",
+  "tickDt": 0.05,
+  "runs": [
+    {
+      "id": "cuoh2-t20s",
+      "description": "copper(II) hydroxide has partly sunk after 20 s (τ = 60 s)",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Cu2+": 0.005,
+          "OH-": 0.012
+        }
+      },
+      "ticks": 400,
+      "expect": {
+        "species": {
+          "Cu2+": 0,
+          "OH-": 0.002,
+          "Cu(OH)2(s)": 0.005
+        },
+        "settled": {
+          "Cu(OH)2(s)": 0.0014173434471311235
+        },
+        "colourLabel": "colourless, cloudy pale blue precipitate",
+        "liquidColor": "#b7dbf8",
+        "liquidAlpha": 0.8
+      }
+    },
+    {
+      "id": "cuoh2-t600s",
+      "description": "after 600 s the precipitate is fully settled and the label says so",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Cu2+": 0.005,
+          "OH-": 0.012
+        }
+      },
+      "ticks": 12000,
+      "expect": {
+        "species": {
+          "Cu2+": 0,
+          "OH-": 0.002,
+          "Cu(OH)2(s)": 0.005
+        },
+        "settled": {
+          "Cu(OH)2(s)": 0.005
+        },
+        "colourLabel": "colourless, settled pale blue precipitate",
+        "liquidColor": "#dff1ff",
+        "liquidAlpha": 0.35,
+        "settledNote": "The pale blue precipitate settles to the bottom of the flask."
+      }
+    },
+    {
+      "id": "cuoh2-stirred",
+      "description": "a running stirrer keeps the precipitate suspended",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Cu2+": 0.005,
+          "OH-": 0.012
+        },
+        "stirred": true
+      },
+      "ticks": 400,
+      "expect": {
+        "species": {
+          "Cu2+": 0,
+          "OH-": 0.002,
+          "Cu(OH)2(s)": 0.005
+        },
+        "settled": {},
+        "colourLabel": "colourless, cloudy pale blue precipitate",
+        "liquidColor": "#b7dbf8",
+        "liquidAlpha": 0.8
+      }
+    },
+    {
+      "id": "cuoh2-decant-settled",
+      "description": "decanting a fully settled precipitate leaves all of it behind",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Cu2+": 0.005,
+          "OH-": 0.012
+        }
+      },
+      "ticks": 12000,
+      "decant": true,
+      "expect": {
+        "species": {
+          "Cu2+": 0,
+          "OH-": 0.000011999999999999858,
+          "Cu(OH)2(s)": 0.005
+        },
+        "settled": {
+          "Cu(OH)2(s)": 0.005
+        },
+        "colourLabel": "colourless, settled pale blue precipitate",
+        "liquidColor": "#dff1ff",
+        "liquidAlpha": 0.35,
+        "settledNote": "The pale blue precipitate settles to the bottom of the flask."
+      }
+    },
+    {
+      "id": "cuoh2-decant-fresh",
+      "description": "decanting a fresh precipitate pours most of it away",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Cu2+": 0.005,
+          "OH-": 0.012
+        }
+      },
+      "ticks": 1,
+      "decant": true,
+      "expect": {
+        "species": {
+          "Cu2+": 0,
+          "OH-": 0.000011999999999999858,
+          "Cu(OH)2(s)": 0.00003413994145148175
+        },
+        "settled": {
+          "Cu(OH)2(s)": 0.000004164931037708431
+        },
+        "colourLabel": "colourless, cloudy pale blue precipitate",
+        "liquidColor": "#b7dbf8",
+        "liquidAlpha": 0.8
+      }
+    },
+    {
+      "id": "s-slow-settling",
+      "description": "colloidal sulphur settles slowly (τ = 300 s)",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "S(s)": 0.01
+        }
+      },
+      "ticks": 1200,
+      "expect": {
+        "species": {
+          "S(s)": 0.01
+        },
+        "settled": {
+          "S(s)": 0.0018126924692199369
+        },
+        "colourLabel": "colourless, cloudy pale yellow precipitate",
+        "liquidColor": "#e9ecd0",
+        "liquidAlpha": 0.8
+      }
+    },
+    {
+      "id": "dnp-default-tau",
+      "description": "an unlisted solid uses the default settling τ (120 s)",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "DNP-hydrazone(s)": 0.01
+        }
+      },
+      "ticks": 1200,
+      "expect": {
+        "species": {
+          "DNP-hydrazone(s)": 0.01
+        },
+        "settled": {
+          "DNP-hydrazone(s)": 0.003934693402874048
+        },
+        "colourLabel": "colourless, cloudy orange-yellow precipitate",
+        "liquidColor": "#e8c998",
+        "liquidAlpha": 0.8
+      }
+    },
+    {
+      "id": "phph-clear",
+      "description": "phenolphthalein is colourless in acid and leaves the solution colour alone",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "H+": 0.00005
+        },
+        "indicators": [
+          "phenolphthalein"
+        ]
+      },
+      "ticks": 0,
+      "expect": {
+        "species": {
+          "H+": 0.00005
+        },
+        "settled": {},
+        "colourLabel": "colourless",
+        "liquidColor": "#dff1ff",
+        "liquidAlpha": 0.35
+      }
+    },
+    {
+      "id": "phph-pink",
+      "description": "phenolphthalein is fully pink in alkali",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "OH-": 0.00005
+        },
+        "indicators": [
+          "phenolphthalein"
+        ]
+      },
+      "ticks": 0,
+      "expect": {
+        "species": {
+          "OH-": 0.00005
+        },
+        "settled": {},
+        "colourLabel": "pink",
+        "liquidColor": "#e054aa",
+        "liquidAlpha": 0.75
+      }
+    },
+    {
+      "id": "phph-transition",
+      "description": "phenolphthalein at pH 8.35 is a half-and-half pink, not either endpoint",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "OH-": 1.11936e-7
+        },
+        "indicators": [
+          "phenolphthalein"
+        ]
+      },
+      "ticks": 0,
+      "expect": {
+        "species": {
+          "OH-": 1.11936e-7
+        },
+        "settled": {},
+        "colourLabel": "pink",
+        "liquidColor": "#e6b1db",
+        "liquidAlpha": 0.4874998343449093
+      }
+    },
+    {
+      "id": "mo-boundary",
+      "description": "methyl orange at pH 4.45 is blended across the boundary, not snapped",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "H+": 0.00000177828
+        },
+        "indicators": [
+          "methyl-orange"
+        ]
+      },
+      "ticks": 0,
+      "expect": {
+        "species": {
+          "H+": 0.00000177828
+        },
+        "settled": {},
+        "colourLabel": "yellow",
+        "liquidColor": "#edae48",
+        "liquidAlpha": 0.6815721097821693
+      }
+    },
+    {
+      "id": "universal-green",
+      "description": "universal indicator is green at neutral pH",
+      "setup": {
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {},
+        "indicators": [
+          "universal"
+        ]
+      },
+      "ticks": 0,
+      "expect": {
+        "species": {},
+        "settled": {},
+        "colourLabel": "green",
+        "liquidColor": "#5eac64",
+        "liquidAlpha": 0.7
+      }
+    }
+  ]
+}

@@ -63,13 +63,21 @@ const String separationJson = r'''
   "EBT(s)"
  ],
  "_settledSolids": "Pieces and crystals that stay behind when you pour (ribbon, chips, undissolved crystals). Fine precipitates are suspended and pour with the liquid unless centrifuged or filtered.",
+ "settle": {
+  "_about": "A suspended solid sinks to the bottom: the still-suspended fraction shrinks exponentially with time constant tau in seconds (about 63% of what is still suspended settles per tau, ~99% after 5 tau). EduLabs estimates for a school bench, not measured rates; stirring or adding anything resuspends the sediment, and pieces in settledSolids are already at the bottom.",
+  "defaultTauS": 120,
+  "tauS": {
+   "Cu(OH)2(s)": 60,
+   "Cu(s)": 45,
+   "S(s)": 300
+  }
+ },
  "filterPaperRetainsMl": 1.0,
  "decantLeavesMl": 0.3,
  "distilLeavesMl": 2.0,
  "testTubeMl": 20,
  "_volumes": "EduLabs display values: liquid held by a wet filter paper, liquid left over a packed centrifuge pellet, and the volume left in the flask so it is never distilled to dryness; a 150 × 16 mm test tube holds about 20 cm³."
-}
-''';
+}''';
 // END GENERATED separation-json
 
 final Map<String, dynamic> _sep =
@@ -97,6 +105,19 @@ final Map<String, LiquidData> sepLiquids = {
 final double waterDensity = _d(_sep['water']['density']);
 final double waterBp = _d(_sep['water']['bp']);
 final List<String> settledSolids = List<String>.from(_sep['settledSolids'] as List);
+
+/// Settling time constant τ (s) for a suspended solid: the still-suspended fraction
+/// shrinks exponentially (≈63% of what is still suspended settles per τ). Per-species
+/// values and the default live in separation.json `settle` (the TS engine reads the
+/// same file directly).
+double settleTau(String s) {
+  final spec = _sep['settle'];
+  if (spec is! Map) return 120;
+  final tau = (spec['tauS'] as Map?)?[s];
+  if (tau is num) return tau.toDouble();
+  final dflt = spec['defaultTauS'];
+  return dflt is num ? dflt.toDouble() : 120;
+}
 final double filterPaperRetainsMl = _d(_sep['filterPaperRetainsMl']);
 final double decantLeavesMl = _d(_sep['decantLeavesMl']);
 final double distilLeavesMl = _d(_sep['distilLeavesMl']);
@@ -119,10 +140,12 @@ double waterVolume(Vessel v) {
 }
 
 void _moveFraction(Vessel from, Vessel to, double f, bool Function(String) pick,
-    double volumeMl) {
+    double volumeMl, [double Function(String)? settledOf]) {
   for (final e in from.species.entries.toList()) {
     if (!pick(e.key) || !(e.value > 0)) continue;
-    final m = e.value * f;
+    // Sediment stays behind: only the suspended part of a settled solid pours over.
+    final st = settledOf == null ? 0.0 : settledOf(e.key);
+    final m = math.max(0.0, e.value - st) * f;
     from.species[e.key] = e.value - m;
     to.species[e.key] = to.amount(e.key) + m;
   }
@@ -149,7 +172,8 @@ double transfer(Vessel from, Vessel to, double ml, double t) {
   final room = to.capacityMl - to.volumeMl;
   final v = math.max(0.0, [ml, avail, room].reduce(math.min));
   if (!(v > 0)) return 0;
-  _moveFraction(from, to, v / avail, (s) => !_isSettled(s), v);
+  _moveFraction(from, to, v / avail, (s) => !_isSettled(s), v,
+      (s) => from.settled[s] ?? 0.0);
   to.note(t, '${v.toStringAsFixed(1)} cm³ poured in.', ObsKind.info);
   return v;
 }
@@ -177,6 +201,7 @@ Map<String, double> filter(Vessel from, Vessel into, double t) {
   from.indicators.clear();
   from.indicatorDrops.clear();
   from.centrifuged = false;
+  from.settled.clear(); // nothing left in the vessel to settle
   into.note(
       t,
       'Filtrate collected (${through.toStringAsFixed(1)} cm³).'
@@ -187,6 +212,11 @@ Map<String, double> filter(Vessel from, Vessel into, double t) {
 
 void centrifuge(Vessel v, double t) {
   v.centrifuged = true;
+  for (final e in v.species.entries) {
+    if (_isSolid(e.key) && !_isSettled(e.key) && e.value > 1e-9) {
+      v.settled[e.key] = e.value; // everything packs down
+    }
+  }
   final hasPpt = v.species.entries
       .any((e) => _isSolid(e.key) && !_isSettled(e.key) && e.value > 1e-9);
   v.note(
@@ -203,11 +233,18 @@ double decant(Vessel from, Vessel into, double t) {
       0.0, math.min(liquid - decantLeavesMl, into.capacityMl - into.volumeMl));
   if (!(v > 0)) return 0;
   final keep = from.centrifuged;
+  // Naturally settled sediment stays behind too, even without centrifuging.
+  final settledBehind = from.species.entries.any((e) =>
+      _isSolid(e.key) &&
+      !_isSettled(e.key) &&
+      e.value > 1e-9 &&
+      (from.settled[e.key] ?? 0) > 1e-9);
   _moveFraction(from, into, v / liquid,
-      (s) => !_isSolid(s) || (!keep && !_isSettled(s)), v);
+      (s) => !_isSolid(s) || (!keep && !_isSettled(s)), v,
+      (s) => from.settled[s] ?? 0.0);
   into.note(
       t,
-      keep
+      keep || settledBehind
           ? 'Clear liquid decanted (${v.toStringAsFixed(1)} cm³); the solid stays behind.'
           : '${v.toStringAsFixed(1)} cm³ poured off, but the precipitate was still suspended and went with it: centrifuge first.',
       ObsKind.info);

@@ -13,6 +13,11 @@
   },
   "settledSolids": ["Mg(s)", "CaCO3(s)", "Na2CO3(s)", "KMnO4(s)", "H2C2O4·2H2O(s)", "(NH4)2Fe(SO4)2·6H2O(s)", "CO(NH2)2(s)", "CaCl2(s)", "KHC8H4O4(s)", "EBT(s)"],
   "_settledSolids": "Pieces and crystals that stay behind when you pour (ribbon, chips, undissolved crystals). Fine precipitates are suspended and pour with the liquid unless centrifuged or filtered.",
+  "settle": {
+    "_about": "A suspended solid sinks to the bottom: the still-suspended fraction shrinks exponentially with time constant tau in seconds (about 63% of what is still suspended settles per tau, ~99% after 5 tau). EduLabs estimates for a school bench, not measured rates; stirring or adding anything resuspends the sediment, and pieces in settledSolids are already at the bottom.",
+    "defaultTauS": 120,
+    "tauS": { "Cu(OH)2(s)": 60, "Cu(s)": 45, "S(s)": 300 }
+  },
   "filterPaperRetainsMl": 1.0,
   "decantLeavesMl": 0.3,
   "distilLeavesMl": 2.0,

@@ -147,6 +147,14 @@ export interface Vessel {
   boilingSince?: number;
   /** True after centrifuging: the precipitate is packed at the bottom (until stirred or poured). */
   centrifuged?: boolean;
+  /**
+   * Moles of each suspended solid that has sunk to the bottom, e.g. `{ "Cu(OH)2(s)": 0.003 }`.
+   * Grows exponentially while the vessel is unstirred (τ per species from separation.json),
+   * is cleared when anything is added or the stirrer runs, and stays behind when you pour.
+   * Chunky pieces listed in separation.json `settledSolids` are always at the bottom and
+   * are never tracked here.
+   */
+  settled: Record<Species, number>;
 }
 
 export interface Readings {

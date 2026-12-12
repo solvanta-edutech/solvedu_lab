@@ -3,6 +3,7 @@
 // Laws are written once as data (reactions.json) and applied to whatever is in the vessel.
 
 import type { Item, Observation, ParticleForm, Reaction, ReactionData, Readings, Species, Vessel } from "./types";
+import sepJson from "../data/separation.json";
 
 const ROOM_TEMP_C = 25;
 const WATER_HEAT_CAPACITY = 4.18; // J / (g K)
@@ -31,6 +32,7 @@ export function createVessel(capacityMl = 250): Vessel {
     unmodelled: [],
     stirred: false,
     forms: {},
+    settled: {},
   };
 }
 
@@ -72,6 +74,7 @@ export function addVolume(v: Vessel, item: Item, volumeMl: number, data: Reactio
 export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, opts: AddOptions = {}): boolean {
   const addVol = item.dispense.volumeMl;
   v.centrifuged = false; // adding anything stirs up a packed pellet
+  v.settled = {}; // …and lifts settled sediment back into suspension
   if (v.volumeMl + addVol > v.capacityMl) {
     note(v, t, `The flask would overflow (capacity ${v.capacityMl} mL). Nothing was added.`, "warning");
     return false;
@@ -249,6 +252,57 @@ export function heatStep(v: Vessel, dt: number, t: number) {
   }
 }
 
+/** Pieces and crystals that are already at the bottom (never "suspended"). */
+const STATIC_SETTLED = new Set<string>(sepJson.settledSolids);
+
+/**
+ * Settling time constant τ (s) for a suspended solid: the still-suspended fraction shrinks
+ * exponentially (≈63% of what is still suspended settles per τ). Data, not code: per-species
+ * values and the default live in separation.json `settle`.
+ */
+export function settleTau(s: Species): number {
+  const tau = (sepJson.settle.tauS as Record<string, number>)[s];
+  return typeof tau === "number" ? tau : sepJson.settle.defaultTauS;
+}
+
+/**
+ * Suspended solids sink to the bottom over time (exponential, τ per species from
+ * separation.json). Stirring lifts the sediment back into suspension, and adding anything
+ * clears it (addItem). A solid counts as fully settled once 99% has sunk — the observation
+ * fires then, so the label, pouring and decanting all see one clean suspended/settled split.
+ * Level-1 simplifications: τ does not depend on particle size, vessel depth or flocculation.
+ */
+function settleStep(v: Vessel, data: ReactionData, dt: number, t: number) {
+  if (v.stirred) {
+    for (const s of Object.keys(v.settled)) delete v.settled[s];
+    return;
+  }
+  for (const s of Object.keys(v.species)) {
+    if (!s.endsWith("(s)") || STATIC_SETTLED.has(s)) continue;
+    const total = amount(v, s);
+    if (!(total > EPS)) {
+      delete v.settled[s];
+      continue;
+    }
+    const done = Math.min(v.settled[s] ?? 0, total);
+    const suspended = total - done;
+    if (!(suspended > EPS)) {
+      v.settled[s] = done;
+      continue;
+    }
+    const next = done + suspended * (1 - Math.exp(-dt / settleTau(s)));
+    if (total - next <= total * 0.01) {
+      v.settled[s] = total; // 99% sunk: treat as fully settled
+      if (total - done > total * 0.01) {
+        const p = data.precipitates?.find((x) => x.species === s);
+        note(v, t, p ? `The ${p.label} precipitate settles to the bottom of the flask.` : "The solid settles to the bottom of the flask.");
+      }
+    } else {
+      v.settled[s] = next;
+    }
+  }
+}
+
 /** Advance the vessel by dt seconds. */
 export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
   v.gasRate = {};
@@ -297,8 +351,10 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
     v.lastActiveAt[r.id] = t;
   }
 
-  if (hasLiquid) equilibrateCarbonate(v, data, dt, t);
-  else v.eqPH = undefined;
+  if (hasLiquid) {
+    settleStep(v, data, dt, t);
+    equilibrateCarbonate(v, data, dt, t);
+  } else v.eqPH = undefined;
 
   if (hasLiquid) heatStep(v, dt, t);
   else v.tempC += (ROOM_TEMP_C - v.tempC) * (1 - Math.exp(-dt / 180));
@@ -421,25 +477,53 @@ export function readings(v: Vessel, data: ReactionData): Readings {
     label = c.dilute && m < c.dilute.belowM ? c.dilute.label : c.label;
   }
   for (const id of v.indicators) {
-    const range = data.indicators[id]?.find((r) => p <= r.maxPH);
-    if (range && range.alpha > 0) {
-      color = mix(color, range.color, 0.85);
-      alpha = Math.max(alpha, range.alpha);
-      label = range.label;
+    const ranges = data.indicators[id];
+    if (!ranges?.length || Number.isNaN(p)) continue;
+    let idx = ranges.findIndex((r) => p <= r.maxPH);
+    if (idx === -1) idx = ranges.length - 1;
+    const sel = ranges[idx];
+    const prev = idx > 0 ? ranges[idx - 1] : null;
+    const next = idx + 1 < ranges.length ? ranges[idx + 1] : null;
+    // The liquid colour fades across each range boundary over ±0.5 pH unit (a real
+    // indicator changes over about ±1 pH around its pKa — teaching approximation), so
+    // the display never snaps from one colour to the next. The LABEL still flips
+    // exactly at the boundary, as before.
+    let tint = sel.color;
+    let a = sel.alpha;
+    if (prev && p < prev.maxPH + 0.5) {
+      const w = p - prev.maxPH + 0.5;
+      tint = mix(prev.color, sel.color, w);
+      a = prev.alpha + (sel.alpha - prev.alpha) * w;
+    } else if (next && p > sel.maxPH - 0.5) {
+      const w = p - sel.maxPH + 0.5;
+      tint = mix(sel.color, next.color, w);
+      a = sel.alpha + (next.alpha - sel.alpha) * w;
     }
+    if (a > 0) {
+      const maxA = Math.max(...ranges.map((r) => r.alpha));
+      color = mix(color, tint, (0.85 * a) / Math.max(maxA, 1e-9));
+      alpha = Math.max(alpha, a);
+    }
+    if (sel.alpha > 0) label = sel.label;
   }
-  // Precipitates: the largest one sets the cloudiness colour and label.
+  // Precipitates: the largest one sets the cloudiness colour and label. Only what is
+  // still SUSPENDED clouds the liquid; once it has sunk to the bottom the label says so.
   let precipitate = 0;
   let main: { color: string; label: string; n: number } | null = null;
+  let cloudy: { color: string; label: string; n: number } | null = null;
   for (const p of data.precipitates ?? []) {
     const n = amount(v, p.species);
     precipitate += n;
     if (n > 1e-5 && (!main || n > main.n)) main = { color: p.color, label: p.label, n };
+    const susp = n - Math.min(v.settled[p.species] ?? 0, n);
+    if (susp > 1e-5 && (!cloudy || susp > cloudy.n)) cloudy = { color: p.color, label: p.label, n: susp };
   }
-  if (main) {
-    color = mix(color, main.color, 0.5);
+  if (cloudy) {
+    color = mix(color, cloudy.color, 0.5);
     alpha = Math.max(alpha, 0.8);
-    label = `${label}, cloudy ${main.label} precipitate`;
+    label = `${label}, cloudy ${cloudy.label} precipitate`;
+  } else if (main) {
+    label = `${label}, settled ${main.label} precipitate`;
   }
 
   const bubbleRate = Object.values(v.gasRate).reduce((a, b) => a + b, 0);

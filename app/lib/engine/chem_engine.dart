@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'lab_data.dart';
+import 'separation.dart';
 
 /// EduLabs Level-1 chemistry engine (Dart port of the web bench's engine).
 ///
@@ -82,6 +83,11 @@ class Vessel {
   /// True after centrifuging: the precipitate is packed at the bottom.
   bool centrifuged = false;
 
+  /// Moles of each suspended solid that has sunk to the bottom (exponential settling,
+  /// τ per species from separation.json). Cleared when anything is added or the stirrer
+  /// runs; chunky pieces in `settledSolids` are always at the bottom and never tracked.
+  final Map<String, double> settled = {};
+
   double amount(String s) => species[s] ?? 0;
 
   bool get hasSolids =>
@@ -101,6 +107,7 @@ class Vessel {
     v.indicatorDrops.addAll(indicatorDrops);
     v.species.addAll(species);
     v.progress.addAll(progress);
+    v.settled.addAll(settled);
     v.stirred = stirred;
     for (final e in forms.entries) {
       v.forms[e.key] = Map.of(e.value);
@@ -191,6 +198,7 @@ bool addItem(Vessel v, LabItem item, double t,
     {String? shown, bool quiet = false}) {
   final addVol = item.volumeMl;
   v.centrifuged = false; // adding anything stirs up a packed pellet
+  v.settled.clear(); // …and lifts settled sediment back into suspension
   if (v.volumeMl + addVol > v.capacityMl) {
     v.note(
         t,
@@ -414,6 +422,53 @@ void heatStep(Vessel v, double dt, double t) {
 }
 
 /// Advances the vessel by [dt] seconds; [t] is the session clock.
+/// Suspended solids sink to the bottom over time (exponential, τ per species from
+/// separation.json). Stirring lifts the sediment back into suspension, and adding
+/// anything clears it (addItem). A solid counts as fully settled once 99% has sunk —
+/// the observation fires then, so the label, pouring and decanting all see one clean
+/// suspended/settled split. Level-1 simplifications: τ does not depend on particle
+/// size, vessel depth or flocculation. Mirrors settleStep in the TS engine.
+void _settle(Vessel v, double dt, double t) {
+  if (v.stirred) {
+    v.settled.clear();
+    return;
+  }
+  for (final s in v.species.keys.toList()) {
+    if (!s.endsWith('(s)') || settledSolids.contains(s)) continue;
+    final total = v.amount(s);
+    if (!(total > _eps)) {
+      v.settled.remove(s);
+      continue;
+    }
+    final done = math.min(v.settled[s] ?? 0.0, total);
+    final suspended = total - done;
+    if (!(suspended > _eps)) {
+      v.settled[s] = done;
+      continue;
+    }
+    final next = done + suspended * (1 - math.exp(-dt / settleTau(s)));
+    if (total - next <= total * 0.01) {
+      v.settled[s] = total; // 99% sunk: treat as fully settled
+      if (total - done > total * 0.01) {
+        String? ppt;
+        for (final x in labPrecipitates) {
+          if (x.species == s) {
+            ppt = x.label;
+            break;
+          }
+        }
+        v.note(
+            t,
+            ppt == null
+                ? 'The solid settles to the bottom of the flask.'
+                : 'The $ppt precipitate settles to the bottom of the flask.');
+      }
+    } else {
+      v.settled[s] = next;
+    }
+  }
+}
+
 void step(Vessel v, double dt, double t) {
   v.gasRate = {};
   if (v.volumeMl > 0) {
@@ -463,6 +518,7 @@ void step(Vessel v, double dt, double t) {
     }
   }
   if (v.volumeMl > 0) {
+    _settle(v, dt, t);
     _equilibrateCarbonate(v, dt, t);
     heatStep(v, dt, t);
   } else {
@@ -592,18 +648,44 @@ LabReadings readings(Vessel v) {
   }
   for (final id in v.indicators) {
     final ranges = labIndicators[id];
-    if (ranges == null || p.isNaN) continue;
-    final range = ranges.firstWhere((r) => p <= r.maxPH);
-    if (range.alpha > 0) {
-      color = _mix(color, range.color, 0.85);
-      alpha = math.max(alpha, range.alpha);
-      label = range.label;
+    if (ranges == null || ranges.isEmpty || p.isNaN) continue;
+    var idx = ranges.indexWhere((r) => p <= r.maxPH);
+    if (idx == -1) idx = ranges.length - 1;
+    final sel = ranges[idx];
+    final prev = idx > 0 ? ranges[idx - 1] : null;
+    final next = idx + 1 < ranges.length ? ranges[idx + 1] : null;
+    // The liquid colour fades across each range boundary over ±0.5 pH unit (a real
+    // indicator changes over about ±1 pH around its pKa — teaching approximation), so
+    // the display never snaps from one colour to the next. The LABEL still flips
+    // exactly at the boundary, as before.
+    var tint = sel.color;
+    var a = sel.alpha;
+    if (prev != null && p < prev.maxPH + 0.5) {
+      final w = p - prev.maxPH + 0.5;
+      tint = _mix(prev.color, sel.color, w);
+      a = prev.alpha + (sel.alpha - prev.alpha) * w;
+    } else if (next != null && p > sel.maxPH - 0.5) {
+      final w = p - sel.maxPH + 0.5;
+      tint = _mix(sel.color, next.color, w);
+      a = sel.alpha + (next.alpha - sel.alpha) * w;
     }
+    if (a > 0) {
+      var maxA = 0.0;
+      for (final r in ranges) {
+        if (r.alpha > maxA) maxA = r.alpha;
+      }
+      color = _mix(color, tint, 0.85 * a / math.max(maxA, 1e-9));
+      alpha = math.max(alpha, a);
+    }
+    if (sel.alpha > 0) label = sel.label;
   }
-  // Precipitates: the largest one sets the cloudiness colour and label.
+  // Precipitates: the largest one sets the cloudiness colour and label. Only what is
+  // still SUSPENDED clouds the liquid; once it has sunk to the bottom the label says so.
   var precipitate = 0.0;
   PrecipitateColour? top;
   var topN = 0.0;
+  PrecipitateColour? cloudy;
+  var cloudyN = 0.0;
   for (final pc in labPrecipitates) {
     final n = v.amount(pc.species);
     precipitate += n;
@@ -611,11 +693,20 @@ LabReadings readings(Vessel v) {
       top = pc;
       topN = n;
     }
+    final susp = n - math.min(v.settled[pc.species] ?? 0.0, n);
+    if (susp > 1e-5 && susp > cloudyN) {
+      cloudy = pc;
+      cloudyN = susp;
+    }
   }
-  if (top != null) {
-    color = _mix(color, top.color, 0.5);
+  final cloudyPpt = cloudy;
+  final topPpt = top;
+  if (cloudyPpt != null) {
+    color = _mix(color, cloudyPpt.color, 0.5);
     alpha = math.max(alpha, 0.8);
-    label = '$label, cloudy ${top.label} precipitate';
+    label = '$label, cloudy ${cloudyPpt.label} precipitate';
+  } else if (topPpt != null) {
+    label = '$label, settled ${topPpt.label} precipitate';
   }
   final bubbleRate = v.gasRate.values.fold<double>(0, (a, b) => a + b);
   return LabReadings(

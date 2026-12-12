@@ -47,10 +47,11 @@ export function waterVolume(v: Vessel): number {
   return Math.max(0, v.volumeMl - org);
 }
 
-function moveFraction(from: Vessel, to: Vessel, f: number, pick: (s: string) => boolean, volumeMl: number) {
+function moveFraction(from: Vessel, to: Vessel, f: number, pick: (s: string) => boolean, volumeMl: number, settledOf: (s: string) => number = () => 0) {
   for (const [s, n] of Object.entries(from.species)) {
     if (!pick(s) || !(n > 0)) continue;
-    const m = n * f;
+    // Sediment stays behind: only the suspended part of a settled solid pours over.
+    const m = Math.max(0, n - settledOf(s)) * f;
     from.species[s] = n - m;
     to.species[s] = (to.species[s] ?? 0) + m;
   }
@@ -79,7 +80,7 @@ export function transfer(from: Vessel, to: Vessel, ml: number, t: number): numbe
   const v = Math.max(0, Math.min(ml, avail, room));
   if (!(v > 0)) return 0;
   const f = v / avail;
-  moveFraction(from, to, f, (s) => !isSettled(s), v);
+  moveFraction(from, to, f, (s) => !isSettled(s), v, (s) => from.settled[s] ?? 0);
   note(to, t, `${v.toFixed(1)} cm³ poured in.`, "info");
   return v;
 }
@@ -109,6 +110,7 @@ export function filter(from: Vessel, into: Vessel, t: number): Residue {
   from.indicators = [];
   from.indicatorDrops = {};
   from.centrifuged = false;
+  from.settled = {}; // nothing left in the vessel to settle
   const solids = Object.keys(residue.species);
   note(into, t, `Filtrate collected (${through.toFixed(1)} cm³).${solids.length ? "" : " The filter paper is clean: there was no solid to remove."}`, "info");
   return residue;
@@ -117,6 +119,9 @@ export function filter(from: Vessel, into: Vessel, t: number): Residue {
 /** Spin the vessel: suspended precipitate packs into a pellet at the bottom. */
 export function centrifuge(v: Vessel, t: number) {
   v.centrifuged = true;
+  for (const [s, n] of Object.entries(v.species)) {
+    if (isSolid(s) && !isSettled(s) && n > 1e-9) v.settled[s] = n; // everything packs down
+  }
   const hasPpt = Object.entries(v.species).some(([s, n]) => isSolid(s) && !isSettled(s) && n > 1e-9);
   note(v, t, hasPpt ? "Centrifuged: the precipitate has packed into a firm pellet at the bottom; the liquid above is clear." : "Centrifuged: nothing settled out (there was no precipitate).", "info");
 }
@@ -130,8 +135,12 @@ export function decant(from: Vessel, into: Vessel, t: number): number {
   const v = Math.max(0, Math.min(liquid - sepData.decantLeavesMl, into.capacityMl - into.volumeMl));
   if (!(v > 0)) return 0;
   const keepSolids = !!from.centrifuged;
-  moveFraction(from, into, v / liquid, (s) => !isSolid(s) || (!keepSolids && !isSettled(s)), v);
-  note(into, t, keepSolids ? `Clear liquid decanted (${v.toFixed(1)} cm³); the solid stays behind.` : `${v.toFixed(1)} cm³ poured off, but the precipitate was still suspended and went with it: centrifuge first.`, "info");
+  // Naturally settled sediment stays behind too, even without centrifuging.
+  const settledBehind = Object.entries(from.species).some(
+    ([s, n]) => isSolid(s) && !isSettled(s) && n > 1e-9 && (from.settled[s] ?? 0) > 1e-9,
+  );
+  moveFraction(from, into, v / liquid, (s) => !isSolid(s) || (!keepSolids && !isSettled(s)), v, (s) => from.settled[s] ?? 0);
+  note(into, t, keepSolids || settledBehind ? `Clear liquid decanted (${v.toFixed(1)} cm³); the solid stays behind.` : `${v.toFixed(1)} cm³ poured off, but the precipitate was still suspended and went with it: centrifuge first.`, "info");
   return v;
 }
 
