@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'chem_engine.dart';
+import 'instruments.dart';
 
 // BEGIN GENERATED separation-json (python3 chemicals/tools/gen_dart_data.py)
 const String separationJson = r'''
@@ -124,6 +125,37 @@ final double decantLeavesMl = _d(_sep['decantLeavesMl']);
 final double distilLeavesMl = _d(_sep['distilLeavesMl']);
 final double testTubeMl = _d(_sep['testTubeMl']);
 
+/* Stage 4 bench-consequence limits (splash, hot handling) — instruments.json
+   `apparatus`; the web engine reads the same block from the JSON directly. */
+
+double get _narrowUpToMl => apparatusValue('pour', 'narrowUpToMl', 50);
+double get _splashLossPct => apparatusValue('pour', 'splashLossPct', 0.25);
+double get _hotTouchC => apparatusValue('hot', 'touchC', 50);
+double get _shockFromC => apparatusValue('hot', 'shockFromC', 60);
+double get _shockToC => apparatusValue('hot', 'shockToC', 40);
+
+/// Pour speed (cm³/s) above which a pour into a narrow/wide receiver splashes.
+double _splashAboveMlS(bool narrow) {
+  final pour = apparatusSpec['pour'];
+  final above = pour is Map ? pour['splashAboveMlS'] : null;
+  final v = above is Map ? above[narrow ? 'narrow' : 'wide'] : null;
+  return v is num ? v.toDouble() : (narrow ? 4 : 12);
+}
+
+/// A test tube or small cylinder: narrow mouths splash far more easily than beakers.
+bool _isNarrow(Vessel v) => v.capacityMl <= _narrowUpToMl;
+
+/// Handling a vessel above the hot-to-touch temperature is a safety slip (Stage 4).
+void _warnHot(Vessel v, double t) {
+  if (v.tempC >= _hotTouchC) {
+    v.note(
+        t,
+        'The vessel is at ${v.tempC.toStringAsFixed(0)} °C — too hot to '
+        'handle: use tongs or a heatproof mat.',
+        ObsKind.warning);
+  }
+}
+
 bool _isSolid(String s) => s.endsWith('(s)');
 bool _isSettled(String s) => settledSolids.contains(s);
 
@@ -149,6 +181,23 @@ void _moveFraction(Vessel from, Vessel to, double f, bool Function(String) pick,
     final m = math.max(0.0, e.value - st) * f;
     from.species[e.key] = e.value - m;
     to.species[e.key] = to.amount(e.key) + m;
+    // Particle forms travel with the solid they describe (Stage 4: a pour used to lose them).
+    final by = from.forms[e.key];
+    if (by != null && m > 0) {
+      final ff = m / e.value;
+      for (final fe in by.entries.toList()) {
+        final moved = fe.value * ff;
+        final left = fe.value - moved;
+        if (left <= 1e-15) {
+          by.remove(fe.key);
+        } else {
+          by[fe.key] = left;
+        }
+        final toBy = (to.forms[e.key] ??= <String, double>{});
+        toBy[fe.key] = (toBy[fe.key] ?? 0) + moved;
+      }
+      if (by.isEmpty) from.forms.remove(e.key);
+    }
   }
   for (final e in from.indicatorDrops.entries.toList()) {
     final m = (e.value * f).round();
@@ -167,20 +216,94 @@ void _moveFraction(Vessel from, Vessel to, double f, bool Function(String) pick,
   }
 }
 
+/// A splash or overflow runs onto the bench and is lost for good: scale
+/// everything by (1 − f). Settled sediment is left alone — the clamp in
+/// settleStep/readings keeps it honest.
+void _loseFraction(Vessel v, double f) {
+  final keep = 1 - f;
+  for (final s in v.species.keys.toList()) {
+    v.species[s] = math.max(0, v.amount(s) * keep);
+  }
+  for (final id in v.indicatorDrops.keys.toList()) {
+    v.indicatorDrops[id] = (v.indicatorDrops[id]! * keep).round();
+  }
+  for (final s in v.forms.keys.toList()) {
+    final by = v.forms[s]!;
+    for (final form in by.keys.toList()) {
+      final left = (by[form] ?? 0) * keep;
+      if (left <= 1e-15) {
+        by.remove(form);
+      } else {
+        by[form] = left;
+      }
+    }
+    if (by.isEmpty) v.forms.remove(s);
+  }
+  v.volumeMl *= keep;
+}
+
 /// Pour [ml] of the well-mixed liquid; suspended precipitate goes, settled solids stay.
-double transfer(Vessel from, Vessel to, double ml, double t) {
+/// Returns the volume that landed in the receiver.
+///
+/// Stage 4 consequences: pouring faster than the receiver takes splashes (a quarter
+/// of the pour runs onto the bench), asking for more than the room overflows onto
+/// the bench, a hot source or cold receiver is a hazard worth saying, and an
+/// unrinsed source carries its traces into the receiver. [rateMlS] is the pour rate
+/// in cm³/s (the UI's careful/steady/quick choice); without it no splash is judged.
+double transfer(Vessel from, Vessel to, double ml, double t,
+    [double? rateMlS]) {
   final avail = from.volumeMl;
   final room = to.capacityMl - to.volumeMl;
-  final v = math.max(0.0, [ml, avail, room].reduce(math.min));
-  if (!(v > 0)) return 0;
-  _moveFraction(from, to, v / avail, (s) => !_isSettled(s), v,
-      (s) => from.settled[s] ?? 0.0);
-  to.note(t, '${v.toStringAsFixed(1)} cm³ poured in.', ObsKind.info);
-  return v;
+  final requested = math.max(0.0, math.min(ml, avail));
+  if (!(requested > 0)) return 0;
+  _warnHot(from, t);
+  if (from.tempC >= _shockFromC &&
+      to.tempC <= _shockToC &&
+      _isNarrow(to)) {
+    from.note(
+        t,
+        'Hot liquid into a cold narrow vessel: the glass can crack from the '
+        'sudden change. Warm the receiver with a little warm water first.',
+        ObsKind.warning);
+  }
+
+  final into = math.min(requested, room);
+  final spill = requested - into; // the receiver was full: it runs down the outside
+  var splash = 0.0;
+  if (into > 0 &&
+      rateMlS != null &&
+      rateMlS > _splashAboveMlS(_isNarrow(to))) {
+    splash = into * _splashLossPct;
+    if (splash > avail - into) splash = math.max(0.0, avail - into);
+  }
+  final bench = splash + spill; // lost to the bench, not received by anyone
+  if (into + bench >= avail - 1e-9) {
+    recordUnrinsed(from); // the vessel ends empty: keep a drop's trace
+  }
+  flushUnrinsed(to, t); // traces in an unrinsed receiver join what you pour in
+
+  if (bench > 0) _loseFraction(from, bench / avail);
+  if (into > 0) {
+    _moveFraction(from, to, into / math.max(avail - bench, 1e-9),
+        (s) => !_isSettled(s), into, (s) => from.settled[s] ?? 0.0);
+  }
+  if (splash > 0) {
+    from.note(t, 'Poured too quickly: ${splash.toStringAsFixed(1)} cm³ splashed out and was lost.', ObsKind.warning);
+  }
+  if (spill > 0) {
+    from.note(t, 'The receiving vessel was full: ${spill.toStringAsFixed(1)} cm³ ran onto the bench and was lost.', ObsKind.warning);
+  }
+  if (into > 0) to.note(t, '${into.toStringAsFixed(1)} cm³ poured in.', ObsKind.info);
+  return into;
 }
 
 /// Filter into a receiver; every solid stays on the paper (returned as the residue).
 Map<String, double> filter(Vessel from, Vessel into, double t) {
+  _warnHot(from, t);
+  if (from.volumeMl > 0) {
+    recordUnrinsed(from); // the flask ends empty: remember a drop's trace
+  }
+  flushUnrinsed(into, t);
   final residue = <String, double>{};
   for (final e in from.species.entries.toList()) {
     if (_isSolid(e.key) && e.value > 0) {
@@ -198,6 +321,7 @@ Map<String, double> filter(Vessel from, Vessel into, double t) {
   for (final s in from.species.keys.toList()) {
     from.species[s] = 0;
   }
+  from.forms.clear(); // the solids left with the paper: no forms remain in the flask
   from.volumeMl = 0;
   from.indicators.clear();
   from.indicatorDrops.clear();
@@ -212,6 +336,7 @@ Map<String, double> filter(Vessel from, Vessel into, double t) {
 }
 
 void centrifuge(Vessel v, double t) {
+  _warnHot(v, t);
   v.centrifuged = true;
   for (final e in v.species.entries) {
     if (_isSolid(e.key) && !_isSettled(e.key) && e.value > 1e-9) {
@@ -233,6 +358,8 @@ double decant(Vessel from, Vessel into, double t) {
   final v = math.max(
       0.0, math.min(liquid - decantLeavesMl, into.capacityMl - into.volumeMl));
   if (!(v > 0)) return 0;
+  _warnHot(from, t);
+  flushUnrinsed(into, t);
   final keep = from.centrifuged;
   // Naturally settled sediment stays behind too, even without centrifuging.
   final settledBehind = from.species.entries.any((e) =>
@@ -315,6 +442,7 @@ Layer? drainLowerLayer(Vessel from, Vessel into, double t) {
     return null;
   }
   final low = ls.first;
+  flushUnrinsed(into, t);
   low.species.forEach((s, n) {
     from.species[s] = math.max(0, from.amount(s) - n);
     into.species[s] = into.amount(s) + n;
@@ -350,6 +478,7 @@ class DistilResult {
 DistilResult distil(Vessel from, Vessel into, double headC, double t) {
   final fractions = <String>[];
   var collected = 0.0;
+  flushUnrinsed(into, t);
   final order = sepLiquids.entries
       .where((e) => from.amount(e.key) > 0 && e.value.bp <= headC)
       .toList()

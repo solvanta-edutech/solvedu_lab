@@ -138,6 +138,28 @@ const String instrumentsJson = r'''
   "bathMaxC": 95,
   "_basis": "EduLabs estimates of the heat that actually reaches the liquid (a 500 W hot plate or a 1–2 kW Bunsen loses most of its heat to the air), chosen so 50 cm³ of water warms by about 1 K every 2 s on 'medium' and boils in roughly 2–3 minutes over a Bunsen; not measured. Water-bath range is a typical thermostatic bath (ambient + 5 to 95 °C)."
  },
+ "apparatus": {
+  "_about": "Consequence limits for the bench: how fast you may pour before it splashes, how hot glass gets before you must not handle it, and how much pressure a stoppered vessel stands before the stopper pops out. Stage 4 (consequences) reads these.",
+  "pour": {
+   "narrowUpToMl": 50,
+   "splashAboveMlS": {
+    "narrow": 4,
+    "wide": 12
+   },
+   "splashLossPct": 0.25,
+   "_basis": "EduLabs teaching values, not measured: a stream faster than about 4 cm³/s into a narrow vessel (test tube, small cylinder) splashes, faster than 12 cm³/s into a wide one (beaker, flask); a quarter of the poured liquid is lost when it splashes. Narrow = capacity at or below 50 cm³."
+  },
+  "hot": {
+   "touchC": 50,
+   "shockFromC": 60,
+   "shockToC": 40,
+   "_basis": "Glass above about 50 °C is too to hold without protection such as tongs or a cloth (standard school lab guidance). Pouring liquid at 60 °C or more into cold thin glass (40 °C or below) risks thermal-shock cracking; the 20 K gap is an EduLabs teaching choice."
+  },
+  "pressure": {
+   "burstAtm": 1.5,
+   "_basis": "A rubber stopper in a school flask pushes out at roughly 1.5 atm absolute before any glass fails — the safe failure mode, so EduLabs always pops the stopper first. Absolute pressure includes the 1 atm of air already in the headspace; steam pressure is not modelled (the sealed-vessel pressure comes from dissolved gases only)."
+  }
+ },
  "meters": {
   "phMeter": {
    "id": "phmeter",
@@ -240,6 +262,20 @@ final Map<String, dynamic> _spec =
     jsonDecode(instrumentsJson) as Map<String, dynamic>;
 
 double _d(dynamic x) => (x as num).toDouble();
+
+/// Stage 4 bench-consequence limits from the `apparatus` block of instruments.json:
+/// how fast you may pour before it splashes, how hot glass gets before you must not
+/// handle it, and how much pressure a stoppered vessel stands before the stopper pops.
+/// The web engine reads the same block from src/data/instruments.json.
+Map<String, dynamic> get apparatusSpec =>
+    (_spec['apparatus'] as Map?)?.cast<String, dynamic>() ?? const {};
+
+/// `apparatus.<section>.<key>` as a double (fallback only if the block is missing).
+double apparatusValue(String section, String key, double fallback) {
+  final sec = apparatusSpec[section];
+  final v = sec is Map ? sec[key] : null;
+  return v is num ? v.toDouble() : fallback;
+}
 
 class BuretteSpec {
   BuretteSpec(Map<String, dynamic> j)

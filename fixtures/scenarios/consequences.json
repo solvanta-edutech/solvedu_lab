@@ -1,0 +1,482 @@
+{
+  "_about": "Stage 4 (consequences): shared fixture run by tests/consequences.test.ts (Vitest) and app/test/consequences_test.dart (Flutter). A run sets up a working vessel (and optionally a receiver), performs actions — ticks, seal/unseal, pour, filter, decant, add — and pins the resulting state. `notes`/`noNotes` are authored substrings; the numeric `expect` fields are golden values produced by the TS engine (REGEN_FIXTURE=1 npx vitest run tests/consequences.test.ts) that the Dart engine must reproduce within 1e-9.",
+  "runs": [
+    {
+      "id": "splash-quick-tube",
+      "description": "pouring quickly into a test tube splashes a quarter away",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Na+": 0.005,
+          "Cl-": 0.005
+        },
+        "receiver": {
+          "capacityMl": 20
+        }
+      },
+      "actions": [
+        {
+          "op": "transfer",
+          "ml": 10,
+          "rateMlS": 25
+        }
+      ],
+      "expect": {
+        "notes": [
+          "Poured too quickly: 2.5 cm³ splashed out and was lost."
+        ],
+        "noNotes": [
+          "ran onto the bench",
+          "traces of the previous contents"
+        ],
+        "receiver": {
+          "species": {
+            "Na+": 0.001,
+            "Cl-": 0.001
+          },
+          "volumeMl": 10,
+          "tempC": 25,
+          "sealed": false,
+          "pressureAtm": null,
+          "headGas": {},
+          "unrinsed": {},
+          "forms": {}
+        },
+        "species": {
+          "Na+": 0.00375,
+          "Cl-": 0.00375
+        },
+        "volumeMl": 37.5,
+        "tempC": 25,
+        "sealed": false,
+        "pressureAtm": null,
+        "headGas": {},
+        "unrinsed": {},
+        "forms": {}
+      }
+    },
+    {
+      "id": "pour-careful",
+      "description": "a careful pour lands every drop with no splash",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Na+": 0.005,
+          "Cl-": 0.005
+        },
+        "receiver": {
+          "capacityMl": 20
+        }
+      },
+      "actions": [
+        {
+          "op": "transfer",
+          "ml": 10,
+          "rateMlS": 3
+        }
+      ],
+      "expect": {
+        "notes": [],
+        "noNotes": [
+          "splashed",
+          "ran onto the bench"
+        ],
+        "receiver": {
+          "species": {
+            "Na+": 0.001,
+            "Cl-": 0.001
+          },
+          "volumeMl": 10,
+          "tempC": 25,
+          "sealed": false,
+          "pressureAtm": null,
+          "headGas": {},
+          "unrinsed": {},
+          "forms": {}
+        },
+        "species": {
+          "Na+": 0.004,
+          "Cl-": 0.004
+        },
+        "volumeMl": 40,
+        "tempC": 25,
+        "sealed": false,
+        "pressureAtm": null,
+        "headGas": {},
+        "unrinsed": {},
+        "forms": {}
+      }
+    },
+    {
+      "id": "pour-overflow",
+      "description": "pouring more than the room spills the excess onto the bench",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Na+": 0.005,
+          "Cl-": 0.005
+        },
+        "receiver": {
+          "capacityMl": 20
+        }
+      },
+      "actions": [
+        {
+          "op": "transfer",
+          "ml": 30
+        }
+      ],
+      "expect": {
+        "notes": [
+          "The receiving vessel was full: 10.0 cm³ ran onto the bench and was lost."
+        ],
+        "noNotes": [
+          "splashed",
+          "traces of the previous contents"
+        ],
+        "receiver": {
+          "species": {
+            "Na+": 0.002,
+            "Cl-": 0.002
+          },
+          "volumeMl": 20,
+          "tempC": 25,
+          "sealed": false,
+          "pressureAtm": null,
+          "headGas": {},
+          "unrinsed": {},
+          "forms": {}
+        },
+        "species": {
+          "Na+": 0.002,
+          "Cl-": 0.002
+        },
+        "volumeMl": 20,
+        "tempC": 25,
+        "sealed": false,
+        "pressureAtm": null,
+        "headGas": {},
+        "unrinsed": {},
+        "forms": {}
+      }
+    },
+    {
+      "id": "sealed-pressure-grows",
+      "description": "a stoppered flask with metal and acid builds pressure below the burst point",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 40,
+        "tempC": 25,
+        "species": {
+          "Mg(s)": 0.004,
+          "H+": 0.02,
+          "Cl-": 0.02,
+          "Na+": 0.001
+        }
+      },
+      "actions": [
+        {
+          "op": "seal"
+        },
+        {
+          "op": "ticks",
+          "n": 400
+        }
+      ],
+      "expect": {
+        "notes": [
+          "The vessel is stoppered: gas can no longer escape"
+        ],
+        "noNotes": [
+          "pops out",
+          "The stopper is out"
+        ],
+        "species": {
+          "Mg(s)": 0.002186898039137752,
+          "H+": 0.0163737960782755,
+          "Cl-": 0.02,
+          "Na+": 0.001,
+          "Mg2+": 0.0018131019608622454
+        },
+        "volumeMl": 40,
+        "tempC": 29.78337283762493,
+        "sealed": true,
+        "pressureAtm": 1.2146067911319343,
+        "headGas": {
+          "H2(g)": 0.0018131019608622454
+        },
+        "unrinsed": {},
+        "forms": {}
+      }
+    },
+    {
+      "id": "sealed-burst",
+      "description": "enough gas pops the stopper out before anything bursts",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 40,
+        "tempC": 25,
+        "sealed": true,
+        "species": {
+          "Mg(s)": 0.05,
+          "H+": 0.04,
+          "Cl-": 0.04
+        }
+      },
+      "actions": [
+        {
+          "op": "ticks",
+          "n": 800
+        }
+      ],
+      "expect": {
+        "notes": [
+          "The stopper pops out"
+        ],
+        "noNotes": [],
+        "species": {
+          "Mg(s)": 0.043405059900647615,
+          "H+": 0.02681011980129503,
+          "Cl-": 0.04,
+          "Mg2+": 0.00659494009935248
+        },
+        "volumeMl": 40,
+        "tempC": 41.39289730514077,
+        "sealed": false,
+        "pressureAtm": null,
+        "headGas": {},
+        "unrinsed": {},
+        "forms": {}
+      }
+    },
+    {
+      "id": "unseal-clears-gas",
+      "description": "taking the stopper off lets the trapped gas escape",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 40,
+        "tempC": 25,
+        "sealed": true,
+        "species": {
+          "Mg(s)": 0.004,
+          "H+": 0.02,
+          "Cl-": 0.02
+        }
+      },
+      "actions": [
+        {
+          "op": "ticks",
+          "n": 100
+        },
+        {
+          "op": "unseal"
+        }
+      ],
+      "expect": {
+        "notes": [
+          "The stopper is out: the trapped gas escapes into the room."
+        ],
+        "noNotes": [
+          "pops out"
+        ],
+        "species": {
+          "Mg(s)": 0.0035121753024232876,
+          "H+": 0.01902435060484657,
+          "Cl-": 0.02,
+          "Mg2+": 0.00048782469757671014
+        },
+        "volumeMl": 40,
+        "tempC": 26.343432634827995,
+        "sealed": false,
+        "pressureAtm": null,
+        "headGas": {},
+        "unrinsed": {},
+        "forms": {}
+      }
+    },
+    {
+      "id": "contamination-after-filter",
+      "description": "an unrinsed flask carries its traces into whatever goes in next",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 40,
+        "tempC": 25,
+        "species": {
+          "Na+": 0.04,
+          "SO4^2-": 0.02,
+          "Cu(OH)2(s)": 0.02
+        },
+        "receiver": {
+          "capacityMl": 250
+        }
+      },
+      "actions": [
+        {
+          "op": "filter"
+        },
+        {
+          "op": "addVolume",
+          "item": "water",
+          "volumeMl": 10
+        }
+      ],
+      "expect": {
+        "notes": [
+          "traces of the previous contents are still in it"
+        ],
+        "noNotes": [],
+        "receiver": {
+          "species": {
+            "Na+": 0.039,
+            "SO4^2-": 0.0195
+          },
+          "volumeMl": 39,
+          "tempC": 25,
+          "sealed": false,
+          "pressureAtm": null,
+          "headGas": {},
+          "unrinsed": {},
+          "forms": {}
+        },
+        "species": {
+          "Na+": 0.00005,
+          "SO4^2-": 0.000025,
+          "Cu(OH)2(s)": 0.000025
+        },
+        "volumeMl": 10,
+        "tempC": 25,
+        "sealed": false,
+        "pressureAtm": null,
+        "headGas": {},
+        "unrinsed": {},
+        "forms": {}
+      }
+    },
+    {
+      "id": "hot-pour-shock",
+      "description": "pouring from a hot vessel warns, and hot liquid into a cold tube risks cracking",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 40,
+        "tempC": 85,
+        "species": {
+          "Na+": 0.004
+        },
+        "receiver": {
+          "capacityMl": 20,
+          "tempC": 25
+        }
+      },
+      "actions": [
+        {
+          "op": "transfer",
+          "ml": 5
+        }
+      ],
+      "expect": {
+        "notes": [
+          "too hot to handle: use tongs or a heatproof mat",
+          "glass can crack from the sudden change"
+        ],
+        "noNotes": [
+          "splashed",
+          "ran onto the bench"
+        ],
+        "species": {
+          "Na+": 0.0035
+        },
+        "volumeMl": 35,
+        "tempC": 85,
+        "sealed": false,
+        "pressureAtm": null,
+        "headGas": {},
+        "unrinsed": {},
+        "forms": {},
+        "receiver": {
+          "species": {
+            "Na+": 0.0005
+          },
+          "volumeMl": 5,
+          "tempC": 85,
+          "sealed": false,
+          "pressureAtm": null,
+          "headGas": {},
+          "unrinsed": {},
+          "forms": {}
+        }
+      }
+    },
+    {
+      "id": "forms-travel-on-pour",
+      "description": "particle forms move with the solid they describe when you pour",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 40,
+        "tempC": 25,
+        "species": {
+          "Cu(OH)2(s)": 0.02
+        },
+        "forms": {
+          "Cu(OH)2(s)": {
+            "powder": 0.015,
+            "granules": 0.005
+          }
+        },
+        "receiver": {
+          "capacityMl": 20
+        }
+      },
+      "actions": [
+        {
+          "op": "transfer",
+          "ml": 10
+        }
+      ],
+      "expect": {
+        "noNotes": [
+          "splashed",
+          "ran onto the bench",
+          "traces of the previous contents"
+        ],
+        "species": {
+          "Cu(OH)2(s)": 0.015
+        },
+        "volumeMl": 30,
+        "tempC": 25,
+        "sealed": false,
+        "pressureAtm": null,
+        "headGas": {},
+        "unrinsed": {},
+        "forms": {
+          "Cu(OH)2(s)": {
+            "powder": 0.01125,
+            "granules": 0.00375
+          }
+        },
+        "receiver": {
+          "species": {
+            "Cu(OH)2(s)": 0.005
+          },
+          "volumeMl": 10,
+          "tempC": 25,
+          "sealed": false,
+          "pressureAtm": null,
+          "headGas": {},
+          "unrinsed": {},
+          "forms": {
+            "Cu(OH)2(s)": {
+              "powder": 0.00375,
+              "granules": 0.00125
+            }
+          }
+        }
+      }
+    }
+  ]
+}

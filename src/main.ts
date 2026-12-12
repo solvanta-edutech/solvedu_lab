@@ -1,7 +1,7 @@
 import "./style.css";
 import itemsJson from "./data/items.json";
 import dataJson from "./data/reactions.json";
-import { addItem, addVolume, createVessel, gasTest, readings, step } from "./engine/chemistry";
+import { addItem, addVolume, createVessel, gasTest, readings, seal, step, unseal } from "./engine/chemistry";
 import { Recorder } from "./engine/recorder";
 import type { Item, ReactionData, Vessel } from "./engine/types";
 import { PRACTICALS, stepContext, type TaskFlags } from "./features/practicals";
@@ -498,6 +498,7 @@ function renderSeparation() {
   const keepT = pick.value;
   pick.innerHTML = TUBE_IDS.filter((id) => id !== activeId).map((id) => `<option value="${id}">${vesselName(id)}</option>`).join("");
   if ([...pick.options].some((o) => o.value === keepT)) pick.value = keepT;
+  $("sep-seal").textContent = vessel.sealed ? "Remove the stopper" : "Stopper the working vessel";
 }
 
 let tubeSig = "";
@@ -528,11 +529,23 @@ function sepDone(what: string, into: VesselId | null, detail: Record<string, unk
 $("tube-pour").onclick = () => {
   const to = $<HTMLSelectElement>("tube-pick").value as VesselId;
   const ml = Number($<HTMLInputElement>("tube-ml").value);
+  const rate = Number($<HTMLSelectElement>("tube-rate").value); // cm³/s: careful, steady or quick
   if (!haveVessel(activeId) || !(vessel.volumeMl > 0)) return note("The working vessel is empty.", "warning");
   snapshot();
-  const moved = transfer(vessel, vessels[to], ml, t);
+  const moved = transfer(vessel, vessels[to], ml, t, rate);
   note(moved > 0 ? `${moved.toFixed(1)} cm³ poured into ${vesselName(to)}.` : `${vesselName(to)} is full.`, moved > 0 ? "info" : "warning");
   sepDone("pour", to, { ml: moved });
+};
+$("sep-seal").onclick = () => {
+  if (activeId === "beaker") return note("A beaker is open at the top: it cannot be stoppered — use a conical flask or a test tube.", "warning");
+  if (!vessel.sealed && !(vessel.volumeMl > 0)) return note("There is nothing to keep in: the vessel is empty.", "warning");
+  snapshot();
+  if (vessel.sealed) unseal(vessel, t);
+  else seal(vessel, t);
+  recorder.log(t, "seal", { sealed: vessel.sealed });
+  renderSeparation();
+  updateLayers();
+  renderTubes();
 };
 $("sep-filter").onclick = () => {
   const into = receiver();
@@ -1254,6 +1267,7 @@ function loop(now: number) {
       : th === null
         ? "off the scale"
         : `${th.toFixed(1)} °C`;
+    $("r-press").textContent = r.pressureAtm !== undefined ? `${r.pressureAtm.toFixed(2)} atm (stoppered)` : "open to the air";
   }
   if (taskAcc > 0.3) {
     taskAcc = 0;

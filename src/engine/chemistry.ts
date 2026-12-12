@@ -4,6 +4,7 @@
 
 import type { Item, Observation, ParticleForm, Reaction, ReactionData, Readings, Species, Vessel } from "./types";
 import sepJson from "../data/separation.json";
+import instJson from "../data/instruments.json";
 
 const ROOM_TEMP_C = 25;
 const WATER_HEAT_CAPACITY = 4.18; // J / (g K)
@@ -33,12 +34,20 @@ export function createVessel(capacityMl = 250): Vessel {
     stirred: false,
     forms: {},
     settled: {},
+    sealed: false,
+    headGas: {},
+    unrinsed: {},
   };
 }
 
 const DROP_ML = 0.05;
 const MAX_SENSIBLE_DROPS = 10;
 const KW = 1e-14;
+
+/** Stage 4 bench-consequence limits (burst pressure) — data from instruments.json `apparatus`. */
+const apparatus = (instJson as unknown as {
+  apparatus: { pressure: { burstAtm: number } };
+}).apparatus;
 
 export function note(v: Vessel, t: number, text: string, kind: Observation["kind"] = "observation") {
   v.observations.push({ t, text, kind });
@@ -79,6 +88,7 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, op
     note(v, t, `The flask would overflow (capacity ${v.capacityMl} mL). Nothing was added.`, "warning");
     return false;
   }
+  flushUnrinsed(v, t); // traces left in an unrinsed vessel join the new contents
 
   // Mix temperatures (added liquid is at room temperature).
   if (addVol > 0) {
@@ -169,6 +179,89 @@ function warnIfUnsupported(v: Vessel, item: Item, before: Species[], data: React
   }
 }
 
+/* ---------- Stage 4: consequences — contamination carry-over and stoppered pressure ---------- */
+
+/**
+ * Remember one drop (DROP_ML) of what the vessel still holds when it is emptied without
+ * rinsing. The traces join the next contents (see flushUnrinsed), so an unrinsed flask
+ * contaminates whatever you put in it afterwards.
+ */
+export function recordUnrinsed(v: Vessel) {
+  if (!(v.volumeMl > 0)) return;
+  const scale = Math.min(1, DROP_ML / v.volumeMl);
+  const rec: Record<Species, number> = {};
+  for (const [s, n] of Object.entries(v.species)) if (n > 0) rec[s] = n * scale;
+  if (Object.keys(rec).length > 0) v.unrinsed = rec;
+}
+
+/** Traces left in an unrinsed vessel join the contents the next time anything goes in. */
+export function flushUnrinsed(v: Vessel, t: number) {
+  const r = v.unrinsed;
+  if (!r || Object.keys(r).length === 0) return;
+  for (const [s, n] of Object.entries(r)) if (n > 0) v.species[s] = amount(v, s) + n;
+  v.unrinsed = {};
+  note(
+    v,
+    t,
+    "This vessel was not rinsed after its last use: traces of the previous contents are still in it, so the result may be contaminated.",
+    "warning",
+  );
+}
+
+/**
+ * Absolute pressure inside a stoppered vessel (atm): the air already in the headspace
+ * (1 atm) plus the moles of gas trapped by the stopper (ideal gas law, headspace =
+ * capacity − liquid volume). Undefined while the vessel is open — steam pressure from
+ * boiling is not modelled, only dissolved gases that give off gas.
+ */
+export function pressureAtm(v: Vessel): number | undefined {
+  if (!v.sealed) return undefined;
+  const n = Object.values(v.headGas).reduce((a, b) => a + b, 0);
+  const headMl = Math.max(v.capacityMl - v.volumeMl, 1); // never divide by a full vessel
+  const pPa = (n * GAS_R * (v.tempC + 273.15)) / (headMl * 1e-6);
+  return 1 + pPa / ATM_PA;
+}
+
+/** Stopper the vessel: gases given off can no longer escape. */
+export function seal(v: Vessel, t: number) {
+  if (v.sealed) return;
+  v.sealed = true;
+  note(
+    v,
+    t,
+    "The vessel is stoppered: gas can no longer escape, so pressure will build up if anything gives off gas.",
+    "info",
+  );
+}
+
+/** Remove the stopper: the trapped gas escapes into the room. */
+export function unseal(v: Vessel, t: number) {
+  if (!v.sealed) return;
+  v.sealed = false;
+  v.headGas = {};
+  note(v, t, "The stopper is out: the trapped gas escapes into the room.", "info");
+}
+
+/** End-of-tick step for a stoppered vessel: trap the gas given off this tick, then
+ *  check the pressure. The stopper always fails first — a safe, loud pop instead of bursting glass. */
+function pressureStep(v: Vessel, dt: number, t: number) {
+  for (const [s, rate] of Object.entries(v.gasRate)) {
+    const n = rate * dt;
+    if (n > 0) v.headGas[s] = (v.headGas[s] ?? 0) + n;
+  }
+  const p = pressureAtm(v)!;
+  if (p > apparatus.pressure.burstAtm) {
+    v.sealed = false;
+    v.headGas = {};
+    note(
+      v,
+      t,
+      `The stopper pops out: the pressure reached ${p.toFixed(1)} atm — far too much for a stoppered flask. Never seal a vessel that is giving off gas or being heated.`,
+      "warning",
+    );
+  }
+}
+
 function aqueousConcProduct(v: Vessel, r: Reaction) {
   const litres = Math.max(v.volumeMl / 1000, EPS);
   let p = 1;
@@ -177,6 +270,7 @@ function aqueousConcProduct(v: Vessel, r: Reaction) {
 }
 
 const GAS_R = 8.314; // J/(mol K)
+const ATM_PA = 101325; // Pa in one atmosphere
 const BOIL_C = 100;
 const LATENT_J_PER_G = 2260; // water, at 100 °C
 
@@ -358,6 +452,9 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
 
   if (hasLiquid) heatStep(v, dt, t);
   else v.tempC += (ROOM_TEMP_C - v.tempC) * (1 - Math.exp(-dt / 180));
+
+  // Stage 4: a stoppered vessel traps the gas given off this tick and may pop its stopper.
+  if (v.sealed) pressureStep(v, dt, t);
 }
 
 /**
@@ -539,6 +636,7 @@ export function readings(v: Vessel, data: ReactionData): Readings {
     solids: { mg: amount(v, "Mg(s)"), caco3: amount(v, "CaCO3(s)"), cu: amount(v, "Cu(s)"), precipitate },
     precipitateColor: main?.color ?? "#8ec5f0",
     hasLiquid: v.volumeMl > 0,
+    pressureAtm: pressureAtm(v),
   };
 }
 

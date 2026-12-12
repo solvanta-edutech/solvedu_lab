@@ -155,6 +155,21 @@ export interface Vessel {
    * are never tracked here.
    */
   settled: Record<Species, number>;
+  /**
+   * True while the vessel is stoppered (Stage 4): gases given off can no longer escape,
+   * so they collect in the headspace and the pressure rises until the stopper pops out
+   * (apparatus.limit in instruments.json). A beaker cannot be stoppered — that check
+   * lives in the UI, which knows the vessel type.
+   */
+  sealed: boolean;
+  /** Moles of each gas trapped in the headspace of a stoppered vessel; cleared when it is unsealed. */
+  headGas: Record<Species, number>;
+  /**
+   * Trace moles of the previous contents left clinging to the glass when the vessel was
+   * emptied without rinsing (one drop's worth, scaled by 0.05 mL / volume). They join the
+   * contents the next time anything goes in — contamination you can see in the readings.
+   */
+  unrinsed: Record<Species, number>;
 }
 
 export interface Readings {
@@ -171,4 +186,7 @@ export interface Readings {
   hasLiquid: boolean;
   /** True while the liquid is at its boiling point with heat going in. */
   boiling: boolean;
+  /** Absolute pressure inside a stoppered vessel (atm, 1.0 = the air already in the
+   *  headspace); undefined while the vessel is open to the air. */
+  pressureAtm?: number;
 }

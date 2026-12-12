@@ -8,8 +8,9 @@
  * solids (pieces and crystals that stay behind when you pour).
  */
 import sepJson from "../data/separation.json";
-import { note } from "./chemistry";
-import type { Vessel } from "./types";
+import instJson from "../data/instruments.json";
+import { flushUnrinsed, note, recordUnrinsed } from "./chemistry";
+import type { ParticleForm, Vessel } from "./types";
 
 interface LiquidData {
   name: string;
@@ -29,6 +30,24 @@ interface SepData {
   testTubeMl: number;
 }
 export const sepData = sepJson as unknown as SepData;
+
+/** Stage 4 bench-consequence limits: how fast you may pour, how hot glass gets before
+ *  you must not handle it. Data from instruments.json `apparatus`, not code. */
+const apparatus = (instJson as unknown as {
+  apparatus: {
+    pour: { narrowUpToMl: number; splashAboveMlS: { narrow: number; wide: number }; splashLossPct: number };
+    hot: { touchC: number; shockFromC: number; shockToC: number };
+  };
+}).apparatus;
+
+/** A test tube or small cylinder: narrow mouths splash far more easily than beakers. */
+const isNarrow = (v: Vessel) => v.capacityMl <= apparatus.pour.narrowUpToMl;
+
+/** Handling a vessel above the hot-to-touch temperature is a safety slip: say so (Stage 4). */
+function warnHot(v: Vessel, t: number) {
+  if (v.tempC >= apparatus.hot.touchC)
+    note(v, t, `The vessel is at ${v.tempC.toFixed(0)} °C — too hot to handle: use tongs or a heatproof mat.`, "warning");
+}
 
 const isSolid = (s: string) => s.endsWith("(s)");
 const isSettled = (s: string) => sepData.settledSolids.includes(s);
@@ -54,6 +73,19 @@ function moveFraction(from: Vessel, to: Vessel, f: number, pick: (s: string) => 
     const m = Math.max(0, n - settledOf(s)) * f;
     from.species[s] = n - m;
     to.species[s] = (to.species[s] ?? 0) + m;
+    // Particle forms travel with the solid they describe (Stage 4: a pour used to lose them).
+    const by = from.forms?.[s];
+    if (by && m > 0) {
+      const ff = m / n;
+      for (const [form, moles] of Object.entries(by) as [ParticleForm, number][]) {
+        const moved = moles * ff;
+        by[form] = moles - moved;
+        if (by[form] <= 1e-15) delete by[form];
+        const toBy = ((to.forms ??= {})[s] ??= {});
+        toBy[form] = (toBy[form] ?? 0) + moved;
+      }
+      if (Object.keys(by).length === 0 && from.forms) delete from.forms[s];
+    }
   }
   // Indicators go with the liquid
   for (const [id, drops] of Object.entries(from.indicatorDrops)) {
@@ -69,20 +101,66 @@ function moveFraction(from: Vessel, to: Vessel, f: number, pick: (s: string) => 
   if (from.unmodelled.length) for (const u of from.unmodelled) if (!to.unmodelled.includes(u)) to.unmodelled.push(u);
 }
 
+/** A splash or overflow runs onto the bench and is lost for good: scale everything by (1 − f).
+ *  Settled sediment is left alone — the clamp in settleStep/readings keeps it honest. */
+function loseFraction(v: Vessel, f: number) {
+  const keep = 1 - f;
+  for (const s of Object.keys(v.species)) v.species[s] = Math.max(0, (v.species[s] ?? 0) * keep);
+  for (const id of Object.keys(v.indicatorDrops)) v.indicatorDrops[id] *= keep;
+  for (const s of Object.keys(v.forms ?? {})) {
+    const by = v.forms![s];
+    for (const form of Object.keys(by) as ParticleForm[]) {
+      by[form] = (by[form] ?? 0) * keep;
+      if (by[form] <= 1e-15) delete by[form];
+    }
+    if (Object.keys(by).length === 0) delete v.forms![s];
+  }
+  v.volumeMl *= keep;
+}
+
 /**
  * Pour `ml` of the (well-mixed) liquid from one vessel into another. Suspended precipitates
- * go with it; settled solids stay. Returns the volume actually poured (limited by what is
- * there and the space in the receiver).
+ * go with it (particle forms included); settled solids stay. Returns the volume that landed
+ * in the receiver.
+ *
+ * Stage 4 consequences: pouring faster than the receiver takes splashes (a quarter of the
+ * pour runs onto the bench), asking for more than the room overflows onto the bench, a hot
+ * source or a cold receiver is a hazard worth saying, and an unrinsed source carries its
+ * traces into the receiver. `rateMlS` is the pour rate in cm³/s (the UI's careful/steady/
+ * quick choice); without it no splash is judged — tests and scripts pour carefully.
  */
-export function transfer(from: Vessel, to: Vessel, ml: number, t: number): number {
+export function transfer(from: Vessel, to: Vessel, ml: number, t: number, rateMlS?: number): number {
   const avail = from.volumeMl;
   const room = to.capacityMl - to.volumeMl;
-  const v = Math.max(0, Math.min(ml, avail, room));
-  if (!(v > 0)) return 0;
-  const f = v / avail;
-  moveFraction(from, to, f, (s) => !isSettled(s), v, (s) => from.settled[s] ?? 0);
-  note(to, t, `${v.toFixed(1)} cm³ poured in.`, "info");
-  return v;
+  const requested = Math.max(0, Math.min(ml, avail));
+  if (!(requested > 0)) return 0;
+  warnHot(from, t);
+  if (from.tempC >= apparatus.hot.shockFromC && to.tempC <= apparatus.hot.shockToC && isNarrow(to)) {
+    note(
+      from,
+      t,
+      `Hot liquid into a cold narrow vessel: the glass can crack from the sudden change. Warm the receiver with a little warm water first.`,
+      "warning",
+    );
+  }
+
+  const into = Math.min(requested, room);
+  const spill = requested - into; // the receiver was full: it runs down the outside
+  let splash = 0;
+  if (into > 0 && rateMlS !== undefined && rateMlS > (isNarrow(to) ? apparatus.pour.splashAboveMlS.narrow : apparatus.pour.splashAboveMlS.wide)) {
+    splash = into * apparatus.pour.splashLossPct;
+    if (splash > avail - into) splash = Math.max(0, avail - into);
+  }
+  const bench = splash + spill; // lost to the bench, not received by anyone
+  if (into + bench >= avail - 1e-9) recordUnrinsed(from); // the vessel ends empty: keep a drop's trace
+  flushUnrinsed(to, t); // traces in an unrinsed receiver join what you pour in
+
+  if (bench > 0) loseFraction(from, bench / avail);
+  if (into > 0) moveFraction(from, to, into / Math.max(avail - bench, 1e-9), (s) => !isSettled(s), into, (s) => from.settled[s] ?? 0);
+  if (splash > 0) note(from, t, `Poured too quickly: ${splash.toFixed(1)} cm³ splashed out and was lost.`, "warning");
+  if (spill > 0) note(from, t, `The receiving vessel was full: ${spill.toFixed(1)} cm³ ran onto the bench and was lost.`, "warning");
+  if (into > 0) note(to, t, `${into.toFixed(1)} cm³ poured in.`, "info");
+  return into;
 }
 
 export interface Residue {
@@ -94,6 +172,9 @@ export interface Residue {
  * filtrate runs through. The wet paper keeps about 1 cm³. The source vessel ends empty.
  */
 export function filter(from: Vessel, into: Vessel, t: number): Residue {
+  warnHot(from, t);
+  if (from.volumeMl > 0) recordUnrinsed(from); // the flask ends empty: remember a drop's trace
+  flushUnrinsed(into, t);
   const residue: Residue = { species: {} };
   for (const [s, n] of Object.entries(from.species)) {
     if (isSolid(s) && n > 0) {
@@ -106,6 +187,7 @@ export function filter(from: Vessel, into: Vessel, t: number): Residue {
   if (liquid > 0 && through > 0) moveFraction(from, into, through / liquid, (s) => !isSolid(s), through);
   // What is left soaks the paper and goes to waste with it
   for (const s of Object.keys(from.species)) from.species[s] = 0;
+  from.forms = {}; // the solids left with the paper: no particle forms remain in the flask
   from.volumeMl = 0;
   from.indicators = [];
   from.indicatorDrops = {};
@@ -118,6 +200,7 @@ export function filter(from: Vessel, into: Vessel, t: number): Residue {
 
 /** Spin the vessel: suspended precipitate packs into a pellet at the bottom. */
 export function centrifuge(v: Vessel, t: number) {
+  warnHot(v, t);
   v.centrifuged = true;
   for (const [s, n] of Object.entries(v.species)) {
     if (isSolid(s) && !isSettled(s) && n > 1e-9) v.settled[s] = n; // everything packs down
@@ -134,6 +217,8 @@ export function decant(from: Vessel, into: Vessel, t: number): number {
   const liquid = from.volumeMl;
   const v = Math.max(0, Math.min(liquid - sepData.decantLeavesMl, into.capacityMl - into.volumeMl));
   if (!(v > 0)) return 0;
+  warnHot(from, t);
+  flushUnrinsed(into, t);
   const keepSolids = !!from.centrifuged;
   // Naturally settled sediment stays behind too, even without centrifuging.
   const settledBehind = Object.entries(from.species).some(
@@ -205,6 +290,7 @@ export function drainLowerLayer(from: Vessel, into: Vessel, t: number): Layer | 
     return null;
   }
   const low = ls[0];
+  flushUnrinsed(into, t);
   for (const [s, n] of Object.entries(low.species)) {
     from.species[s] = Math.max(0, (from.species[s] ?? 0) - n);
     into.species[s] = (into.species[s] ?? 0) + n;
@@ -234,6 +320,7 @@ export function drainLowerLayer(from: Vessel, into: Vessel, t: number): Layer | 
 export function distil(from: Vessel, into: Vessel, headC: number, t: number): { collectedMl: number; fractions: string[] } {
   const fractions: string[] = [];
   let collected = 0;
+  flushUnrinsed(into, t);
   const order = Object.entries(sepData.liquids)
     .filter(([s, d]) => (from.species[s] ?? 0) > 0 && d.bp <= headC)
     .sort((a, b) => a[1].bp - b[1].bp);

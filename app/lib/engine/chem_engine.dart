@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'instruments.dart';
 import 'lab_data.dart';
 import 'separation.dart';
 
@@ -88,6 +89,20 @@ class Vessel {
   /// runs; chunky pieces in `settledSolids` are always at the bottom and never tracked.
   final Map<String, double> settled = {};
 
+  /// True while the vessel is stoppered (Stage 4): gases given off can no longer
+  /// escape, so they collect in the headspace until the stopper pops out at the
+  /// apparatus burst pressure (instruments.json `apparatus.pressure`). A beaker
+  /// cannot be stoppered — that check lives in the UI, which knows the vessel type.
+  bool sealed = false;
+
+  /// Moles of each gas trapped in the headspace of a stoppered vessel.
+  final Map<String, double> headGas = {};
+
+  /// Trace moles of the previous contents left clinging to the glass when the
+  /// vessel was emptied without rinsing (one drop's worth). They join the contents
+  /// the next time anything goes in — contamination you can see in the readings.
+  final Map<String, double> unrinsed = {};
+
   double amount(String s) => species[s] ?? 0;
 
   bool get hasSolids =>
@@ -108,6 +123,9 @@ class Vessel {
     v.species.addAll(species);
     v.progress.addAll(progress);
     v.settled.addAll(settled);
+    v.sealed = sealed;
+    v.headGas.addAll(headGas);
+    v.unrinsed.addAll(unrinsed);
     v.stirred = stirred;
     for (final e in forms.entries) {
       v.forms[e.key] = Map.of(e.value);
@@ -139,6 +157,7 @@ class LabReadings {
     required this.precipitate,
     this.precipitateColor = 0xFF8EC5F0,
     this.boiling = false,
+    this.pressureAtm,
   });
 
   final double volumeMl;
@@ -158,6 +177,10 @@ class LabReadings {
 
   /// True while the liquid is at its boiling point with heat going in.
   final bool boiling;
+
+  /// Absolute pressure inside a stoppered vessel (atm, 1.0 = the air already in
+  /// the headspace); null while the vessel is open to the air.
+  final double? pressureAtm;
 
   bool get hasLiquid => volumeMl > 0;
 }
@@ -207,6 +230,7 @@ bool addItem(Vessel v, LabItem item, double t,
         ObsKind.warning);
     return false;
   }
+  flushUnrinsed(v, t); // traces left in an unrinsed vessel join the new contents
   if (addVol > 0) {
     final total = v.volumeMl + addVol;
     v.tempC = v.volumeMl > 0
@@ -285,6 +309,98 @@ bool addItem(Vessel v, LabItem item, double t,
 
 String _fmt(double x) =>
     x == x.roundToDouble() ? x.toStringAsFixed(0) : x.toStringAsFixed(1);
+
+/* ---------- Stage 4: consequences — contamination carry-over and stoppered pressure ---------- */
+
+/// Remember one drop ([_dropMl]) of what the vessel still holds when it is
+/// emptied without rinsing. The traces join the next contents (see
+/// [flushUnrinsed]), so an unrinsed flask contaminates whatever goes in next.
+void recordUnrinsed(Vessel v) {
+  if (!(v.volumeMl > 0)) return;
+  final scale = math.min(1.0, _dropMl / v.volumeMl);
+  final rec = <String, double>{};
+  v.species.forEach((s, n) {
+    if (n > 0) rec[s] = n * scale;
+  });
+  if (rec.isNotEmpty) {
+    v.unrinsed
+      ..clear()
+      ..addAll(rec);
+  }
+}
+
+/// Traces left in an unrinsed vessel join the contents the next time anything goes in.
+void flushUnrinsed(Vessel v, double t) {
+  if (v.unrinsed.isEmpty) return;
+  v.unrinsed.forEach((s, n) {
+    if (n > 0) v.species[s] = v.amount(s) + n;
+  });
+  v.unrinsed.clear();
+  v.note(
+      t,
+      'This vessel was not rinsed after its last use: traces of the previous '
+      'contents are still in it, so the result may be contaminated.',
+      ObsKind.warning);
+}
+
+/// Absolute pressure inside a stoppered vessel (atm): the air already in the
+/// headspace (1 atm) plus the moles of gas trapped by the stopper (ideal gas
+/// law; headspace = capacity − liquid volume). Null while the vessel is open —
+/// steam pressure from boiling is not modelled, only gases that are given off.
+double? pressureAtm(Vessel v) {
+  if (!v.sealed) return null;
+  var n = 0.0;
+  for (final m in v.headGas.values) {
+    n += m;
+  }
+  final headMl = math.max(v.capacityMl - v.volumeMl, 1.0);
+  final pPa = n * _gasR * (v.tempC + 273.15) / (headMl * 1e-6);
+  return 1 + pPa / 101325;
+}
+
+/// Stopper the vessel: gases given off can no longer escape.
+void seal(Vessel v, double t) {
+  if (v.sealed) return;
+  v.sealed = true;
+  v.note(
+      t,
+      'The vessel is stoppered: gas can no longer escape, so pressure will '
+      'build up if anything gives off gas.',
+      ObsKind.info);
+}
+
+/// Remove the stopper: the trapped gas escapes into the room.
+void unseal(Vessel v, double t) {
+  if (!v.sealed) return;
+  v.sealed = false;
+  v.headGas.clear();
+  v.note(t, 'The stopper is out: the trapped gas escapes into the room.',
+      ObsKind.info);
+}
+
+/// End-of-tick step for a stoppered vessel: trap the gas given off this tick,
+/// then check the pressure. The stopper always fails first — a safe, loud pop
+/// instead of bursting glass.
+void _pressureStep(Vessel v, double dt, double t) {
+  v.gasRate.forEach((s, rate) {
+    final n = rate * dt;
+    if (n > 0) v.headGas[s] = (v.headGas[s] ?? 0) + n;
+  });
+  final p = pressureAtm(v)!;
+  if (p > burstAtm) {
+    v.sealed = false;
+    v.headGas.clear();
+    v.note(
+        t,
+        'The stopper pops out: the pressure reached ${p.toStringAsFixed(1)} atm '
+        '— far too much for a stoppered flask. Never seal a vessel that is '
+        'giving off gas or being heated.',
+        ObsKind.warning);
+  }
+}
+
+/// `apparatus.pressure.burstAtm` from instruments.json (the safe failure pressure).
+final double burstAtm = apparatusValue('pressure', 'burstAtm', 1.5);
 
 void _warnIfUnsupported(
     Vessel v, LabItem item, List<String> before, double t) {
@@ -525,6 +641,9 @@ void step(Vessel v, double dt, double t) {
     v.eqPH = null;
     v.tempC += (_roomTempC - v.tempC) * (1 - math.exp(-dt / 180));
   }
+
+  // Stage 4: a stoppered vessel traps the gas given off this tick and may pop its stopper.
+  if (v.sealed) _pressureStep(v, dt, t);
 }
 
 /// Advances the vessel by whole fixed ticks of 0.05 s for [seconds] and returns
@@ -721,6 +840,7 @@ LabReadings readings(Vessel v) {
     caco3: v.amount('CaCO3(s)'),
     cu: v.amount('Cu(s)'),
     precipitate: precipitate,
+    pressureAtm: pressureAtm(v),
     precipitateColor: top?.color ?? 0xFF8EC5F0,
     boiling: v.boilingSince != null,
   );
