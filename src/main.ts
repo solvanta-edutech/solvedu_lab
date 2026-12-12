@@ -2,6 +2,7 @@ import "./style.css";
 import itemsJson from "./data/items.json";
 import dataJson from "./data/reactions.json";
 import { addItem, addVolume, createVessel, gasTest, readings, seal, step, unseal } from "./engine/chemistry";
+import { EventLog } from "./engine/events";
 import { Recorder } from "./engine/recorder";
 import type { Item, ReactionData, Vessel } from "./engine/types";
 import { PRACTICALS, stepContext, type TaskFlags } from "./features/practicals";
@@ -32,10 +33,14 @@ const vesselName = (id: VesselId) => (id === "beaker" ? "beaker" : id === "flask
 let activeId: VesselId = "beaker";
 let vessel = vessels.beaker;
 const recorder = new Recorder();
+/** Stage 6: one ticked event log per vessel, exported with the session for replay. */
+const eventLogs = new Map<VesselId, EventLog>(Object.keys(vessels).map((id) => [id as VesselId, new EventLog()]));
 let selected: string | null = null;
 let t = 0;
 
-const note = (text: string, kind: "info" | "warning" | "test" = "info") => vessel.observations.push({ t, text, kind });
+/** UI/system notes go through here; chemistry notes are raised by the engine itself. */
+const note = (text: string, kind: "info" | "warning" | "test" = "info", ruleId = "action.ui") =>
+  vessel.observations.push({ t, text, kind, type: "system", ruleId });
 
 /* ---------- PPE, green tally, undo ---------- */
 const ppe: Record<PPEKey, boolean> = { goggles: false, coat: false, gloves: false };
@@ -251,6 +256,9 @@ recorder.extra = () => ({
   green: { ...green },
   practical: task.id ? { id: task.id, complete: task.complete } : null,
 });
+
+/** Stage 6: the ticked chemistry event streams (one per vessel), for replay and review. */
+recorder.chemLog = () => Object.fromEntries([...eventLogs].map(([id, log]) => [id, log.ticks]));
 
 /* ---------- core actions ---------- */
 const flameWarning = (item: Item) =>
@@ -1216,7 +1224,11 @@ function loop(now: number) {
   while (acc >= SIM_DT) {
     t += SIM_DT;
     applyHeat();
-    for (const v of Object.values(vessels)) step(v, data, SIM_DT, t);
+    for (const id of Object.keys(vessels) as VesselId[]) {
+      const v = vessels[id];
+      step(v, data, SIM_DT, t);
+      eventLogs.get(id)!.capture(v, Math.round(t / SIM_DT));
+    }
     acc -= SIM_DT;
   }
   const r = readings(vessel, data);

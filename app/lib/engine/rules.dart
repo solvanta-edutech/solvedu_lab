@@ -561,3 +561,25 @@ PairVerdict classifyPair(String a, String b) {
   // 6. Nothing covers this pair: do not invent a result.
   return const PairVerdict('not_simulated');
 }
+
+/// The plain-English basis behind a rule verdict, for explain() — mirror of
+/// ruleBasis() in src/engine/rules.ts. `ruleId` is what classifyPair() put on
+/// the event: a pair-rule id, "cation-cation", "inert-solid", an "activity-*"
+/// rule, or "not-simulated".
+String? ruleBasis(String ruleId) {
+  for (final r in _pairRules) {
+    if (r['id'] == ruleId) return r['_basis'] as String?;
+  }
+  if (ruleId == 'cation-cation') {
+    return (rulesSpec['cations'] as Map<String, dynamic>)['_basis'] as String?;
+  }
+  if (ruleId == 'inert-solid') {
+    return (rulesSpec['inertSolids'] as Map<String, dynamic>)['_basis'] as String?;
+  }
+  if (ruleId.startsWith('activity-')) {
+    return (rulesSpec['activitySeries'] as Map<String, dynamic>)['_basis']
+        as String?;
+  }
+  if (ruleId == 'not-simulated') return rulesSpec['_about'] as String?;
+  return null;
+}

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../bench/bench_painter.dart';
 import '../bench/instruments_card.dart';
 import '../engine/chem_engine.dart';
+import '../engine/events.dart';
 import '../engine/instruments.dart';
 import '../engine/inventory.dart';
 import '../engine/lab_data.dart';
@@ -112,6 +113,10 @@ class _LabBenchState extends State<_LabBench>
   final LabStore _store = LabStore();
   final List<Vessel> _undo = [];
 
+  /// Stage 6: the ticked event stream, saved with the session so it can be
+  /// replayed exactly as it ran (mirror of the web Recorder's `eventLog`).
+  final EventLog _eventLog = EventLog();
+
   Vessel _vessel = Vessel();
   late LabSession _session;
   Duration _last = Duration.zero;
@@ -170,6 +175,7 @@ class _LabBenchState extends State<_LabBench>
     while (_acc >= _simDt) {
       _t += _simDt;
       step(_vessel, _simDt, _t);
+      _eventLog.capture(_vessel, (_t / _simDt).round());
       _acc -= _simDt;
     }
     final r = readings(_vessel);
@@ -203,7 +209,7 @@ class _LabBenchState extends State<_LabBench>
     final p = practicalById(_practicalId);
     if (p != null && !_practicalDone && p.firstOpen(StepCtx(_flags, _session.events)) < 0) {
       _practicalDone = true;
-      _vessel.note(_t, 'Practical complete! ${p.conclusion}', ObsKind.test);
+      _vessel.note(_t, 'Practical complete! ${p.conclusion}', kind: ObsKind.test);
       _log('practical-complete', {'id': p.id});
     }
   }
@@ -223,7 +229,7 @@ class _LabBenchState extends State<_LabBench>
     setState(() => _selected = it.id);
     _log('select', {'item': it.id});
     if (_burnerOn && (_inventory?.isFlammable(it) ?? false)) {
-      _vessel.note(_t, _flameWarning(it), ObsKind.warning);
+      _vessel.note(_t, _flameWarning(it), kind: ObsKind.warning);
     }
   }
 
@@ -234,16 +240,16 @@ class _LabBenchState extends State<_LabBench>
       _log('burner', {'on': on});
       final item = labItemById(_selected ?? '');
       if (!on) {
-        _vessel.note(_t, 'Bunsen burner turned off at the gas tap.', ObsKind.info);
+        _vessel.note(_t, 'Bunsen burner turned off at the gas tap.', kind: ObsKind.info);
       } else if (item != null && (_inventory?.isFlammable(item) ?? false)) {
         _vessel.note(_t, 'Burner lit while ${item.name} is out. ${_flameWarning(item)}',
-            ObsKind.warning);
+            kind: ObsKind.warning);
       } else {
         _vessel.note(
             _t,
             'Bunsen burner lit: blue roaring flame. Keep flammable bottles '
             '(flame pictogram) away while it burns.',
-            ObsKind.info);
+            kind: ObsKind.info);
       }
     });
   }
@@ -255,7 +261,7 @@ class _LabBenchState extends State<_LabBench>
       // Flame rule: block the pour and record a safety slip, as a teacher would.
       setState(() {
         _session.safetySlips++;
-        _vessel.note(_t, 'Stopped: ${_flameWarning(item)}', ObsKind.warning);
+        _vessel.note(_t, 'Stopped: ${_flameWarning(item)}', kind: ObsKind.warning);
         _log('flame-rule', {'item': item.id, 'blocked': true});
       });
       return;
@@ -298,11 +304,11 @@ class _LabBenchState extends State<_LabBench>
           _t,
           'Safety: you handled ${item.name} without goggles. In a real lab, '
           'put goggles on before opening any bottle.',
-          ObsKind.warning);
+          kind: ObsKind.warning);
       _log('ppe-missing', {'item': item.id, 'missing': 'goggles'});
     } else if (hazard.contains('Corrosive') && _session.ppe['gloves'] != true) {
       _vessel.note(_t, 'Tip: gloves protect your skin from corrosive ${item.name}.',
-          ObsKind.info);
+          kind: ObsKind.info);
     }
   }
 
@@ -317,7 +323,7 @@ class _LabBenchState extends State<_LabBench>
     setState(() {
       _vessel = _undo.removeLast();
       _vessel.note(_t, 'Last step undone. Practice mode: mistakes are how you learn.',
-          ObsKind.info);
+          kind: ObsKind.info);
       _log('undo');
       _r = readings(_vessel);
     });
@@ -334,7 +340,7 @@ class _LabBenchState extends State<_LabBench>
             _t,
             'Beaker emptied into the labelled waste container (never down the '
             'sink for metal salts). Fresh beaker ready.',
-            ObsKind.info);
+            kind: ObsKind.info);
       }
       _log('reset');
       _r = readings(_vessel);
@@ -349,7 +355,7 @@ class _LabBenchState extends State<_LabBench>
       _practicalDone = false;
       _log('practical', {'id': id});
       if (id.isNotEmpty && _vessel.volumeMl > 0) {
-        _vessel.note(_t, 'Tip: start this practical with a new beaker.', ObsKind.info);
+        _vessel.note(_t, 'Tip: start this practical with a new beaker.', kind: ObsKind.info);
       }
     });
   }
@@ -369,7 +375,9 @@ class _LabBenchState extends State<_LabBench>
       ..notebook = _notebook.text
       ..completed = _practicalDone
       ..observations
-          .replaceRange(0, _session.observations.length, _vessel.observations);
+          .replaceRange(0, _session.observations.length, _vessel.observations)
+      ..eventLog
+          .replaceRange(0, _session.eventLog.length, _eventLog.ticks);
   }
 
   Future<void> _save({required bool finish}) async {
@@ -684,7 +692,7 @@ class _LabBenchState extends State<_LabBench>
     if (_burnerOn && (_inventory?.isFlammable(item) ?? false)) {
       setState(() {
         _session.safetySlips++;
-        _vessel.note(_t, 'Stopped: ${_flameWarning(item)}', ObsKind.warning);
+        _vessel.note(_t, 'Stopped: ${_flameWarning(item)}', kind: ObsKind.warning);
         _log('flame-rule', {'item': item.id, 'blocked': true});
       });
       return false;
@@ -712,7 +720,8 @@ class _LabBenchState extends State<_LabBench>
           selected: labItemById(_selected ?? ''),
           deliver: _deliver,
           log: _log,
-          note: (text) => setState(() => _vessel.note(_t, text, ObsKind.info)),
+          note: (text) => setState(
+              () => _vessel.note(_t, text, kind: ObsKind.info)),
         ),
       ]);
 
@@ -773,19 +782,59 @@ class _LabBenchState extends State<_LabBench>
         Text('Nothing yet. Add a reagent to begin.',
             style: TextStyle(fontSize: 13, color: LabColors.muted)),
       for (final o in latest)
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.only(bottom: 6),
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-          decoration: BoxDecoration(
-            border: Border(left: BorderSide(color: tint(o.kind), width: 3)),
-            color: LabColors.tile,
-            borderRadius: BorderRadius.circular(6),
+        InkWell(
+          // Stage 6: every event is typed; tapping it shows the plain-English why.
+          onTap: () => _showWhy(o),
+          child: Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: tint(o.kind), width: 3)),
+              color: LabColors.tile,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${o.t.toStringAsFixed(0)}s  ${o.text}',
+                    style: const TextStyle(fontSize: 13)),
+                Text('why?', style: TextStyle(fontSize: 11, color: LabColors.muted)),
+              ],
+            ),
           ),
-          child: Text('${o.t.toStringAsFixed(0)}s  ${o.text}',
-              style: const TextStyle(fontSize: 13)),
         ),
     ]);
+  }
+
+  /// Plain-English explanation of a typed event (Stage 6), with its rule id.
+  void _showWhy(LabObservation o) {
+    final body = explain(o);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Why?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(o.text),
+              const SizedBox(height: 10),
+              Text(body, style: TextStyle(color: LabColors.muted)),
+              if (o.ruleId.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text('rule: ${o.ruleId}  ·  type: ${o.type}',
+                    style: TextStyle(fontSize: 11, color: LabColors.muted)),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+        ],
+      ),
+    );
   }
 
   Widget _notebookCard() => _card('Lab notebook', [

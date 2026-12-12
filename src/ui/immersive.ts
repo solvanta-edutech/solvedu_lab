@@ -179,16 +179,15 @@ export class Immersive {
   /** The newest observation (top of the list) also appears briefly over the scene. */
   private watchObservations() {
     const obs = $("obs");
-    let last = obs.firstElementChild?.textContent ?? "";
+    const short = (el: HTMLElement | null) => el?.querySelector(".msg")?.textContent?.trim() ?? el?.textContent?.trim() ?? "";
+    let last = short(obs.firstElementChild as HTMLElement | null);
     new MutationObserver(() => {
       const top = obs.firstElementChild as HTMLElement | null;
-      const text = top?.textContent ?? "";
+      const text = short(top);
       if (text === last) return;
       last = text;
       if (!top || performance.now() < this.mutedUntil) return;
-      const body = top.cloneNode(true) as HTMLElement;
-      body.querySelector(".t")?.remove();
-      this.toast(body.textContent?.trim() ?? "", top.classList.contains("warning") ? "warning" : "info");
+      this.toast(text, top.classList.contains("warning") ? "warning" : "info");
     }).observe(obs, { childList: true });
   }
 

@@ -5,6 +5,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "timeline": "node scripts/timeline-cli.mjs",
     "test": "vitest run"
   },
   "dependencies": {

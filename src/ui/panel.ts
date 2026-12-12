@@ -1,6 +1,7 @@
 // HTML side panel: works without the 3D view too (keyboard and screen-reader friendly).
 
 import type { Item, Observation, Readings } from "../engine/types";
+import { explain } from "../engine/events";
 import { assetUrl, propertyRows, recordFor, sourceHost, type ChemicalRecord, type PropStatus } from "../data/inventory";
 
 const STATUS_TEXT: Record<PropStatus, string> = { sourced: "Sourced", estimate: "Estimate", unverified: "Unverified", general: "" };
@@ -224,7 +225,27 @@ export class Panel {
       for (const o of [...obs].reverse().slice(0, 40)) {
         const li = document.createElement("li");
         li.className = o.kind;
-        li.innerHTML = `<span class="t">${o.t.toFixed(0)}s</span> ${o.text}`;
+        // Stage 6: the stream is typed; consumers style and explain from `type`/`ruleId`.
+        if (o.type) li.dataset.type = o.type;
+        if (o.ruleId) li.dataset.rule = o.ruleId;
+        const when = document.createElement("span");
+        when.className = "t";
+        when.textContent = `${o.t.toFixed(0)}s`;
+        const msg = document.createElement("span");
+        msg.className = "msg";
+        msg.textContent = o.text;
+        li.append(when, msg);
+        const why = explain(o);
+        if (why && why !== o.text) {
+          const details = document.createElement("details");
+          details.className = "why";
+          const summary = document.createElement("summary");
+          summary.textContent = "why?";
+          const body = document.createElement("p");
+          body.textContent = why;
+          details.append(summary, body);
+          li.appendChild(details);
+        }
         list.appendChild(li);
       }
     }

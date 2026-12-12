@@ -46,7 +46,11 @@ const isNarrow = (v: Vessel) => v.capacityMl <= apparatus.pour.narrowUpToMl;
 /** Handling a vessel above the hot-to-touch temperature is a safety slip: say so (Stage 4). */
 function warnHot(v: Vessel, t: number) {
   if (v.tempC >= apparatus.hot.touchC)
-    note(v, t, `The vessel is at ${v.tempC.toFixed(0)} °C — too hot to handle: use tongs or a heatproof mat.`, "warning");
+    note(v, t, `The vessel is at ${v.tempC.toFixed(0)} °C — too hot to handle: use tongs or a heatproof mat.`, "warning", {
+      type: "hot",
+      ruleId: "apparatus.hot.touch",
+      params: { tempC: Math.round(v.tempC) },
+    });
 }
 
 const isSolid = (s: string) => s.endsWith("(s)");
@@ -141,6 +145,7 @@ export function transfer(from: Vessel, to: Vessel, ml: number, t: number, rateMl
       t,
       `Hot liquid into a cold narrow vessel: the glass can crack from the sudden change. Warm the receiver with a little warm water first.`,
       "warning",
+      { type: "shock", ruleId: "apparatus.hot.shock", params: { fromC: Math.round(from.tempC), toC: Math.round(to.tempC) } },
     );
   }
 
@@ -157,9 +162,24 @@ export function transfer(from: Vessel, to: Vessel, ml: number, t: number, rateMl
 
   if (bench > 0) loseFraction(from, bench / avail);
   if (into > 0) moveFraction(from, to, into / Math.max(avail - bench, 1e-9), (s) => !isSettled(s), into, (s) => from.settled[s] ?? 0);
-  if (splash > 0) note(from, t, `Poured too quickly: ${splash.toFixed(1)} cm³ splashed out and was lost.`, "warning");
-  if (spill > 0) note(from, t, `The receiving vessel was full: ${spill.toFixed(1)} cm³ ran onto the bench and was lost.`, "warning");
-  if (into > 0) note(to, t, `${into.toFixed(1)} cm³ poured in.`, "info");
+  if (splash > 0)
+    note(from, t, `Poured too quickly: ${splash.toFixed(1)} cm³ splashed out and was lost.`, "warning", {
+      type: "splash",
+      ruleId: "apparatus.pour.splash",
+      params: { lostMl: Math.round(splash * 100) / 100 },
+    });
+  if (spill > 0)
+    note(from, t, `The receiving vessel was full: ${spill.toFixed(1)} cm³ ran onto the bench and was lost.`, "warning", {
+      type: "overflow",
+      ruleId: "apparatus.pour.overflow",
+      params: { lostMl: Math.round(spill * 100) / 100 },
+    });
+  if (into > 0)
+    note(to, t, `${into.toFixed(1)} cm³ poured in.`, "info", {
+      type: "poured",
+      ruleId: "action.pour",
+      params: { volumeMl: Math.round(into * 100) / 100 },
+    });
   return into;
 }
 
@@ -194,7 +214,11 @@ export function filter(from: Vessel, into: Vessel, t: number): Residue {
   from.centrifuged = false;
   from.settled = {}; // nothing left in the vessel to settle
   const solids = Object.keys(residue.species);
-  note(into, t, `Filtrate collected (${through.toFixed(1)} cm³).${solids.length ? "" : " The filter paper is clean: there was no solid to remove."}`, "info");
+  note(into, t, `Filtrate collected (${through.toFixed(1)} cm³).${solids.length ? "" : " The filter paper is clean: there was no solid to remove."}`, "info", {
+    type: "filtered",
+    ruleId: "action.filter",
+    params: { volumeMl: Math.round(through * 100) / 100, solids: solids.length },
+  });
   return residue;
 }
 
@@ -206,7 +230,11 @@ export function centrifuge(v: Vessel, t: number) {
     if (isSolid(s) && !isSettled(s) && n > 1e-9) v.settled[s] = n; // everything packs down
   }
   const hasPpt = Object.entries(v.species).some(([s, n]) => isSolid(s) && !isSettled(s) && n > 1e-9);
-  note(v, t, hasPpt ? "Centrifuged: the precipitate has packed into a firm pellet at the bottom; the liquid above is clear." : "Centrifuged: nothing settled out (there was no precipitate).", "info");
+  note(v, t, hasPpt ? "Centrifuged: the precipitate has packed into a firm pellet at the bottom; the liquid above is clear." : "Centrifuged: nothing settled out (there was no precipitate).", "info", {
+    type: "centrifuged",
+    ruleId: "action.centrifuge",
+    params: { pellet: hasPpt },
+  });
 }
 
 /**
@@ -225,7 +253,11 @@ export function decant(from: Vessel, into: Vessel, t: number): number {
     ([s, n]) => isSolid(s) && !isSettled(s) && n > 1e-9 && (from.settled[s] ?? 0) > 1e-9,
   );
   moveFraction(from, into, v / liquid, (s) => !isSolid(s) || (!keepSolids && !isSettled(s)), v, (s) => from.settled[s] ?? 0);
-  note(into, t, keepSolids || settledBehind ? `Clear liquid decanted (${v.toFixed(1)} cm³); the solid stays behind.` : `${v.toFixed(1)} cm³ poured off, but the precipitate was still suspended and went with it: centrifuge first.`, "info");
+  note(into, t, keepSolids || settledBehind ? `Clear liquid decanted (${v.toFixed(1)} cm³); the solid stays behind.` : `${v.toFixed(1)} cm³ poured off, but the precipitate was still suspended and went with it: centrifuge first.`, "info", {
+    type: "decanted",
+    ruleId: "action.decant",
+    params: { volumeMl: Math.round(v * 100) / 100, clear: keepSolids || settledBehind },
+  });
   return v;
 }
 
@@ -286,7 +318,11 @@ export function layers(v: Vessel): Layer[] {
 export function drainLowerLayer(from: Vessel, into: Vessel, t: number): Layer | null {
   const ls = layers(from);
   if (ls.length < 2) {
-    note(from, t, "Only one layer: the liquids mix, so a separating funnel cannot separate them.", "warning");
+    note(from, t, "Only one layer: the liquids mix, so a separating funnel cannot separate them.", "warning", {
+      type: "separated",
+      ruleId: "action.separate",
+      params: { layers: 1 },
+    });
     return null;
   }
   const low = ls[0];
@@ -307,7 +343,11 @@ export function drainLowerLayer(from: Vessel, into: Vessel, t: number): Layer | 
   into.volumeMl += low.volumeMl;
   into.tempC = into.volumeMl > 0 ? (into.tempC * before + from.tempC * low.volumeMl) / into.volumeMl : from.tempC;
   from.volumeMl = Math.max(0, from.volumeMl - low.volumeMl);
-  note(into, t, `Lower ${low.name} run off (${low.volumeMl.toFixed(1)} cm³, density ${low.density.toFixed(2)} g/cm³). Close the tap as the boundary reaches it.`, "info");
+  note(into, t, `Lower ${low.name} run off (${low.volumeMl.toFixed(1)} cm³, density ${low.density.toFixed(2)} g/cm³). Close the tap as the boundary reaches it.`, "info", {
+    type: "separated",
+    ruleId: "action.separate",
+    params: { volumeMl: Math.round(low.volumeMl * 100) / 100, density: Math.round(low.density * 100) / 100 },
+  });
   return low;
 }
 
@@ -354,6 +394,11 @@ export function distil(from: Vessel, into: Vessel, headC: number, t: number): { 
       ? `Distillate collected: ${collected.toFixed(1)} cm³ of ${fractions.join(", then ")}. Salts and other non-volatile substances stay in the flask.`
       : `Nothing distilled below ${headC} °C.`,
     "info",
+    {
+      type: "distilled",
+      ruleId: "action.distill",
+      params: { collectedMl: Math.round(collected * 100) / 100, headC },
+    },
   );
   return { collectedMl: collected, fractions };
 }

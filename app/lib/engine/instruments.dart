@@ -271,9 +271,13 @@ Map<String, dynamic> get apparatusSpec =>
     (_spec['apparatus'] as Map?)?.cast<String, dynamic>() ?? const {};
 
 /// `apparatus.<section>.<key>` as a double (fallback only if the block is missing).
+/// Dotted keys reach one level deeper, e.g. `apparatusValue('pour', 'splashAboveMlS.narrow', 4)`.
 double apparatusValue(String section, String key, double fallback) {
-  final sec = apparatusSpec[section];
-  final v = sec is Map ? sec[key] : null;
+  dynamic v = apparatusSpec[section];
+  for (final part in key.split('.')) {
+    if (v is! Map) return fallback;
+    v = v[part];
+  }
   return v is num ? v.toDouble() : fallback;
 }
 

@@ -22,19 +22,39 @@ int _drops(double ml) => math.max(1, (ml / _dropMl).round());
 enum ObsKind { observation, warning, info, test }
 
 class LabObservation {
-  const LabObservation(this.t, this.text, this.kind);
+  const LabObservation(this.t, this.text, this.kind,
+      {this.type = 'observation', this.ruleId = 'engine', this.params});
   final double t;
   final String text;
   final ObsKind kind;
 
-  Map<String, dynamic> toJson() =>
-      {'t': double.parse(t.toStringAsFixed(2)), 'text': text, 'kind': kind.name};
+  /// Stage 6: the semantic event type (see the TS EventType union).
+  final String type;
+
+  /// Stage 6: the reaction id, rules.json rule, apparatus key or engine law behind the event.
+  final String ruleId;
+
+  /// Stage 6: structured parameters (species, thresholds, amounts) for replay and inspection.
+  final Map<String, dynamic>? params;
+
+  Map<String, dynamic> toJson() => {
+        't': double.parse(t.toStringAsFixed(2)),
+        'text': text,
+        'kind': kind.name,
+        'type': type,
+        'ruleId': ruleId,
+        if (params != null && params!.isNotEmpty) 'params': params,
+      };
 
   factory LabObservation.fromJson(Map<String, dynamic> j) => LabObservation(
         (j['t'] as num?)?.toDouble() ?? 0,
         j['text'] as String? ?? '',
         ObsKind.values.firstWhere((k) => k.name == j['kind'],
             orElse: () => ObsKind.info),
+        // Older saved sessions predate Stage 6: they load with neutral defaults.
+        type: j['type'] as String? ?? 'observation',
+        ruleId: j['ruleId'] as String? ?? 'engine',
+        params: (j['params'] as Map?)?.cast<String, dynamic>(),
       );
 }
 
@@ -139,8 +159,16 @@ class Vessel {
     return v;
   }
 
-  void note(double t, String text, [ObsKind kind = ObsKind.observation]) =>
-      observations.add(LabObservation(t, text, kind));
+  /// Append one typed event to the vessel's stream (Stage 6). `type` says what happened,
+  /// `ruleId` names the reaction/rule/apparatus value behind it; explain() turns them into
+  /// plain English. Mirrors the TS engine's note().
+  void note(double t, String text,
+          {ObsKind kind = ObsKind.observation,
+          String type = 'system',
+          String ruleId = 'action.ui',
+          Map<String, dynamic>? params}) =>
+      observations.add(
+          LabObservation(t, text, kind, type: type, ruleId: ruleId, params: params));
 }
 
 class LabReadings {
@@ -228,7 +256,10 @@ bool addItem(Vessel v, LabItem item, double t,
         t,
         'The flask would overflow (capacity ${v.capacityMl.round()} mL). '
         'Nothing was added.',
-        ObsKind.warning);
+        kind: ObsKind.warning,
+        type: 'overflow',
+        ruleId: 'law.capacity',
+        params: {'capacityMl': v.capacityMl.round()});
     return false;
   }
   flushUnrinsed(v, t); // traces left in an unrinsed vessel join the new contents
@@ -263,7 +294,10 @@ bool addItem(Vessel v, LabItem item, double t,
           t,
           'That is $after drops of indicator. 2–3 drops are enough: extra '
           'indicator can shift the end point and wastes reagent.',
-          ObsKind.warning);
+          kind: ObsKind.warning,
+          type: 'indicator',
+          ruleId: 'law.indicator-drops',
+          params: {'drops': after});
     }
   }
 
@@ -275,7 +309,10 @@ bool addItem(Vessel v, LabItem item, double t,
           t,
           'EduLabs does not model ${item.name} yet: no reactions or pH are '
           'shown while it is in the flask.',
-          ObsKind.warning);
+          kind: ObsKind.warning,
+          type: 'unsupported',
+          ruleId: 'model.unmodelled',
+          params: {'item': item.id});
     } else if (item.modelled) {
       _warnIfUnsupported(v, item, before, t);
     }
@@ -289,19 +326,29 @@ bool addItem(Vessel v, LabItem item, double t,
       : addVol > 0
           ? ' (${_fmt(addVol)} mL)'
           : '';
-  v.note(t, '${item.name} $verb$vol.', ObsKind.info);
+  v.note(t, '${item.name} $verb$vol.', kind: ObsKind.info,
+      type: item.kind == ItemKind.indicator ? 'indicator' : 'added',
+      ruleId: item.kind == ItemKind.indicator ? 'action.indicator' : 'action.add',
+      params: {'item': item.id, 'volumeMl': addVol});
   if (item.kind == ItemKind.solid && v.volumeMl == 0) {
     v.note(t, 'The solid sits in an empty beaker. Add a liquid to see any '
-        'reaction.', ObsKind.info);
+        'reaction.', kind: ObsKind.info,
+        type: 'observation', ruleId: 'law.solid-alone');
   }
   final caution = item.caution;
-  if (caution != null) v.note(t, '⚠ $caution', ObsKind.warning);
+  if (caution != null) {
+    v.note(t, '⚠ $caution', kind: ObsKind.warning,
+        type: 'hazard', ruleId: 'item.caution', params: {'item': item.id});
+  }
   if (!item.modelled) {
     v.note(
         t,
         'EduLabs does not model ${item.name} yet: no reactions or pH are shown '
         'while it is in the beaker. Its label, hazards and handling are real.',
-        ObsKind.warning);
+        kind: ObsKind.warning,
+        type: 'unsupported',
+        ruleId: 'model.unmodelled',
+        params: {'item': item.id});
   } else {
     _warnIfUnsupported(v, item, before, t);
   }
@@ -341,7 +388,9 @@ void flushUnrinsed(Vessel v, double t) {
       t,
       'This vessel was not rinsed after its last use: traces of the previous '
       'contents are still in it, so the result may be contaminated.',
-      ObsKind.warning);
+      kind: ObsKind.warning,
+      type: 'contamination',
+      ruleId: 'law.contamination');
 }
 
 /// Absolute pressure inside a stoppered vessel (atm): the air already in the
@@ -367,7 +416,9 @@ void seal(Vessel v, double t) {
       t,
       'The vessel is stoppered: gas can no longer escape, so pressure will '
       'build up if anything gives off gas.',
-      ObsKind.info);
+      kind: ObsKind.info,
+      type: 'sealed',
+      ruleId: 'action.seal');
 }
 
 /// Remove the stopper: the trapped gas escapes into the room.
@@ -376,7 +427,7 @@ void unseal(Vessel v, double t) {
   v.sealed = false;
   v.headGas.clear();
   v.note(t, 'The stopper is out: the trapped gas escapes into the room.',
-      ObsKind.info);
+      kind: ObsKind.info, type: 'sealed', ruleId: 'action.unseal');
 }
 
 /// End-of-tick step for a stoppered vessel: trap the gas given off this tick,
@@ -396,7 +447,10 @@ void _pressureStep(Vessel v, double dt, double t) {
         'The stopper pops out: the pressure reached ${p.toStringAsFixed(1)} atm '
         '— far too much for a stoppered flask. Never seal a vessel that is '
         'giving off gas or being heated.',
-        ObsKind.warning);
+        kind: ObsKind.warning,
+        type: 'pressure',
+        ruleId: 'apparatus.pressure',
+        params: {'atm': (p * 100).round() / 100});
   }
 }
 
@@ -425,19 +479,29 @@ void _warnIfUnsupported(
       if (a == b) continue;
       final verdict = classifyPair(a, b);
       if (verdict.kind == 'no_reaction') {
-        v.note(t, 'No reaction: ${verdict.reason}', ObsKind.info);
+        v.note(t, 'No reaction: ${verdict.reason}',
+            kind: ObsKind.info,
+            type: 'no_reaction',
+            ruleId: verdict.ruleId,
+            params: {'a': a, 'b': b});
       } else if (verdict.kind == 'predicts') {
         v.note(
             t,
             '${verdict.reason} EduLabs has no verified experiment for this '
                 'combination yet, so no result is shown.',
-            ObsKind.warning);
+            kind: ObsKind.warning,
+            type: 'predicted',
+            ruleId: verdict.ruleId,
+            params: {'a': a, 'b': b});
       } else if (verdict.kind == 'not_simulated') {
         v.note(
             t,
             'EduLabs has no verified data for $a with $b yet, so no result '
                 'is shown.',
-            ObsKind.warning);
+            kind: ObsKind.warning,
+            type: 'not_simulated',
+            ruleId: 'not-simulated',
+            params: {'a': a, 'b': b});
       }
       // "covered" stays silent: the reaction itself speaks on the next tick.
     }
@@ -532,7 +596,9 @@ void heatStep(Vessel v, double dt, double t) {
         t,
         'The liquid is boiling: steam rises and water is boiling away, so the '
         'solution is getting more concentrated.',
-        ObsKind.info);
+        kind: ObsKind.info,
+        type: 'observation',
+        ruleId: 'law.boiling');
   } else if (!boiling) {
     v.boilingSince = null;
   }
@@ -578,7 +644,11 @@ void _settle(Vessel v, double dt, double t) {
             t,
             ppt == null
                 ? 'The solid settles to the bottom of the flask.'
-                : 'The $ppt precipitate settles to the bottom of the flask.');
+                : 'The $ppt precipitate settles to the bottom of the flask.',
+            kind: ObsKind.observation,
+            type: 'settling',
+            ruleId: 'law.settling',
+            params: {'species': s, 'tauS': settleTau(s)});
       }
     } else {
       v.settled[s] = next;
@@ -628,7 +698,11 @@ void step(Vessel v, double dt, double t) {
       final last = v.lastActiveAt[r.id];
       if (last == null || t - last > 3) {
         for (final o in r.observations) {
-          v.note(t, o);
+          v.note(t, o,
+              kind: ObsKind.observation,
+              type: 'reaction',
+              ruleId: r.id,
+              params: {'equation': r.equation, 'name': r.name});
         }
       }
       v.lastActiveAt[r.id] = t;
@@ -717,7 +791,10 @@ void _equilibrateCarbonate(Vessel v, double dt, double t) {
       final last = v.lastActiveAt['co2-escape'];
       if (last == null || t - last > 3) {
         v.note(t, 'Effervescence: bubbles of a colourless gas (carbon '
-            'dioxide) are given off.');
+            'dioxide) are given off.',
+            kind: ObsKind.observation,
+            type: 'observation',
+            ruleId: 'law.carbonate-equilibrium');
       }
       v.lastActiveAt['co2-escape'] = t;
     }
@@ -871,6 +948,6 @@ String gasTest(Vessel v, GasTest test, double t) {
         ? 'Limewater turns milky. Carbon dioxide is present.'
         : 'Limewater stays clear. No carbon dioxide detected.';
   }
-  v.note(t, result, ObsKind.test);
+  v.note(t, result, kind: ObsKind.test, type: 'measured', ruleId: 'test.$test');
   return result;
 }

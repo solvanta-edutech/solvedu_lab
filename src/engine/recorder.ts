@@ -1,6 +1,8 @@
 // Records every learner action with a timestamp.
 // This event log is the foundation of test mode: it is the evidence a teacher marks.
 
+import type { TickEvents } from "./events";
+
 export interface LabEvent {
   t: number; // seconds since session start
   type:
@@ -16,6 +18,8 @@ export class Recorder {
   readonly events: LabEvent[] = [];
   /** Extra session data (notebook, PPE, green tally, practical) added to the export. */
   extra: () => Record<string, unknown> = () => ({});
+  /** Stage 6: the ticked chemistry event streams (one per vessel), for replay and review. */
+  chemLog: () => Record<string, TickEvents[]> = () => ({});
 
   log(t: number, type: LabEvent["type"], detail: Record<string, unknown> = {}) {
     this.events.push({ t: Math.round(t * 100) / 100, type, detail });
@@ -24,10 +28,11 @@ export class Recorder {
   toJSON() {
     return {
       app: "EduLabs Chemistry Bench",
-      version: "0.3.0",
+      version: "0.4.0",
       startedAt: this.startedAt.toISOString(),
       ...this.extra(),
       events: this.events,
+      eventLog: this.chemLog(),
     };
   }
 

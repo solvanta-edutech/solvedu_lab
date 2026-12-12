@@ -152,7 +152,10 @@ void _warnHot(Vessel v, double t) {
         t,
         'The vessel is at ${v.tempC.toStringAsFixed(0)} °C — too hot to '
         'handle: use tongs or a heatproof mat.',
-        ObsKind.warning);
+        kind: ObsKind.warning,
+        type: 'hot',
+        ruleId: 'apparatus.hot.touch',
+        params: {'tempC': v.tempC.round()});
   }
 }
 
@@ -264,7 +267,13 @@ double transfer(Vessel from, Vessel to, double ml, double t,
         t,
         'Hot liquid into a cold narrow vessel: the glass can crack from the '
         'sudden change. Warm the receiver with a little warm water first.',
-        ObsKind.warning);
+        kind: ObsKind.warning,
+        type: 'shock',
+        ruleId: 'apparatus.hot.shock',
+        params: {
+          'fromC': from.tempC.round(),
+          'toC': to.tempC.round(),
+        });
   }
 
   final into = math.min(requested, room);
@@ -288,12 +297,28 @@ double transfer(Vessel from, Vessel to, double ml, double t,
         (s) => !_isSettled(s), into, (s) => from.settled[s] ?? 0.0);
   }
   if (splash > 0) {
-    from.note(t, 'Poured too quickly: ${splash.toStringAsFixed(1)} cm³ splashed out and was lost.', ObsKind.warning);
+    from.note(t,
+        'Poured too quickly: ${splash.toStringAsFixed(1)} cm³ splashed out and was lost.',
+        kind: ObsKind.warning,
+        type: 'splash',
+        ruleId: 'apparatus.pour.splash',
+        params: {'lostMl': (splash * 100).round() / 100});
   }
   if (spill > 0) {
-    from.note(t, 'The receiving vessel was full: ${spill.toStringAsFixed(1)} cm³ ran onto the bench and was lost.', ObsKind.warning);
+    from.note(t,
+        'The receiving vessel was full: ${spill.toStringAsFixed(1)} cm³ ran onto the bench and was lost.',
+        kind: ObsKind.warning,
+        type: 'overflow',
+        ruleId: 'apparatus.pour.overflow',
+        params: {'lostMl': (spill * 100).round() / 100});
   }
-  if (into > 0) to.note(t, '${into.toStringAsFixed(1)} cm³ poured in.', ObsKind.info);
+  if (into > 0) {
+    to.note(t, '${into.toStringAsFixed(1)} cm³ poured in.',
+        kind: ObsKind.info,
+        type: 'poured',
+        ruleId: 'action.pour',
+        params: {'volumeMl': (into * 100).round() / 100});
+  }
   return into;
 }
 
@@ -331,7 +356,13 @@ Map<String, double> filter(Vessel from, Vessel into, double t) {
       t,
       'Filtrate collected (${through.toStringAsFixed(1)} cm³).'
       '${residue.isEmpty ? ' The filter paper is clean: there was no solid to remove.' : ''}',
-      ObsKind.info);
+      kind: ObsKind.info,
+      type: 'filtered',
+      ruleId: 'action.filter',
+      params: {
+        'volumeMl': (through * 100).round() / 100,
+        'solids': residue.length,
+      });
   return residue;
 }
 
@@ -350,7 +381,10 @@ void centrifuge(Vessel v, double t) {
       hasPpt
           ? 'Centrifuged: the precipitate has packed into a firm pellet at the bottom; the liquid above is clear.'
           : 'Centrifuged: nothing settled out (there was no precipitate).',
-      ObsKind.info);
+      kind: ObsKind.info,
+      type: 'centrifuged',
+      ruleId: 'action.centrifuge',
+      params: {'pellet': hasPpt});
 }
 
 double decant(Vessel from, Vessel into, double t) {
@@ -375,7 +409,13 @@ double decant(Vessel from, Vessel into, double t) {
       keep || settledBehind
           ? 'Clear liquid decanted (${v.toStringAsFixed(1)} cm³); the solid stays behind.'
           : '${v.toStringAsFixed(1)} cm³ poured off, but the precipitate was still suspended and went with it: centrifuge first.',
-      ObsKind.info);
+      kind: ObsKind.info,
+      type: 'decanted',
+      ruleId: 'action.decant',
+      params: {
+        'volumeMl': (v * 100).round() / 100,
+        'clear': keep || settledBehind,
+      });
   return v;
 }
 
@@ -438,7 +478,10 @@ Layer? drainLowerLayer(Vessel from, Vessel into, double t) {
     from.note(
         t,
         'Only one layer: the liquids mix, so a separating funnel cannot separate them.',
-        ObsKind.warning);
+        kind: ObsKind.warning,
+        type: 'separated',
+        ruleId: 'action.separate',
+        params: {'layers': 1});
     return null;
   }
   final low = ls.first;
@@ -464,7 +507,13 @@ Layer? drainLowerLayer(Vessel from, Vessel into, double t) {
   into.note(
       t,
       'Lower ${low.name} run off (${low.volumeMl.toStringAsFixed(1)} cm³, density ${low.density.toStringAsFixed(2)} g/cm³). Close the tap as the boundary reaches it.',
-      ObsKind.info);
+      kind: ObsKind.info,
+      type: 'separated',
+      ruleId: 'action.separate',
+      params: {
+        'volumeMl': (low.volumeMl * 100).round() / 100,
+        'density': (low.density * 100).round() / 100,
+      });
   return low;
 }
 
@@ -512,6 +561,12 @@ DistilResult distil(Vessel from, Vessel into, double headC, double t) {
       fractions.isNotEmpty
           ? 'Distillate collected: ${collected.toStringAsFixed(1)} cm³ of ${fractions.join(', then ')}. Salts and other non-volatile substances stay in the flask.'
           : 'Nothing distilled below ${headC.round()} °C.',
-      ObsKind.info);
+      kind: ObsKind.info,
+      type: 'distilled',
+      ruleId: 'action.distill',
+      params: {
+        'collectedMl': (collected * 100).round() / 100,
+        'headC': headC.round(),
+      });
   return DistilResult(collected, fractions);
 }

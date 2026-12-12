@@ -1,0 +1,325 @@
+{
+  "_about": "Stage 6 (typed events): shared fixture run by tests/events.test.ts (Vitest) and app/test/events_test.dart (Flutter). Each run sets up a vessel, performs actions and captures the ORDERED event stream: every event's semantic `type`, its `ruleId` (reaction id, rules.json rule, apparatus value or engine law) and the plain-English `why` from explain(). The `events` list is a golden produced by the TS engine (REGEN_FIXTURE=1 npx vitest run tests/events.test.ts); the Dart engine must reproduce it exactly, so the two apps cannot drift in either their events or their explanations.",
+  "runs": [
+    {
+      "id": "acid-metal",
+      "description": "magnesium in hydrochloric acid: the reaction speaks with its own id",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 20,
+        "tempC": 25,
+        "species": {
+          "H+": 0.02,
+          "Cl-": 0.02
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "mg"
+        },
+        {
+          "op": "ticks",
+          "n": 40
+        }
+      ],
+      "expect": {
+        "events": [
+          {
+            "type": "added",
+            "ruleId": "action.add",
+            "why": "Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies."
+          },
+          {
+            "type": "reaction",
+            "ruleId": "rxn-acid-metal-mg",
+            "why": "Acid + metal — Mg + 2HCl -> MgCl2 + H2. It releases heat (ΔH ≈ -467 kJ per mol of reaction)."
+          },
+          {
+            "type": "reaction",
+            "ruleId": "rxn-acid-metal-mg",
+            "why": "Acid + metal — Mg + 2HCl -> MgCl2 + H2. It releases heat (ΔH ≈ -467 kJ per mol of reaction)."
+          },
+          {
+            "type": "reaction",
+            "ruleId": "rxn-acid-metal-mg",
+            "why": "Acid + metal — Mg + 2HCl -> MgCl2 + H2. It releases heat (ΔH ≈ -467 kJ per mol of reaction)."
+          }
+        ]
+      }
+    },
+    {
+      "id": "cation-cation",
+      "description": "iron(II) and ammonium meet copper(II): reasoned no-reactions with the rule id",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Cu2+": 0.005
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "fas"
+        }
+      ],
+      "expect": {
+        "events": [
+          {
+            "type": "added",
+            "ruleId": "action.add",
+            "why": "Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies."
+          },
+          {
+            "type": "no_reaction",
+            "ruleId": "cation-cation",
+            "why": "This follows a general rule, not a bench experiment: Within the lab's reagent set no cation-cation redox occurs (checked against the standard potentials, e.g. Cu2+/Cu = +0.34 V against Fe3+/Fe2+ = +0.77 V)."
+          },
+          {
+            "type": "no_reaction",
+            "ruleId": "cation-cation",
+            "why": "This follows a general rule, not a bench experiment: Within the lab's reagent set no cation-cation redox occurs (checked against the standard potentials, e.g. Cu2+/Cu = +0.34 V against Fe3+/Fe2+ = +0.77 V)."
+          }
+        ]
+      }
+    },
+    {
+      "id": "activity-predicts",
+      "description": "magnesium meets iron(II): the activity series predicts, no experiment is faked",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Mg(s)": 0.004
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "fas"
+        }
+      ],
+      "expect": {
+        "events": [
+          {
+            "type": "added",
+            "ruleId": "action.add",
+            "why": "Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies."
+          },
+          {
+            "type": "predicted",
+            "ruleId": "activity-above",
+            "why": "Standard school activity (reactivity) series. EduLabs lists only the entries its own reagents need: Mg(s) is the one elemental metal on the bench, and the iron/copper/manganese salts are the ions it can meet. EduLabs has no verified experiment for this pair, so it shows no result."
+          },
+          {
+            "type": "predicted",
+            "ruleId": "mg-nh4",
+            "why": "Ammonium salts are acidic (pH ~5); magnesium sits above (H) in the activity series. EduLabs has no verified experiment for this pair, so it shows no result."
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-simulated",
+      "description": "copper(II) with iodide: deliberately uncovered, the plain warning stands",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "I-": 0.005
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "cuso4"
+        }
+      ],
+      "expect": {
+        "events": [
+          {
+            "type": "added",
+            "ruleId": "action.add",
+            "why": "Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies."
+          },
+          {
+            "type": "not_simulated",
+            "ruleId": "not-simulated",
+            "why": "EduLabs only states outcomes its verified data covers. Nothing in reactions.json or rules.json matches this pair, and the lab never invents a result."
+          }
+        ]
+      }
+    },
+    {
+      "id": "quick-pour",
+      "description": "a quick pour into a test tube: the splash is on the source, the pour on the receiver",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Na+": 0.005,
+          "Cl-": 0.005
+        }
+      },
+      "actions": [
+        {
+          "op": "transfer",
+          "ml": 10,
+          "rateMlS": 25
+        }
+      ],
+      "receiver": {
+        "capacityMl": 20
+      },
+      "expect": {
+        "events": [
+          {
+            "type": "splash",
+            "ruleId": "apparatus.pour.splash",
+            "why": "Pouring faster than 4 cm³/s into a narrow vessel (12 cm³/s into a wide one) breaks the stream into droplets; about 25% of the pour is lost to the bench (teaching values, instruments.json)."
+          },
+          {
+            "type": "poured",
+            "ruleId": "action.pour",
+            "why": "The liquid carries everything dissolved or suspended in it; settled sediment stays behind in the source vessel."
+          }
+        ]
+      }
+    },
+    {
+      "id": "hot-shock",
+      "description": "hot liquid into a cold narrow vessel: the heat warnings are typed",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 40,
+        "tempC": 85,
+        "species": {
+          "Na+": 0.004,
+          "Cl-": 0.004
+        }
+      },
+      "actions": [
+        {
+          "op": "transfer",
+          "ml": 5,
+          "rateMlS": 3
+        }
+      ],
+      "receiver": {
+        "capacityMl": 20
+      },
+      "expect": {
+        "events": [
+          {
+            "type": "hot",
+            "ruleId": "apparatus.hot.touch",
+            "why": "Above 50 °C the glass can burn skin, so hold it with tongs or set it on a heatproof mat (instruments.json)."
+          },
+          {
+            "type": "shock",
+            "ruleId": "apparatus.hot.shock",
+            "why": "Hot liquid into cold thin glass: the inner surface expands before the outer one, so the glass can crack. Warm the receiver first (from 60 °C into 40 °C or less, instruments.json)."
+          },
+          {
+            "type": "poured",
+            "ruleId": "action.pour",
+            "why": "The liquid carries everything dissolved or suspended in it; settled sediment stays behind in the source vessel."
+          }
+        ]
+      }
+    },
+    {
+      "id": "seal-unseal",
+      "description": "stoppering a reacting flask, then opening it: sealed events plus the reaction",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 40,
+        "tempC": 25,
+        "species": {
+          "Mg(s)": 0.004,
+          "H+": 0.02,
+          "Cl-": 0.02
+        }
+      },
+      "actions": [
+        {
+          "op": "seal"
+        },
+        {
+          "op": "ticks",
+          "n": 30
+        },
+        {
+          "op": "unseal"
+        }
+      ],
+      "expect": {
+        "events": [
+          {
+            "type": "sealed",
+            "ruleId": "action.seal",
+            "why": "With the stopper in, gas cannot escape: any gas given off collects in the headspace and the pressure rises."
+          },
+          {
+            "type": "reaction",
+            "ruleId": "rxn-acid-metal-mg",
+            "why": "Acid + metal — Mg + 2HCl -> MgCl2 + H2. It releases heat (ΔH ≈ -467 kJ per mol of reaction)."
+          },
+          {
+            "type": "reaction",
+            "ruleId": "rxn-acid-metal-mg",
+            "why": "Acid + metal — Mg + 2HCl -> MgCl2 + H2. It releases heat (ΔH ≈ -467 kJ per mol of reaction)."
+          },
+          {
+            "type": "reaction",
+            "ruleId": "rxn-acid-metal-mg",
+            "why": "Acid + metal — Mg + 2HCl -> MgCl2 + H2. It releases heat (ΔH ≈ -467 kJ per mol of reaction)."
+          },
+          {
+            "type": "sealed",
+            "ruleId": "action.unseal",
+            "why": "Opening the vessel releases the trapped gas into the room and returns the pressure to normal."
+          }
+        ]
+      }
+    },
+    {
+      "id": "unmodelled",
+      "description": "oxalic acid is outside the modelled set: the unsupported event says so",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 30,
+        "tempC": 25,
+        "species": {
+          "Na+": 0.003,
+          "Cl-": 0.003
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "oxa"
+        }
+      ],
+      "expect": {
+        "events": [
+          {
+            "type": "added",
+            "ruleId": "action.add",
+            "why": "Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies."
+          },
+          {
+            "type": "unsupported",
+            "ruleId": "model.unmodelled",
+            "why": "This substance is outside EduLabs's verified model set, so its reactions and pH are withheld rather than guessed."
+          }
+        ]
+      }
+    }
+  ]
+}

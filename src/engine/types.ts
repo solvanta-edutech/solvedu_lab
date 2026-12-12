@@ -100,10 +100,58 @@ export interface ReactionData {
   indicators: Record<string, IndicatorRange[]>;
 }
 
+/**
+ * Stage 6: the closed set of event types the engine can emit. `kind` stays the styling
+ * channel (observation/warning/info/test); `type` says what happened, so the scene, the
+ * panel and the Flutter app can react without parsing English text.
+ */
+export type EventType =
+  | "added" // a reagent or measured volume went in
+  | "poured" // liquid transferred into another vessel
+  | "filtered"
+  | "decanted"
+  | "centrifuged"
+  | "separated"
+  | "distilled"
+  | "reaction" // a verified experiment from reactions.json fired
+  | "observation" // a modelled phenomenon (boiling, fizzing, …)
+  | "measured" // a gas/branch test result
+  | "no_reaction" // a general rule concluded that nothing happens
+  | "predicted" // a rule predicts a reaction, but no verified experiment exists
+  | "not_simulated" // nothing covers this pair: never invent a result
+  | "unsupported" // a substance outside the engine's modelled set
+  | "indicator"
+  | "hazard" // a reagent-specific safety warning (label/caution)
+  | "sealed"
+  | "pressure"
+  | "contamination"
+  | "splash"
+  | "overflow"
+  | "hot"
+  | "shock"
+  | "settling"
+  | "system";
+
+/** Structured event parameters: JSON scalar values only (replay-friendly, Dart-friendly). */
+export type EventParams = Record<string, string | number | boolean>;
+
+/** What every engine note must carry from Stage 6 on: its semantic type and the rule behind it. */
+export interface EventMeta {
+  type: EventType;
+  ruleId: string;
+  params?: EventParams;
+}
+
 export interface Observation {
   t: number; // seconds since session start
   text: string;
   kind: "observation" | "warning" | "info" | "test";
+  /** Stage 6: semantic event type (optional so pre-Stage-6 saved sessions still load). */
+  type?: EventType;
+  /** Stage 6: the reaction id, rules.json id, apparatus key or engine law that produced it. */
+  ruleId?: string;
+  /** Stage 6: structured parameters (species, threshold, amount …) for replay and inspection. */
+  params?: EventParams;
 }
 
 export interface Vessel {

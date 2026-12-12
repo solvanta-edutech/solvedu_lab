@@ -87,6 +87,34 @@ Python tool versions for the inventory are pinned in `chemicals/requirements.txt
 - `src/engine/recorder.ts`: logs every select, pour, test and reset with a timestamp. Exportable
   as JSON today; it becomes the evidence for teacher-set timed tests.
 
+### Typed events and explanations (Stage 6)
+
+Every observation the engine raises is a typed event: `{ t, text, kind, type, ruleId, params }`.
+`type` is a closed set (`reaction`, `no_reaction`, `predicted`, `not_simulated`, `splash`,
+`pressure`, `settling`, …), and `ruleId` names exactly what produced it — a reaction id from
+`reactions.json`, a rule id from `rules.json`, an apparatus key from `instruments.json`, or an
+engine law (`law.boiling`, `law.settling`, …). `explain(event)` turns that pair into a plain-English,
+SHS-level "why", quoting the same data the engine used; it never invents a new claim. The UI shows
+it behind a “why?” disclosure (web) or by tapping the observation (Flutter).
+
+`EventLog` records the stream tick by tick (one fixed 50 ms tick), so a practical can be replayed
+exactly as it ran; both session exports carry it (`eventLog`, additive — older saved sessions still
+load). The event stream is the interface for the scene and the Flutter app: consumers read
+`{ type, ruleId, text }` and call `explain()`; they never re-derive chemistry from English.
+
+Print a timeline and the reading curves from any scenario fixture, with no extra dependencies:
+
+```bash
+npm run timeline -- fixtures/scenarios/events.json
+npm run timeline -- fixtures/scenarios/events.json hot-shock every=0.5
+node scripts/timeline-cli.mjs fixtures/scenarios/consequences.json --json --every 1
+```
+
+`fixtures/scenarios/events.json` is run by **both** `tests/events.test.ts` (Vitest) and
+`app/test/events_test.dart` (Flutter), asserting the exact ordered `{type, ruleId, why}` stream,
+so the two engines cannot drift.
+
+
 Adding a reaction = add a JSON entry + a test. Every entry has `verifiedBy`, which stays "pending"
 until a chemistry teacher signs it off.
 

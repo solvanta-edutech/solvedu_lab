@@ -2,7 +2,7 @@
 // Pure TypeScript, no rendering: the 3D scene only reads its results.
 // Laws are written once as data (reactions.json) and applied to whatever is in the vessel.
 
-import type { Item, Observation, ParticleForm, Reaction, ReactionData, Readings, Species, Vessel } from "./types";
+import type { EventMeta, Item, Observation, ParticleForm, Reaction, ReactionData, Readings, Species, Vessel } from "./types";
 import { classifyPair } from "./rules";
 import sepJson from "../data/separation.json";
 import instJson from "../data/instruments.json";
@@ -50,8 +50,12 @@ const apparatus = (instJson as unknown as {
   apparatus: { pressure: { burstAtm: number } };
 }).apparatus;
 
-export function note(v: Vessel, t: number, text: string, kind: Observation["kind"] = "observation") {
-  v.observations.push({ t, text, kind });
+/**
+ * Append one typed event to the vessel's stream. `event` names what happened and the rule
+ * behind it (Stage 6): consumers render `text`, and explain(event) says why in plain English.
+ */
+export function note(v: Vessel, t: number, text: string, kind: Observation["kind"], event: EventMeta) {
+  v.observations.push({ t, text, kind, type: event.type, ruleId: event.ruleId, params: event.params });
 }
 
 const amount = (v: Vessel, s: Species) => v.species[s] ?? 0;
@@ -86,7 +90,11 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, op
   v.centrifuged = false; // adding anything stirs up a packed pellet
   v.settled = {}; // …and lifts settled sediment back into suspension
   if (v.volumeMl + addVol > v.capacityMl) {
-    note(v, t, `The flask would overflow (capacity ${v.capacityMl} mL). Nothing was added.`, "warning");
+    note(v, t, `The flask would overflow (capacity ${v.capacityMl} mL). Nothing was added.`, "warning", {
+      type: "overflow",
+      ruleId: "law.capacity",
+      params: { capacityMl: v.capacityMl },
+    });
     return false;
   }
   flushUnrinsed(v, t); // traces left in an unrinsed vessel join the new contents
@@ -114,7 +122,11 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, op
     const after = prevDrops + Math.max(1, Math.round(addVol / DROP_ML));
     v.indicatorDrops[item.indicator] = after;
     if (prevDrops <= MAX_SENSIBLE_DROPS && after > MAX_SENSIBLE_DROPS) {
-      note(v, t, `That is ${after} drops of indicator. 2–3 drops are enough: extra indicator can shift the end point and wastes reagent.`, "warning");
+      note(v, t, `That is ${after} drops of indicator. 2–3 drops are enough: extra indicator can shift the end point and wastes reagent.`, "warning", {
+        type: "indicator",
+        ruleId: "law.indicator-drops",
+        params: { drops: after },
+      });
     }
   }
 
@@ -127,7 +139,11 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, op
   }
   if (opts.quiet) {
     if (newUnmodelled) {
-      note(v, t, `EduLabs does not model ${item.name} yet: no reactions or pH are shown while it is in the flask.`, "warning");
+      note(v, t, `EduLabs does not model ${item.name} yet: no reactions or pH are shown while it is in the flask.`, "warning", {
+        type: "unsupported",
+        ruleId: "model.unmodelled",
+        params: { item: item.id },
+      });
     } else if (!unmodelled) {
       warnIfUnsupported(v, item, before, data, t);
     }
@@ -136,16 +152,25 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, op
   const amountText = opts.shown
     ? ` (${opts.shown})`
     : item.kind === "indicator" ? ` (${Math.max(1, Math.round(addVol / DROP_ML))} drops)` : addVol ? ` (${addVol} mL)` : "";
-  note(v, t, `${item.name} ${verb}${amountText}.`, "info");
-  if (item.kind === "solid" && v.volumeMl === 0) note(v, t, "The solid sits in an empty beaker. Add a liquid to see any reaction.", "info");
+  note(v, t, `${item.name} ${verb}${amountText}.`, "info", {
+    type: item.kind === "indicator" ? "indicator" : "added",
+    ruleId: item.kind === "indicator" ? "action.indicator" : "action.add",
+    params: { item: item.id, volumeMl: addVol },
+  });
+  if (item.kind === "solid" && v.volumeMl === 0)
+    note(v, t, "The solid sits in an empty beaker. Add a liquid to see any reaction.", "info", {
+      type: "observation",
+      ruleId: "law.solid-alone",
+    });
 
-  if (item.caution) note(v, t, `⚠ ${item.caution}`, "warning");
+  if (item.caution) note(v, t, `⚠ ${item.caution}`, "warning", { type: "hazard", ruleId: "item.caution", params: { item: item.id } });
   if (unmodelled) {
     note(
       v,
       t,
       `EduLabs does not model ${item.name} yet: no reactions or pH are shown while it is in the beaker. Its label, hazards and handling are real.`,
       "warning",
+      { type: "unsupported", ruleId: "model.unmodelled", params: { item: item.id } },
     );
   } else {
     warnIfUnsupported(v, item, before, data, t);
@@ -168,11 +193,23 @@ function warnIfUnsupported(v: Vessel, item: Item, before: Species[], data: React
       if (a === b) continue;
       const verdict = classifyPair(a, b, data);
       if (verdict.kind === "no_reaction") {
-        note(v, t, `No reaction: ${verdict.reason}`, "info");
+        note(v, t, `No reaction: ${verdict.reason}`, "info", {
+          type: "no_reaction",
+          ruleId: verdict.ruleId,
+          params: { a, b },
+        });
       } else if (verdict.kind === "predicts") {
-        note(v, t, `${verdict.reason} EduLabs has no verified experiment for this combination yet, so no result is shown.`, "warning");
+        note(v, t, `${verdict.reason} EduLabs has no verified experiment for this combination yet, so no result is shown.`, "warning", {
+          type: "predicted",
+          ruleId: verdict.ruleId,
+          params: { a, b },
+        });
       } else if (verdict.kind === "not_simulated") {
-        note(v, t, `EduLabs has no verified data for ${a} with ${b} yet, so no result is shown.`, "warning");
+        note(v, t, `EduLabs has no verified data for ${a} with ${b} yet, so no result is shown.`, "warning", {
+          type: "not_simulated",
+          ruleId: "not-simulated",
+          params: { a, b },
+        });
       }
       // "covered" stays silent: the reaction itself speaks on the next tick.
     }
@@ -205,6 +242,7 @@ export function flushUnrinsed(v: Vessel, t: number) {
     t,
     "This vessel was not rinsed after its last use: traces of the previous contents are still in it, so the result may be contaminated.",
     "warning",
+    { type: "contamination", ruleId: "law.contamination" },
   );
 }
 
@@ -231,6 +269,7 @@ export function seal(v: Vessel, t: number) {
     t,
     "The vessel is stoppered: gas can no longer escape, so pressure will build up if anything gives off gas.",
     "info",
+    { type: "sealed", ruleId: "action.seal" },
   );
 }
 
@@ -239,7 +278,10 @@ export function unseal(v: Vessel, t: number) {
   if (!v.sealed) return;
   v.sealed = false;
   v.headGas = {};
-  note(v, t, "The stopper is out: the trapped gas escapes into the room.", "info");
+  note(v, t, "The stopper is out: the trapped gas escapes into the room.", "info", {
+    type: "sealed",
+    ruleId: "action.unseal",
+  });
 }
 
 /** End-of-tick step for a stoppered vessel: trap the gas given off this tick, then
@@ -258,6 +300,7 @@ function pressureStep(v: Vessel, dt: number, t: number) {
       t,
       `The stopper pops out: the pressure reached ${p.toFixed(1)} atm — far too much for a stoppered flask. Never seal a vessel that is giving off gas or being heated.`,
       "warning",
+      { type: "pressure", ruleId: "apparatus.pressure", params: { atm: Math.round(p * 100) / 100 } },
     );
   }
 }
@@ -340,7 +383,10 @@ export function heatStep(v: Vessel, dt: number, t: number) {
   const boiling = v.tempC >= BOIL_C - 0.05 && !!v.heatW;
   if (boiling && v.boilingSince === undefined) {
     v.boilingSince = t;
-    note(v, t, "The liquid is boiling: steam rises and water is boiling away, so the solution is getting more concentrated.", "info");
+    note(v, t, "The liquid is boiling: steam rises and water is boiling away, so the solution is getting more concentrated.", "info", {
+      type: "observation",
+      ruleId: "law.boiling",
+    });
   } else if (!boiling) {
     v.boilingSince = undefined;
   }
@@ -389,7 +435,13 @@ function settleStep(v: Vessel, data: ReactionData, dt: number, t: number) {
       v.settled[s] = total; // 99% sunk: treat as fully settled
       if (total - done > total * 0.01) {
         const p = data.precipitates?.find((x) => x.species === s);
-        note(v, t, p ? `The ${p.label} precipitate settles to the bottom of the flask.` : "The solid settles to the bottom of the flask.");
+        note(
+          v,
+          t,
+          p ? `The ${p.label} precipitate settles to the bottom of the flask.` : "The solid settles to the bottom of the flask.",
+          "observation",
+          { type: "settling", ruleId: "law.settling", params: { species: s, tauS: settleTau(s) } },
+        );
       }
     } else {
       v.settled[s] = next;
@@ -440,7 +492,12 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
     const last = v.lastActiveAt[r.id];
     if (last === undefined || t - last > 3) {
       v.activeSince[r.id] = t;
-      for (const o of r.observations) note(v, t, o);
+      for (const o of r.observations)
+        note(v, t, o, "observation", {
+          type: "reaction",
+          ruleId: r.id,
+          params: { equation: r.equation, name: r.name },
+        });
     }
     v.lastActiveAt[r.id] = t;
   }
@@ -525,7 +582,10 @@ function equilibrateCarbonate(v: Vessel, data: ReactionData, dt: number, t: numb
       v.lastGasAt["CO2(g)"] = t;
       const last = v.lastActiveAt["co2-escape"];
       if (last === undefined || t - last > 3) {
-        note(v, t, "Effervescence: bubbles of a colourless gas (carbon dioxide) are given off.");
+        note(v, t, "Effervescence: bubbles of a colourless gas (carbon dioxide) are given off.", "observation", {
+          type: "observation",
+          ruleId: "law.carbonate-equilibrium",
+        });
       }
       v.lastActiveAt["co2-escape"] = t;
     }
@@ -652,6 +712,6 @@ export function gasTest(v: Vessel, test: "splint" | "limewater", t: number): str
     if (recent("CO2(g)")) result = "Limewater turns milky. Carbon dioxide is present.";
     else result = "Limewater stays clear. No carbon dioxide detected.";
   }
-  note(v, t, result, "test");
+  note(v, t, result, "test", { type: "measured", ruleId: `test.${test}` });
   return result;
 }

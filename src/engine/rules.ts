@@ -120,3 +120,18 @@ export function classifyPair(a: Species, b: Species, data: ReactionData, rules: 
   // 6. Nothing covers this pair: do not invent a result.
   return { kind: "not_simulated" };
 }
+
+/**
+ * The plain-English basis behind a rule verdict, for explain(). `ruleId` is what
+ * classifyPair() put on the event: an explicit pair rule id, "cation-cation",
+ * "inert-solid", one of the "activity-*" rules, or "not-simulated".
+ */
+export function ruleBasis(ruleId: string, rules: RulesData = rulesData): string | undefined {
+  const explicit = rules.pairRules.find((r) => r.id === ruleId);
+  if (explicit) return explicit._basis;
+  if (ruleId === "cation-cation") return rules.cations._basis;
+  if (ruleId === "inert-solid") return rules.inertSolids._basis;
+  if (ruleId.startsWith("activity-")) return rules.activitySeries._basis;
+  if (ruleId === "not-simulated") return rules._about;
+  return undefined;
+}
