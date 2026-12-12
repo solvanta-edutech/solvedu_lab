@@ -1,0 +1,309 @@
+{
+  "_about": "Stage 5 (general rules): shared fixture run by tests/rules.test.ts (Vitest) and app/test/rules_test.dart (Flutter). A run sets up a working vessel and performs actions; the classification layer (classifyPair) decides what the lab may say about each pair of substances that meet. `notes`/`noNotes` are authored substrings; the numeric `expect` fields are golden values produced by the TS engine (REGEN_FIXTURE=1 npx vitest run tests/rules.test.ts). Rules never change state on their own — the state goldens only pin that (setup + item additions, nothing else).",
+  "runs": [
+    {
+      "id": "cation-cation-no-reaction",
+      "description": "two metal ions in one solution: a reasoned no-reaction, not a mystery",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Cu2+": 0.005
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "fas"
+        }
+      ],
+      "expect": {
+        "notes": [
+          "No reaction: two metal ions in the same solution"
+        ],
+        "noNotes": [
+          "no verified data",
+          "activity series"
+        ],
+        "species": {
+          "Cu2+": 0.005,
+          "Fe2+": 0.001,
+          "NH4+": 0.002,
+          "SO4^2-": 0.012,
+          "H+": 0.02
+        },
+        "volumeMl": 60,
+        "tempC": 25
+      }
+    },
+    {
+      "id": "activity-series-predicts",
+      "description": "magnesium above iron: the activity series predicts, the lab refuses to fake it",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Mg(s)": 0.004
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "fas"
+        }
+      ],
+      "expect": {
+        "notes": [
+          "The activity series says Mg is more reactive than Fe",
+          "acidic ammonium ions would react slowly with magnesium",
+          "EduLabs has no verified experiment for this combination yet"
+        ],
+        "noNotes": [
+          "no verified data"
+        ],
+        "species": {
+          "Mg(s)": 0.004,
+          "Fe2+": 0.001,
+          "NH4+": 0.002,
+          "SO4^2-": 0.012,
+          "H+": 0.02
+        },
+        "volumeMl": 60,
+        "tempC": 25
+      }
+    },
+    {
+      "id": "solubility-predicts",
+      "description": "copper(II) + carbonate: the solubility rules predict a precipitate, unverified here",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Cu2+": 0.005
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "na2co3"
+        }
+      ],
+      "expect": {
+        "notes": [
+          "copper(II) carbonate is insoluble: a precipitate would form",
+          "EduLabs has no verified experiment for this combination yet"
+        ],
+        "noNotes": [
+          "no verified data"
+        ],
+        "species": {
+          "Cu2+": 0.005,
+          "Na2CO3(s)": 0.0025
+        },
+        "volumeMl": 50,
+        "tempC": 25
+      }
+    },
+    {
+      "id": "gas-rule-predicts",
+      "description": "ammonium + alkali: the gas rule predicts ammonia, the lab does not fake it",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "NH4+": 0.002
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "naoh"
+        }
+      ],
+      "expect": {
+        "notes": [
+          "ammonium ions react with alkali to release ammonia",
+          "EduLabs has no verified experiment for this combination yet"
+        ],
+        "noNotes": [
+          "no verified data"
+        ],
+        "species": {
+          "NH4+": 0.002,
+          "Na+": 0.01,
+          "OH-": 0.01
+        },
+        "volumeMl": 60,
+        "tempC": 25
+      }
+    },
+    {
+      "id": "fallback-stays-plain",
+      "description": "Cu2+ + I- is deliberately outside the rules: the plain no-verified-data warning stands",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "I-": 0.005
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "cuso4"
+        }
+      ],
+      "expect": {
+        "notes": [
+          "EduLabs has no verified data for Cu2+ with I- yet, so no result is shown."
+        ],
+        "noNotes": [
+          "No reaction:"
+        ],
+        "species": {
+          "I-": 0.005,
+          "Cu2+": 0.005,
+          "SO4^2-": 0.005
+        },
+        "volumeMl": 60,
+        "tempC": 25
+      }
+    },
+    {
+      "id": "inert-solid-no-reaction",
+      "description": "calcium carbonate just sits in a salt solution: a reasoned no-reaction",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "CaCO3(s)": 0.005
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "ki"
+        }
+      ],
+      "expect": {
+        "notes": [
+          "No reaction: CaCO3(s) is an insoluble solid"
+        ],
+        "noNotes": [
+          "no verified data"
+        ],
+        "species": {
+          "CaCO3(s)": 0.005,
+          "K+": 0.005,
+          "I-": 0.005
+        },
+        "volumeMl": 60,
+        "tempC": 25
+      }
+    },
+    {
+      "id": "covered-pairs-stay-silent",
+      "description": "a known no-reaction pair (H+ + I-) stays silent: no note at all",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "H+": 0.01
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "ki"
+        }
+      ],
+      "expect": {
+        "notes": [],
+        "noNotes": [
+          "No reaction:",
+          "no verified data",
+          "activity series"
+        ],
+        "species": {
+          "H+": 0.01,
+          "K+": 0.005,
+          "I-": 0.005
+        },
+        "volumeMl": 60,
+        "tempC": 25
+      }
+    },
+    {
+      "id": "spectators-stay-silent",
+      "description": "spectator ions only (CaCl2 into brine): no pair is even examined",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "Na+": 0.01,
+          "Cl-": 0.01
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "cacl2"
+        }
+      ],
+      "expect": {
+        "notes": [],
+        "noNotes": [
+          "No reaction:",
+          "no verified data"
+        ],
+        "species": {
+          "Na+": 0.01,
+          "Cl-": 0.01,
+          "CaCl2(s)": 0.0025
+        },
+        "volumeMl": 50,
+        "tempC": 25
+      }
+    },
+    {
+      "id": "anion-no-reaction",
+      "description": "permanganate + iodine solution: two oxidants, neither can oxidise the other",
+      "setup": {
+        "capacityMl": 250,
+        "volumeMl": 50,
+        "tempC": 25,
+        "species": {
+          "MnO4-": 0.0002
+        }
+      },
+      "actions": [
+        {
+          "op": "addItem",
+          "item": "iodine"
+        }
+      ],
+      "expect": {
+        "notes": [
+          "No reaction: two oxidants together"
+        ],
+        "noNotes": [
+          "no verified data"
+        ],
+        "species": {
+          "MnO4-": 0.0002,
+          "I2(aq)": 0.0005
+        },
+        "volumeMl": 60,
+        "tempC": 25
+      }
+    }
+  ]
+}

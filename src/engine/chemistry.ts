@@ -3,6 +3,7 @@
 // Laws are written once as data (reactions.json) and applied to whatever is in the vessel.
 
 import type { Item, Observation, ParticleForm, Reaction, ReactionData, Readings, Species, Vessel } from "./types";
+import { classifyPair } from "./rules";
 import sepJson from "../data/separation.json";
 import instJson from "../data/instruments.json";
 
@@ -160,21 +161,20 @@ function warnIfUnsupported(v: Vessel, item: Item, before: Species[], data: React
     const r = data.reactions.find((x) => Object.keys(x.reactants).length === 1 && s in x.reactants && x.mode === "instant");
     return r ? Object.keys(r.products) : [s];
   };
-  const carb = data.carbonate?.species ?? [];
-  const equilibriumPair = (a: Species, b: Species) =>
-    (carb.includes(a) && (carb.includes(b) || b === "H+" || b === "OH-")) || (carb.includes(b) && (a === "H+" || a === "OH-"));
   const added = Object.keys(item.dispense.adds).flatMap(expand).filter(reactive);
   const existing = before.flatMap(expand).filter(reactive);
   for (const a of added) {
     for (const b of existing) {
       if (a === b) continue;
-      const covered =
-        equilibriumPair(a, b) ||
-        data.reactions.some((r) => a in r.reactants && b in r.reactants) ||
-        data.noReaction.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
-      if (!covered) {
+      const verdict = classifyPair(a, b, data);
+      if (verdict.kind === "no_reaction") {
+        note(v, t, `No reaction: ${verdict.reason}`, "info");
+      } else if (verdict.kind === "predicts") {
+        note(v, t, `${verdict.reason} EduLabs has no verified experiment for this combination yet, so no result is shown.`, "warning");
+      } else if (verdict.kind === "not_simulated") {
         note(v, t, `EduLabs has no verified data for ${a} with ${b} yet, so no result is shown.`, "warning");
       }
+      // "covered" stays silent: the reaction itself speaks on the next tick.
     }
   }
 }

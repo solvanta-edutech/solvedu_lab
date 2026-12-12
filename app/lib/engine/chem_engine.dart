@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'instruments.dart';
 import 'lab_data.dart';
+import 'rules.dart';
 import 'separation.dart';
 
 /// EduLabs Level-1 chemistry engine (Dart port of the web bench's engine).
@@ -417,28 +418,28 @@ void _warnIfUnsupported(
     return [s];
   }
 
-  final carb = labCarbonate.species;
-  bool acidBase(String s) => s == 'H+' || s == 'OH-';
-  bool equilibriumPair(String a, String b) =>
-      (carb.contains(a) && (carb.contains(b) || acidBase(b))) ||
-      (carb.contains(b) && acidBase(a));
   final added = item.adds.keys.expand(expand).where(reactive);
   final existing = before.expand(expand).where(reactive);
   for (final a in added) {
     for (final b in existing) {
       if (a == b) continue;
-      final covered = equilibriumPair(a, b) ||
-          labReactions.any((r) =>
-              r.reactants.containsKey(a) && r.reactants.containsKey(b)) ||
-          labNoReaction
-              .any((p) => (p.$1 == a && p.$2 == b) || (p.$1 == b && p.$2 == a));
-      if (!covered) {
+      final verdict = classifyPair(a, b);
+      if (verdict.kind == 'no_reaction') {
+        v.note(t, 'No reaction: ${verdict.reason}', ObsKind.info);
+      } else if (verdict.kind == 'predicts') {
+        v.note(
+            t,
+            '${verdict.reason} EduLabs has no verified experiment for this '
+                'combination yet, so no result is shown.',
+            ObsKind.warning);
+      } else if (verdict.kind == 'not_simulated') {
         v.note(
             t,
             'EduLabs has no verified data for $a with $b yet, so no result '
-            'is shown.',
+                'is shown.',
             ObsKind.warning);
       }
+      // "covered" stays silent: the reaction itself speaks on the next tick.
     }
   }
 }
