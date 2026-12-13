@@ -1,7 +1,7 @@
 name: edulabs_app
 description: EduLabs Chemistry Bench, the mobile app version of the EduLabs web bench.
 publish_to: none
-version: 0.16.0+4
+version: 0.17.0+5
 
 environment:
   sdk: ^3.8.0

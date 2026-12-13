@@ -1,10 +1,11 @@
-# EduLabs Chemistry Bench (prototype v0.16: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.17: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
 A browser-based chemistry bench for SHS practicals. Learners pick reagents, pour them into a beaker,
 watch the reaction, read the pH meter and thermometer, and test the gas. Built to run on modest
-phones and laptops: plain WebGL, no ray tracing, about 134 KB gzipped.
+phones and laptops: plain WebGL, no ray tracing; the application bundle is about 300 KB gzipped,
+plus the apparatus models.
 
 ## Run it
 
@@ -86,6 +87,12 @@ Python tool versions for the inventory are pinned in `chemicals/requirements.txt
   precipitate particles, shrinking ribbon and chips). It contains no chemistry.
 - `src/engine/recorder.ts`: logs every select, pour, test and reset with a timestamp. Exportable
   as JSON today; it becomes the evidence for teacher-set timed tests.
+- `src/ui/inventory.ts`: the searchable chemicals/equipment drawer. Rows come from the existing
+  `items.json`, `chemicals_inventory.json` and `apparatus.json`, filtered by category and stock state.
+- `src/ui/contextbar.ts`: the selected-object strip, showing only the actions that apply to that
+  bottle, vessel or apparatus.
+- `src/lab-shell.css`: the compact lab bar, inventory, context strip, readout and responsive shell
+  layered over the original immersive styles.
 
 ### Typed events and explanations (Stage 6)
 
@@ -142,11 +149,38 @@ until a chemistry teacher signs it off.
 
 ## Next steps
 
-1. Burette, pipette and conical flask for acid–base titration with titre recording (WASSCE core task)
+1. More guided WASSCE practicals (thermochemistry, qualitative analysis, rates)
 2. Test mode: teacher sets a task and timer; randomised unknowns; marking against the WAEC scheme
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.17: lab shell, dynamic inventory and room polish
+
+The bench now has a compact app bar and a single dynamic inventory instead of a fixed catalogue.
+Open Lab and WAEC remain the same scene and simulation; switching workspace only clears or expands
+the practical, never the lab.
+
+- **App bar and context.** Open Lab / WAEC, Practicals, Inventory, Walk, Bench/Room/Glass/Top/Focus
+  camera presets, fullscreen and Help sit above the bench. Selecting an object opens a compact strip
+  with only its valid actions: add, inspect, focus, rotate and clear.
+- **Dynamic inventory.** One drawer, two tabs (Chemicals and Equipment), search, category filters,
+  live counts and stock locations. Chemicals come from `items.json` and
+  `chemicals_inventory.json`; equipment comes from `apparatus.json`. Use closes the drawer and opens
+  the reagent card; Carry to bench keeps it open on desktop and closes it on phones.
+- **Readout and help.** The bottom-left readout shows the active vessel, volume, temperature, stock
+  and PPE state. A Help & settings card explains the controls, can hide the hint strip and can turn
+  off camera/card animation; the settings persist in `localStorage`.
+- **Room and bench.** The bench gained a tiled splashback, upper wall panels, a side window, a
+  periodic-table wall chart, a safety board, a first-aid box, under-bench cabinets, a sink and tap,
+  shelf lighting and cheap contact shadows. The default camera is pulled back to show the bench,
+  shelf and wall together; no shadow maps were added, so mobile performance stays the same.
+- **Responsive shell.** Desktop keeps the app bar in one row; tablets use a two-row bar with a
+  full-width navigation row; phones hide the keyboard hint strip, move the readout beside the bag
+  button and turn cards into bottom sheets. Nothing permanently covers the 3D workspace.
+- **Preserved.** All chemistry, practical, Open Lab, stockroom, apparatus, event-log and WAEC
+  functionality is unchanged. The guided HCl/NaOH titration still runs through its six-stage model
+  and the full acceptance suite.
 
 ## v0.16: guided WASSCE HCl/NaOH titration
 

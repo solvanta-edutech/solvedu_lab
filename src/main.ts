@@ -1,4 +1,5 @@
 import "./style.css";
+import "./lab-shell.css";
 import itemsJson from "./data/items.json";
 import dataJson from "./data/reactions.json";
 import { addItem, addVolume, createVessel, gasTest, readings, seal, step, unseal } from "./engine/chemistry";
@@ -15,13 +16,15 @@ import { assetUrl, isFlammable, portionMassG, recordFor, withInventory } from ".
 import { InstrumentPanel } from "./ui/instruments";
 import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
-import { isTube, LabScene, TRAY_SLOTS, TUBE_IDS, type InfoKey, type Place, type VesselId } from "./scene/lab";
+import { isTube, LabScene, TRAY_SLOTS, TUBE_IDS, type CameraPreset, type InfoKey, type Place, type VesselId } from "./scene/lab";
 import { Immersive } from "./ui/immersive";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Residue } from "./engine/separation";
-import { APPARATUS } from "./scene/world";
+import { APPARATUS, APPARATUS_CATEGORIES } from "./scene/world";
 import { ROOMS, STOCK_UNITS } from "./scene/layout";
 import { Hud } from "./ui/hud";
 import { Panel } from "./ui/panel";
+import { ContextBar } from "./ui/contextbar";
+import { InventoryDrawer } from "./ui/inventory";
 
 const items = withInventory(itemsJson as Item[]);
 const data = dataJson as unknown as ReactionData;
@@ -44,6 +47,9 @@ let t = 0;
 /** Guided HCl/NaOH practical; created once the bench and panels exist. */
 let titrationExperiment: TitrationExperiment | null = null;
 let titrationPanel: TitrationPanel | null = null;
+/** The searchable inventory drawer and the compact selected-object strip. */
+let inventory: InventoryDrawer | null = null;
+let contextBar: ContextBar | null = null;
 
 /** UI/system notes go through here; chemistry notes are raised by the engine itself. */
 const note = (text: string, kind: "info" | "warning" | "test" = "info", ruleId = "action.ui") =>
@@ -269,9 +275,11 @@ function chooseTask(id: string) {
   const previous = task.id;
   const changed = previous !== id;
   taskSel.value = id;
+  setWorkspace(id);
   Object.assign(task, { id, startIdx: recorder.events.length, flags: {}, complete: false });
   recorder.log(t, "practical", { id });
   if (id && vessel.volumeMl > 0) note("Tip: press “Dispose & new beaker” to start this practical with a clean beaker.");
+  if (!id && previous === "tit" && ui.current === "titration") ui.close();
   if (id === "tit") {
     if (changed) {
       instruments.clearResults();
@@ -282,6 +290,7 @@ function chooseTask(id: string) {
       selected = null;
       scene.setSelected(null);
       panel.setSelected(null);
+      contextBar?.hide();
     }
     scene.setBottleHidden("hcl01", true);
     scene.setTeacherBottle(true);
@@ -404,6 +413,7 @@ function takeStock(id: string): boolean {
   recorder.log(t, "fetch-stock", { item: id, chemId: item.chemId });
   note(`${item.name} carried from the stockroom to your bench.`);
   renderTray();
+  inventory?.sync();
   return true;
 }
 
@@ -415,11 +425,13 @@ function returnStock(id: string) {
     selected = null;
     scene.setSelected(null);
     panel.setSelected(null);
+    contextBar?.hide();
   }
   scene.placeStock(id, null);
   scene.world.setStockOnShelf(id, true);
   recorder.log(t, "return-stock", { item: id });
   renderTray();
+  inventory?.sync();
 }
 
 /* ---------- equipment store: apparatus collected to the side bench ---------- */
@@ -436,6 +448,7 @@ function takeApparatus(id: string) {
   recorder.log(t, "take-apparatus", { item: id });
   note(`${a.name} collected and set out on the side bench.`);
   renderTray();
+  inventory?.sync();
 }
 
 function returnApparatus(id: string) {
@@ -443,6 +456,7 @@ function returnApparatus(id: string) {
   scene.world.setApparatusOnBench(id, false);
   recorder.log(t, "return-apparatus", { item: id });
   renderTray();
+  inventory?.sync();
 }
 
 /* ---------- heating: where each vessel stands ---------- */
@@ -756,6 +770,7 @@ function renderTray() {
   renderMeters();
   renderSeparation();
   renderTubes();
+  inventory?.sync();
 }
 
 const select = (id: string) => {
@@ -769,7 +784,10 @@ const select = (id: string) => {
     return;
   }
   // Tapping the selected reagent again keeps it selected, so repeat pours are one tap on "Add".
-  if (selected === id) return;
+  if (selected === id) {
+    showSelectedContext();
+    return;
+  }
   const item = items.find((i) => i.id === id);
   // Choosing a stockroom bottle from the list fetches it to the bench tray first.
   if (item?.shelf === "stock" && !takeStock(id)) return;
@@ -777,6 +795,8 @@ const select = (id: string) => {
   scene.setSelected(selected);
   panel.setSelected(selected);
   recorder.log(t, "select", { item: selected });
+  showSelectedContext();
+  inventory?.sync();
   if (scene.labelFocused) scene.unfocusLabel();
   if (burnerOn && isFlammable(item)) note(flameWarning(item!), "warning");
 };
@@ -840,6 +860,43 @@ const add = async () => {
   }, activeId);
   panel.setBusy(false);
 };
+
+/** Keep the compact selected-object strip in step with the bench. */
+function showSelectedContext() {
+  if (!contextBar) return;
+  const item = items.find((i) => i.id === selected);
+  if (!item) {
+    contextBar.hide();
+    return;
+  }
+  const rec = recordFor(item);
+  const signal = rec?.label.signal_word;
+  const hazard = signal && signal !== "None" ? ` · ${signal}` : "";
+  const stock = item.shelf === "stock";
+  const actions = [
+    { label: "Add", primary: true, title: "Pour this reagent into the working vessel", run: () => void add() },
+    { label: "Inspect", title: "Open the safety sheet and detailed actions", run: () => ui.open("reagent") },
+    { label: "Focus", title: "Move the camera to this bottle", run: () => scene.focusSelected() },
+    { label: "⟲", title: "Turn the bottle left to read its label", run: () => scene.rotateSelected(-25) },
+    { label: "⟳", title: "Turn the bottle right to read its label", run: () => scene.rotateSelected(25) },
+  ];
+  if (stock && onTray(item.id)) {
+    actions.push({
+      label: "Return",
+      title: "Put this bottle back in the stockroom",
+      run: () => {
+        returnStock(item.id);
+        contextBar?.hide();
+      },
+    });
+  }
+  contextBar.show({
+    name: item.name,
+    meta: `${item.formula} · ${item.kind}${hazard}${stock ? " · stockroom" : ""}`,
+    swatch: item.color,
+    actions,
+  });
+}
 
 /* ---------- measuring instruments ---------- */
 /** Deliver a measured volume (pipette, cylinder or burette) into the right vessel. */
@@ -1066,6 +1123,89 @@ scene.onWorldTake = (kind, id) => {
   hud.hideCard();
 };
 scene.onLookLock = () => ui.refreshHints();
+
+/* ---------- compact workspace controls: selected-object strip and inventory drawer ---------- */
+contextBar = new ContextBar(() => {
+  selected = null;
+  scene.setSelected(null);
+  panel.setSelected(null);
+  inventory?.sync();
+});
+
+function openEquipmentCard(id: string) {
+  const a = APPARATUS.find((x) => x.id === id);
+  if (!a) return;
+  if (a.category === "heating") ui.open("heating");
+  else if (a.category === "instruments") ui.open("meters");
+  else if (a.category === "separation") ui.open("separation");
+  else ui.open("instruments");
+}
+
+inventory = new InventoryDrawer(items, APPARATUS, APPARATUS_CATEGORIES, {
+  chemicalState: (id) => {
+    const item = items.find((i) => i.id === id);
+    return {
+      stock: item?.shelf === "stock",
+      onTray: onTray(id),
+      selected: selected === id,
+    };
+  },
+  selectChemical: (id, openCard) => {
+    select(id);
+    if (openCard && selected === id) {
+      inventory?.close();
+      ui.open("reagent");
+    } else if (window.matchMedia("(max-width: 760px)").matches) {
+      inventory?.close();
+    }
+  },
+  returnChemical: (id) => returnStock(id),
+  equipmentState: (id) => ({
+    collected: collected.has(id),
+    status: APPARATUS.find((x) => x.id === id)?.status ?? "works",
+  }),
+  collectEquipment: (id) => {
+    takeApparatus(id);
+    inventory?.sync();
+  },
+  returnEquipment: (id) => {
+    returnApparatus(id);
+    inventory?.sync();
+  },
+  useEquipment: (id) => {
+    if (!collected.has(id)) takeApparatus(id);
+    if (collected.has(id)) openEquipmentCard(id);
+    inventory?.sync();
+  },
+  notify: (text) => ui.toast(text),
+});
+
+/** Show which workspace is active in the app bar and keep the two navigation buttons distinct. */
+function setWorkspace(id: string) {
+  const practical = !!id && !!PRACTICALS[id];
+  $("lb-workspace-text").textContent = practical ? "WAEC practical" : "Open Lab";
+  $("lb-openlab").classList.toggle("on", !practical);
+  $("lb-practicals").classList.toggle("on", practical);
+  document.body.classList.toggle("waec-workspace", practical);
+}
+
+/** The camera preset row, created once the scene exists. */
+function wireCameraPresets() {
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-cam]")];
+  for (const b of buttons) {
+    b.addEventListener("click", () => {
+      const preset = b.dataset.cam as CameraPreset;
+      if (preset === "selected" && !selected) {
+        ui.toast("Select a bottle first, then use Focus.", "warning");
+        return;
+      }
+      scene.setCameraPreset(preset);
+      for (const x of buttons) x.classList.toggle("on", x === b);
+      if (preset === "selected") $("lb-workspace").classList.remove("focus-flash");
+    });
+  }
+}
+wireCameraPresets();
 
 /* ---------- guided HCl/NaOH titration (real flask + real burette readings) ---------- */
 /** Fast-forward the simulation for the 30 s end-point hold. Chemistry is still stepped. */
@@ -1513,6 +1653,9 @@ scene.onPlace = (room, mode) => {
   if (mode === "walk") ui.close();
   const name = ROOMS.find((r) => r.id === room)?.name ?? "Corridor";
   hud.setPlace(mode === "bench" ? "Your bench" : name, mode === "walk");
+  const walk = $("lb-walk");
+  walk.textContent = mode === "walk" ? "Bench" : "Walk";
+  walk.classList.toggle("on", mode === "walk");
   if (mode === "walk") recorder.log(t, "enter-room", { room: room ?? "none" });
 };
 
@@ -1577,6 +1720,75 @@ for (const [id, p] of Object.entries(PRACTICALS)) {
   taskSel.appendChild(o);
 }
 taskSel.addEventListener("change", () => chooseTask(taskSel.value));
+setWorkspace(task.id);
+
+/* ---------- app bar, camera presets, inventory and settings ---------- */
+$("lb-openlab").addEventListener("click", () => {
+  if (task.id) chooseTask("");
+  ui.setGuide(false);
+  ui.close();
+  ui.toast("Open Lab: the whole shelf and equipment store are available.");
+});
+$("lb-practicals").addEventListener("click", () => {
+  ui.setGuide(true);
+  const guide = document.getElementById("guide");
+  guide?.scrollIntoView({ block: "start", behavior: "smooth" });
+  taskSel.focus({ preventScroll: true });
+  ui.toast("Choose a WAEC practical. Open Lab stays available from the app bar.");
+});
+$("lb-inventory").addEventListener("click", () => inventory?.toggle());
+$("lb-walk").addEventListener("click", () => {
+  if (scene.mode === "walk") scene.goTo("bench");
+  else scene.setMode("walk");
+});
+$("lb-help").addEventListener("click", () => ui.open("help"));
+$("lb-full").addEventListener("click", () => $("fs-btn").click());
+const fsButton = $("fs-btn");
+$("lb-full").hidden = fsButton.hidden;
+
+const setHints = $<HTMLInputElement>("set-hints");
+const setMotion = $<HTMLInputElement>("set-motion");
+try {
+  if (localStorage.getItem("edulabs-hints") === "off") setHints.checked = false;
+  if (localStorage.getItem("edulabs-motion") === "off") setMotion.checked = false;
+} catch {
+  /* storage unavailable */
+}
+function applySettings() {
+  document.body.classList.toggle("no-hints", !setHints.checked);
+  document.body.classList.toggle("reduced-motion", !setMotion.checked);
+  try {
+    localStorage.setItem("edulabs-hints", setHints.checked ? "on" : "off");
+    localStorage.setItem("edulabs-motion", setMotion.checked ? "on" : "off");
+  } catch {
+    /* storage unavailable */
+  }
+  ui.refreshHints();
+}
+setHints.addEventListener("change", applySettings);
+setMotion.addEventListener("change", applySettings);
+applySettings();
+
+window.addEventListener("keydown", (e) => {
+  const el = e.target as HTMLElement | null;
+  if (el?.closest?.("input, textarea, select")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
+    e.preventDefault();
+    inventory?.toggle();
+  } else if (e.key.toLowerCase() === "i") {
+    e.preventDefault();
+    inventory?.toggle();
+  } else if (e.key.toLowerCase() === "f" && selected && scene.mode === "bench") {
+    scene.focusSelected();
+  } else if ((e.key === "[" || e.key === "]") && selected) {
+    scene.rotateSelected(e.key === "[" ? -15 : 15);
+  } else if (e.key === "Escape" && !ui.current && !inventory?.isOpen && selected) {
+    selected = null;
+    scene.setSelected(null);
+    panel.setSelected(null);
+    contextBar?.hide();
+  }
+});
 $("undo").addEventListener("click", undo);
 $("reset-experiment").addEventListener("click", resetExperiment);
 window.addEventListener("keydown", (e) => {
@@ -1619,10 +1831,14 @@ function loop(now: number) {
   const rf = activeId === "flask" ? r : readings(vessels.flask, data);
   if (frameCount % 6 === 0) {
     updateReadPop();
+    const ppeOk = ppe.goggles && ppe.coat && ppe.gloves;
     ui.setReadout(
-      `<span class="sw" style="background:${r.hasLiquid ? r.liquidColor : "transparent"}"></span><b>${vesselName(activeId)}</b>` +
-        `<span>${vessel.volumeMl.toFixed(1)} cm³</span><span>${r.tempC.toFixed(1)} °C</span>` +
-        `<span class="dim">${r.hasLiquid ? r.colourLabel : "empty"}${r.bubbleRate > 0 ? " · bubbling" : ""}${r.boiling ? " · boiling" : ""}</span>`,
+      `<span class="sw" style="background:${r.hasLiquid ? r.liquidColor : "transparent"}"></span>` +
+        `<span class="ro-name"><b>${vesselName(activeId)}</b><small>working vessel</small></span>` +
+        `<span class="ro-stat"><small>Volume</small><b>${vessel.volumeMl.toFixed(1)}</b> cm&sup3;</span>` +
+        `<span class="ro-stat"><small>Temp</small><b>${r.tempC.toFixed(1)}</b> &deg;C</span>` +
+        `<span class="ro-note">${r.hasLiquid ? r.colourLabel : "empty"}${r.bubbleRate > 0 ? " - bubbling" : ""}${r.boiling ? " - boiling" : ""}</span>` +
+        (ppeOk ? "" : `<span class="ro-warn" title="Goggles, lab coat and gloves are required for hazardous reagents">PPE</span>`),
     );
     updateMeters(r.pH);
     updateLayers();

@@ -31,6 +31,7 @@ import { BENCH_ORIGIN, BENCH_SCALE, colliders, roomAt, SPOTS, type RoomId } from
 
 export type { InfoKey };
 export type ViewMode = "bench" | "walk";
+export type CameraPreset = "bench" | "room" | "glassware" | "overhead" | "selected";
 /** Something on the bench the learner can tap or hold. */
 export type BenchTarget =
   | { kind: "item"; id: string }
@@ -127,6 +128,131 @@ function labelTexture(text: string) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  draw(c.getContext("2d")!);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** A small engraved plate for a shelf or a cabinet. */
+function plateTexture(text: string, bg = "#243746", fg = "#eef6ff") {
+  const tex = canvasTexture(512, 96, (g) => {
+    g.fillStyle = bg;
+    g.fillRect(0, 0, 512, 96);
+    g.strokeStyle = "rgba(255,255,255,.18)";
+    g.lineWidth = 3;
+    g.strokeRect(6, 6, 500, 84);
+    g.fillStyle = fg;
+    g.font = "600 34px system-ui, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(text, 256, 50, 470);
+  });
+  return tex;
+}
+
+/** A soft radial blob used as a cheap contact shadow. */
+const softShadowTexture = canvasTexture(128, 128, (g) => {
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, "rgba(6,14,20,.55)");
+  grad.addColorStop(0.45, "rgba(6,14,20,.22)");
+  grad.addColorStop(1, "rgba(6,14,20,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+});
+
+/** Dark resin worktop with a faint speckle so it does not read as a flat slab. */
+const benchTopTexture = canvasTexture(512, 512, (g) => {
+  g.fillStyle = "#29363f";
+  g.fillRect(0, 0, 512, 512);
+  let seed = 17;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 2600; i++) {
+    const x = rnd() * 512;
+    const y = rnd() * 512;
+    const a = 0.03 + rnd() * 0.09;
+    g.fillStyle = rnd() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
+    g.fillRect(x, y, 1 + rnd() * 2, 1 + rnd() * 2);
+  }
+});
+benchTopTexture.wrapS = benchTopTexture.wrapT = THREE.RepeatWrapping;
+benchTopTexture.repeat.set(3, 2);
+
+/** Glazed wall tiles for the splashback. */
+const tileTexture = canvasTexture(512, 512, (g) => {
+  g.fillStyle = "#eaf2f7";
+  g.fillRect(0, 0, 512, 512);
+  g.strokeStyle = "#c9d8e2";
+  g.lineWidth = 3;
+  for (let x = 0; x <= 512; x += 64) {
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.lineTo(x, 512);
+    g.stroke();
+  }
+  for (let y = 0; y <= 512; y += 64) {
+    g.beginPath();
+    g.moveTo(0, y);
+    g.lineTo(512, y);
+    g.stroke();
+  }
+  g.strokeStyle = "rgba(255,255,255,.6)";
+  g.lineWidth = 1;
+  for (let x = 0; x <= 512; x += 64) {
+    g.beginPath();
+    g.moveTo(x + 2, 0);
+    g.lineTo(x + 2, 512);
+    g.stroke();
+  }
+});
+tileTexture.wrapS = tileTexture.wrapT = THREE.RepeatWrapping;
+tileTexture.repeat.set(5, 2);
+
+/** Very subtle plaster panel lines for the upper wall. */
+const wallTexture = canvasTexture(512, 512, (g) => {
+  g.fillStyle = "#eef3f7";
+  g.fillRect(0, 0, 512, 512);
+  g.strokeStyle = "rgba(120,145,163,.14)";
+  g.lineWidth = 2;
+  for (let x = 0; x <= 512; x += 128) {
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.lineTo(x, 512);
+    g.stroke();
+  }
+  g.strokeStyle = "rgba(255,255,255,.7)";
+  for (let x = 2; x <= 512; x += 128) {
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.lineTo(x, 512);
+    g.stroke();
+  }
+});
+wallTexture.wrapS = wallTexture.wrapT = THREE.RepeatWrapping;
+wallTexture.repeat.set(3, 1);
+
+const contactShadowMaterial = new THREE.MeshBasicMaterial({
+  map: softShadowTexture,
+  transparent: true,
+  opacity: 0.55,
+  depthWrite: false,
+});
+const contactShadowGeometry = new THREE.PlaneGeometry(1, 1);
+/** A cheap soft shadow that grounds a group without enabling expensive shadow maps. */
+function addContactShadow(group: THREE.Object3D, width: number, depth: number, y = 0.002) {
+  const shadow = new THREE.Mesh(contactShadowGeometry, contactShadowMaterial);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.scale.set(width, depth, 1);
+  shadow.position.y = y;
+  shadow.renderOrder = -1;
+  group.add(shadow);
+  return shadow;
 }
 
 export class LabScene {
@@ -241,11 +367,13 @@ export class LabScene {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.04;
     host.appendChild(this.renderer.domElement);
     this.ix = new InteractOverlay(host);
     for (const i of items) this.itemNames.set(i.id, i.name);
 
-    this.scene.background = new THREE.Color("#e9eef3");
+    this.scene.background = new THREE.Color("#dfe8ef");
     this.root.position.set(BENCH_ORIGIN.x, BENCH_ORIGIN.y, BENCH_ORIGIN.z);
     this.root.scale.setScalar(S);
     this.scene.add(this.root);
@@ -253,15 +381,15 @@ export class LabScene {
     this.scene.add(this.world.group);
     this.walker = new Walker(colliders());
 
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.02, 80);
-    this.camera.position.copy(this.toWorld(0, 2.5, 5.0));
+    this.camera = new THREE.PerspectiveCamera(46, 1, 0.02, 80);
+    this.camera.position.copy(this.toWorld(0, 2.6, 6.4));
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.copy(this.toWorld(0, 0.6, -0.3));
+    this.controls.target.copy(this.toWorld(0, 0.72, -0.45));
     this.controls.enablePan = false;
-    this.controls.minDistance = 1.4 * S; // pinch/scroll in to read labels on the shelf
-    this.controls.maxDistance = 7 * S;
-    this.controls.maxPolarAngle = 1.45;
+    this.controls.minDistance = 1.2 * S; // pinch/scroll in to read labels on the shelf
+    this.controls.maxDistance = 9 * S;
+    this.controls.maxPolarAngle = 1.48;
     this.controls.minAzimuthAngle = -1;
     this.controls.maxAzimuthAngle = 1;
     this.controls.enableDamping = true;
@@ -282,26 +410,245 @@ export class LabScene {
   }
 
   private buildRoom() {
-    this.scene.add(new THREE.HemisphereLight("#ffffff", "#b9a58e", 1.6));
-    const sun = new THREE.DirectionalLight("#ffffff", 1.4);
-    sun.position.set(2, 5, 3);
+    this.scene.add(new THREE.HemisphereLight("#ffffff", "#b9a58e", 1.35));
+    const sun = new THREE.DirectionalLight("#ffffff", 1.55);
+    sun.position.set(2.5, 5, 3.5);
     this.scene.add(sun);
+    // A cool fill from the window side and a warm ceiling wash give the bench depth without
+    // the cost of a shadow map on modest phones.
+    const fill = new THREE.DirectionalLight("#dceaff", 0.5);
+    fill.position.set(-4, 3, 2);
+    this.scene.add(fill);
+    const warm = new THREE.PointLight("#ffe9c8", 0.7, 8, 2);
+    warm.position.set(BENCH_ORIGIN.x, BENCH_ORIGIN.y + 1.85, BENCH_ORIGIN.z + 0.45);
+    this.scene.add(warm);
+
+    const wallMat = new THREE.MeshStandardMaterial({ map: wallTexture, color: "#f7fafc", roughness: 0.92 });
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 2.9), wallMat);
+    back.position.set(0, 1.45, -1.88);
+    this.root.add(back);
+
+    const sideMat = new THREE.MeshStandardMaterial({ color: "#e8eff4", roughness: 0.95, side: THREE.DoubleSide });
+    for (const side of [-1, 1]) {
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 2.9), sideMat);
+      panel.rotation.y = (side * Math.PI) / 2;
+      panel.position.set(side * 3.82, 1.45, -0.2);
+      this.root.add(panel);
+    }
+
+    const ceiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.6, 4.0),
+      new THREE.MeshStandardMaterial({ color: "#f4f7f9", roughness: 1, side: THREE.FrontSide }),
+    );
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(0, 2.72, -0.2);
+    this.root.add(ceiling);
+    const lampMat = new THREE.MeshBasicMaterial({ color: "#fffdf2" });
+    for (const x of [-2.35, 0, 2.35]) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.022, 0.42), lampMat);
+      lamp.position.set(x, 2.7, -0.45);
+      this.root.add(lamp);
+    }
 
     const bench = new THREE.Mesh(
       new THREE.BoxGeometry(7.2, 0.3, 3.4),
-      new THREE.MeshStandardMaterial({ color: "#2f3b44", roughness: 0.55 }),
+      new THREE.MeshStandardMaterial({ map: benchTopTexture, color: "#ffffff", roughness: 0.48, metalness: 0.05 }),
     );
     bench.position.set(0, -0.15, -0.1);
     this.root.add(bench);
-
-
-    // Tiled splashback strip
-    const tiles = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.2, 1.4),
-      new THREE.MeshStandardMaterial({ color: "#d8e4ec", roughness: 0.4 }),
+    const edge = new THREE.Mesh(
+      new THREE.BoxGeometry(7.24, 0.055, 0.07),
+      new THREE.MeshStandardMaterial({ color: "#1d2831", roughness: 0.5 }),
     );
-    tiles.position.set(0, 0.7, -1.79);
+    edge.position.set(0, -0.02, 1.63);
+    this.root.add(edge);
+
+    // Tiled splashback strip and a metal trim.
+    const tiles = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.3, 1.34),
+      new THREE.MeshStandardMaterial({ map: tileTexture, color: "#ffffff", roughness: 0.38 }),
+    );
+    tiles.position.set(0, 0.67, -1.855);
     this.root.add(tiles);
+    const trim = new THREE.Mesh(
+      new THREE.BoxGeometry(7.3, 0.035, 0.035),
+      new THREE.MeshStandardMaterial({ color: "#9aaab6", metalness: 0.65, roughness: 0.28 }),
+    );
+    trim.position.set(0, 1.355, -1.82);
+    this.root.add(trim);
+
+    // A window breaks up the left wall and gives the room a daylight source.
+    const sky = canvasTexture(256, 256, (g) => {
+      const grad = g.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, "#cfe6f7");
+      grad.addColorStop(0.55, "#e7f2fa");
+      grad.addColorStop(1, "#f8fbfd");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 256, 256);
+      g.fillStyle = "rgba(92,133,158,.22)";
+      g.fillRect(0, 190, 256, 66);
+      g.fillStyle = "rgba(52,100,128,.24)";
+      for (let i = 0; i < 9; i++) g.fillRect(12 + i * 30, 150 + (i % 3) * 12, 18, 66 - (i % 3) * 12);
+    });
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.02), new THREE.MeshBasicMaterial({ map: sky }));
+    win.position.set(-2.95, 1.78, -1.84);
+    this.root.add(win);
+    const frameMat = new THREE.MeshStandardMaterial({ color: "#d8e2e9", metalness: 0.25, roughness: 0.4 });
+    for (const [x, y, w, h] of [
+      [-2.95, 2.31, 1.62, 0.06],
+      [-2.95, 1.25, 1.62, 0.06],
+      [-3.75, 1.78, 0.06, 1.1],
+      [-2.15, 1.78, 0.06, 1.1],
+      [-2.95, 1.78, 0.035, 1.02],
+      [-2.95, 1.78, 1.5, 0.035],
+    ] as const) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.045), frameMat);
+      bar.position.set(x, y, -1.82);
+      this.root.add(bar);
+    }
+
+    // A second window on the left wall makes the room feel like a real teaching lab.
+    const sideWin = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.0), new THREE.MeshBasicMaterial({ map: sky }));
+    sideWin.rotation.y = Math.PI / 2;
+    sideWin.position.set(-3.795, 1.72, -0.15);
+    this.root.add(sideWin);
+    for (const [y, z, h, d] of [
+      [2.24, -0.15, 0.06, 1.62],
+      [1.2, -0.15, 0.06, 1.62],
+      [1.72, -0.92, 1.1, 0.06],
+      [1.72, 0.62, 1.1, 0.06],
+      [1.72, -0.15, 0.035, 1.5],
+    ] as const) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.045, h, d), frameMat);
+      bar.position.set(-3.78, y, z);
+      this.root.add(bar);
+    }
+
+    // Safety board on the right-hand wall.
+    const posterTex = canvasTexture(512, 360, (g) => {
+      g.fillStyle = "#f7fbfd";
+      g.fillRect(0, 0, 512, 360);
+      g.fillStyle = "#123a5c";
+      g.fillRect(0, 0, 512, 86);
+      g.fillStyle = "#ffffff";
+      g.font = "700 38px system-ui, sans-serif";
+      g.textAlign = "center";
+      g.fillText("LAB SAFETY", 256, 56);
+      g.fillStyle = "#1f6fd6";
+      g.font = "600 25px system-ui, sans-serif";
+      g.fillText("Goggles · Coat · Gloves", 256, 138);
+      g.fillStyle = "#33424f";
+      g.font = "22px system-ui, sans-serif";
+      for (const [i, line] of ["Know the hazards before you pour.", "Keep the bench clear.", "Wash spills at once.", "Report every accident."].entries()) {
+        g.fillText(line, 256, 185 + i * 37);
+      }
+      g.strokeStyle = "#b9c9d5";
+      g.lineWidth = 4;
+      g.strokeRect(6, 6, 500, 348);
+    });
+    const poster = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.92), new THREE.MeshBasicMaterial({ map: posterTex }));
+    poster.position.set(2.95, 1.67, -1.84);
+    this.root.add(poster);
+
+    const firstAid = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.42, 0.12),
+      new THREE.MeshStandardMaterial({ color: "#eef3f6", roughness: 0.6 }),
+    );
+    firstAid.position.set(-3.18, 1.02, -1.82);
+    this.root.add(firstAid);
+    const crossMat = new THREE.MeshBasicMaterial({ color: "#c62828" });
+    const crossA = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 0.01), crossMat);
+    crossA.position.set(-3.18, 1.02, -1.755);
+    this.root.add(crossA);
+    const crossB = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.01), crossMat);
+    crossB.position.set(-3.18, 1.02, -1.755);
+    this.root.add(crossB);
+
+    // A simplified periodic table over the shelf, like a teaching-lab wall chart.
+    const tableTex = canvasTexture(768, 336, (g) => {
+      g.fillStyle = "#fbfdff";
+      g.fillRect(0, 0, 768, 336);
+      g.fillStyle = "#123a5c";
+      g.fillRect(0, 0, 768, 58);
+      g.fillStyle = "#ffffff";
+      g.font = "700 28px system-ui, sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("PERIODIC TABLE", 384, 32);
+      const tones = ["#dceaf7", "#e6f2e8", "#f8e7d6", "#efe2f4", "#e2eef0", "#f3ecd7"];
+      const cols = 18;
+      const rows = 7;
+      const cellW = 37;
+      const cellH = 31;
+      const gap = 5;
+      const left = (768 - (cols * cellW + (cols - 1) * gap)) / 2;
+      const top = 82;
+      const symbols = ["H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar", "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn"];
+      let n = 0;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          // Leave the familiar gap in the first row after hydrogen and helium.
+          if (r === 0 && c > 1 && c < 12) continue;
+          const x = left + c * (cellW + gap);
+          const y = top + r * (cellH + gap);
+          g.fillStyle = tones[(r + c) % tones.length];
+          g.fillRect(x, y, cellW, cellH);
+          g.strokeStyle = "rgba(40,66,84,.22)";
+          g.lineWidth = 1;
+          g.strokeRect(x + 0.5, y + 0.5, cellW - 1, cellH - 1);
+          g.fillStyle = "rgba(22,48,66,.68)";
+          g.font = "600 11px system-ui, sans-serif";
+          g.fillText(symbols[n % symbols.length], x + cellW / 2, y + cellH / 2);
+          n++;
+        }
+      }
+      g.strokeStyle = "#b9c9d5";
+      g.lineWidth = 4;
+      g.strokeRect(6, 6, 756, 324);
+    });
+    const table = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.8), new THREE.MeshBasicMaterial({ map: tableTex }));
+    table.position.set(0, 2.23, -1.74);
+    this.root.add(table);
+
+    // Cabinet face under the worktop.
+    const cabinetMat = new THREE.MeshStandardMaterial({ color: "#d6dfe5", roughness: 0.7 });
+    const cabinet = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.66, 0.08), cabinetMat);
+    cabinet.position.set(0, -0.48, 1.65);
+    this.root.add(cabinet);
+    const handleMat = new THREE.MeshStandardMaterial({ color: "#8896a2", metalness: 0.7, roughness: 0.3 });
+    for (const x of [-2.7, -1.35, 0, 1.35, 2.7]) {
+      const door = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.55, 0.022), new THREE.MeshStandardMaterial({ color: "#e4eaee", roughness: 0.62 }));
+      door.position.set(x, -0.47, 1.7);
+      this.root.add(door);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.024, 0.03), handleMat);
+      handle.position.set(x, -0.28, 1.73);
+      this.root.add(handle);
+    }
+    const toe = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.12, 0.05), new THREE.MeshStandardMaterial({ color: "#3a4650", roughness: 0.7 }));
+    toe.position.set(0, -0.87, 1.63);
+    this.root.add(toe);
+
+    // A stainless sink on the free left-hand end of the bench.
+    const steel = new THREE.MeshStandardMaterial({ color: "#aab6bf", metalness: 0.75, roughness: 0.28 });
+    const sinkRim = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.055, 0.7), steel);
+    sinkRim.position.set(-3.0, 0.014, 0.25);
+    this.root.add(sinkRim);
+    const basin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.95, 0.012, 0.5),
+      new THREE.MeshStandardMaterial({ color: "#7d8b95", metalness: 0.65, roughness: 0.3 }),
+    );
+    basin.position.set(-3.0, 0.047, 0.25);
+    this.root.add(basin);
+    const tapBase = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.34, 16), steel);
+    tapBase.position.set(-3.42, 0.2, -0.17);
+    this.root.add(tapBase);
+    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.36, 12), steel);
+    spout.rotation.z = Math.PI / 2;
+    spout.position.set(-3.25, 0.37, -0.17);
+    this.root.add(spout);
+    const spoutDown = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.13, 12), steel);
+    spoutDown.position.set(-3.07, 0.31, -0.17);
+    this.root.add(spoutDown);
 
     this.ring = new THREE.Mesh(
       new THREE.RingGeometry(0.22, 0.27, 40),
@@ -410,6 +757,7 @@ export class LabScene {
     tag.position.set(0, 0.004, BEAKER_R + 0.3);
     tag.rotation.x = -Math.PI / 2;
     g.add(tag);
+    addContactShadow(g, BEAKER_R * 3.4, BEAKER_R * 3.4);
 
     g.userData.isBeaker = true;
     this.beaker = g;
@@ -424,7 +772,23 @@ export class LabScene {
 
   private buildShelf(items: Item[]) {
     // Two-tier shelf behind the beaker: 4 items per tier keeps the bench narrow enough for phones.
-    const wood = new THREE.MeshStandardMaterial({ color: "#c8a77e", roughness: 0.8 });
+    const wood = new THREE.MeshStandardMaterial({ color: "#c9ad88", roughness: 0.72 });
+    const caseWood = new THREE.MeshStandardMaterial({ color: "#e2e7ea", roughness: 0.7 });
+    const backPanel = new THREE.Mesh(new THREE.BoxGeometry(4.72, 1.78, 0.04), caseWood);
+    backPanel.position.set(0, 0.87, -1.72);
+    this.root.add(backPanel);
+    for (const side of [-2.33, 2.33]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.82, 1.04), caseWood);
+      panel.position.set(side, 0.88, -1.22);
+      this.root.add(panel);
+    }
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(4.74, 0.08, 1.08), caseWood);
+    canopy.position.set(0, 1.79, -1.22);
+    this.root.add(canopy);
+    const lightMat = new THREE.MeshBasicMaterial({ color: "#f6fbff" });
+    const signMatLower = new THREE.MeshBasicMaterial({ map: plateTexture("ACIDS · BASES · INDICATORS") });
+    const signMatUpper = new THREE.MeshBasicMaterial({ map: plateTexture("BENCH REAGENTS") });
+
     const tiers = [
       { y: 0.5, z: -1.0 },
       { y: 1.32, z: -1.45 },
@@ -438,6 +802,15 @@ export class LabScene {
         leg.position.set(side, tier.y / 2 - 0.03, tier.z);
         this.root.add(leg);
       }
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(4.42, 0.018, 0.045), lightMat);
+      strip.position.set(0, tier.y - 0.066, tier.z + 0.17);
+      this.root.add(strip);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.55, 0.095),
+        tier.y < 1 ? signMatLower : signMatUpper,
+      );
+      sign.position.set(0, tier.y - 0.018, tier.z + 0.258);
+      this.root.add(sign);
     }
     // Slots: five per shelf tier, and a row on the bench in front of the shelf for solids.
     const tierXs = [-1.84, -0.92, 0, 0.92, 1.84];
@@ -520,6 +893,7 @@ export class LabScene {
         label.position.set(0, h * 0.45, r + 0.012);
         g.add(label);
       }
+      addContactShadow(g, 0.5, 0.42);
       g.userData.itemId = item.id;
       g.userData.height = h;
       this.bottles.set(item.id, g);
@@ -582,6 +956,7 @@ export class LabScene {
       );
       label.position.set(0, h * 0.45, r + 0.012);
       g.add(body, neck, cap, label);
+      addContactShadow(g, 0.5, 0.42);
       g.position.copy(this.homes.get("hcl01") ?? new THREE.Vector3(-1.84, 0.5, -1.0));
       g.visible = false;
       this.teacherBottle = g;
@@ -620,7 +995,67 @@ export class LabScene {
       const p = this.beakerTarget;
       return [this.toWorld(p.x * 0.8, 2.5 + p.y * 0.6, 5.0), this.toWorld(p.x * 0.8, 0.6 + p.y * 0.6, -0.3)];
     }
-    return [this.toWorld(0, 2.5, 5.0), this.toWorld(0, 0.6, -0.3)];
+    return [this.toWorld(0, 2.6, 6.4), this.toWorld(0, 0.72, -0.45)];
+  }
+
+  /**
+   * Move to a familiar view. Presets keep the camera outside the scene furniture and reset any
+   * label/meniscus close-up so the normal orbit controls remain predictable afterwards.
+   */
+  setCameraPreset(preset: CameraPreset) {
+    if (this.mode !== "bench") return;
+    if (preset === "selected" && this.focusSelected()) return;
+    this.benchView = null;
+    this.meniscusFocus = false;
+    this.controls.enabled = true;
+    this.controls.maxPolarAngle = preset === "overhead" ? 1.56 : 1.48;
+    this.controls.minDistance = preset === "glassware" ? 0.45 * S : 1.2 * S;
+    let pos: THREE.Vector3;
+    let target: THREE.Vector3;
+    switch (preset) {
+      case "room":
+        pos = this.toWorld(0, 3.45, 9.0);
+        target = this.toWorld(0, 0.9, -0.7);
+        break;
+      case "glassware":
+        pos = this.toWorld(BEAKER_POS.x - 0.35, 1.75, BEAKER_POS.z + 3.15);
+        target = this.toWorld(BEAKER_POS.x, 0.52, BEAKER_POS.z + 0.1);
+        break;
+      case "overhead":
+        pos = this.toWorld(0.05, 5.2, 0.45);
+        target = this.toWorld(0, 0, -0.35);
+        break;
+      default:
+        [pos, target] = this.benchCam();
+    }
+    this.startTween(pos, target, () => {
+      if (preset !== "glassware") this.controls.minDistance = 1.2 * S;
+    });
+  }
+
+  /** Close in on the selected bottle, or return false so the caller can fall back to bench. */
+  focusSelected(): boolean {
+    if (this.mode !== "bench" || !this.selectedId) return false;
+    const g = this.bottles.get(this.selectedId);
+    if (!g || !g.visible) return false;
+    this.benchView = null;
+    this.meniscusFocus = false;
+    this.controls.enabled = true;
+    this.controls.maxPolarAngle = 1.48;
+    const box = new THREE.Box3().setFromObject(g);
+    const c = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const dist = Math.max(0.6 * S, size.y * 1.45 + 0.2 * S);
+    this.controls.minDistance = 0.3 * S;
+    this.startTween(new THREE.Vector3(c.x, c.y + 0.08 * S, c.z + dist), c);
+    return true;
+  }
+
+  /** Turn the selected bottle in place so its label can be read from the current angle. */
+  rotateSelected(degrees: number) {
+    if (this.mode !== "bench" || !this.selectedId) return;
+    const g = this.bottles.get(this.selectedId);
+    if (g && g.visible) g.rotation.y += THREE.MathUtils.degToRad(degrees);
   }
 
   /** Switch to walking (from wherever the camera is) or back to the bench. */
@@ -628,7 +1063,7 @@ export class LabScene {
     if (mode === this.mode) return;
     if (this.benchView) {
       this.benchView = null;
-      this.controls.minDistance = 1.4 * S;
+      this.controls.minDistance = 1.2 * S;
     }
     this.mode = mode;
     this.hoverFocus = null;
@@ -952,7 +1387,7 @@ export class LabScene {
     if (!this.benchView) return;
     const [pos, target] = this.benchView;
     this.benchView = null;
-    this.startTween(pos, target, () => (this.controls.minDistance = 1.4 * S));
+    this.startTween(pos, target, () => (this.controls.minDistance = 1.2 * S));
   }
 
   get labelFocused() {
@@ -1356,7 +1791,7 @@ export class LabScene {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     // Pull back on narrow (portrait) screens so the whole shelf fits; wider view when walking.
-    this.camera.fov = this.mode === "walk" ? (w / h < 0.9 ? 70 : 62) : w / h < 0.9 ? 52 : 42;
+    this.camera.fov = this.mode === "walk" ? (w / h < 0.9 ? 70 : 62) : w / h < 0.9 ? 54 : 46;
     this.camera.updateProjectionMatrix();
   }
 

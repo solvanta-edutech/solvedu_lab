@@ -16,7 +16,8 @@ export type CardKey =
   | "vessel"
   | "observations"
   | "notebook"
-  | "green";
+  | "green"
+  | "help";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -45,7 +46,7 @@ export class Immersive {
     document.addEventListener("keydown", (e) => {
       const t = e.target as HTMLElement | null;
       if (t?.closest?.("input, textarea, select")) return;
-      if (e.key === "Tab" || e.key.toLowerCase() === "i") {
+      if (e.key === "Tab") {
         e.preventDefault();
         if (document.pointerLockElement) document.exitPointerLock();
         document.body.classList.toggle("backpack");
@@ -70,8 +71,8 @@ export class Immersive {
     let html = "";
     if (!fine) html = walking ? "Drag to look · stick to move · look at something to use it" : "Tap to pick up and use · hold the burette tap to let it run";
     else if (walking)
-      html = (locked ? k("Esc", "free the mouse") : k("Click", "look around")) + k("WASD", "move") + k("E", "use") + k("F", "inspect") + k("Tab", "backpack");
-    else html = k("Click", "pick up · pour · use") + k("Hold", "burette tap to run") + k("Tab", "backpack") + k("Q", "step back");
+      html = (locked ? k("Esc", "free the mouse") : k("Click", "look around")) + k("WASD", "move") + k("E", "use") + k("F", "inspect") + k("Tab", "backpack") + k("I", "inventory");
+    else html = k("Click", "pick up · pour · use") + k("Hold", "burette tap to run") + k("I", "inventory") + k("Tab", "backpack") + k("F", "focus");
     if (html === this.hintText) return;
     this.hintText = html;
     $("keys").innerHTML = html;

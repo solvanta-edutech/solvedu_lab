@@ -8,16 +8,59 @@
   </head>
   <body>
     <header class="top">
-      <div class="brand"><span class="logo">⚗</span> EduLabs <span class="sub">Chemistry Bench · v0.14</span></div>
+      <div class="brand"><span class="logo">⚗</span> EduLabs <span class="sub">Chemistry Bench · v0.17</span></div>
       <div class="mode" role="group" aria-label="Mode">
         <button class="on" aria-pressed="true">Practice</button>
         <button disabled title="Coming next: timed tests set by the teacher">Test (soon)</button>
       </div>
     </header>
     <main class="app">
+      <header class="labbar" id="labbar">
+        <div class="lb-brand" title="EduLabs Chemistry Bench">
+          <span class="lb-logo" aria-hidden="true">⚗</span>
+          <span class="lb-name"><b>EduLabs</b><small>Chemistry Bench</small></span>
+        </div>
+        <div class="lb-workspace" id="lb-workspace" title="Current workspace">
+          <span class="lb-dot" aria-hidden="true"></span>
+          <span id="lb-workspace-text">Open Lab</span>
+        </div>
+        <nav class="lb-nav" aria-label="Laboratory">
+          <button id="lb-openlab" class="on" title="Open-ended practice: use any chemical and apparatus">Open Lab</button>
+          <button id="lb-practicals" title="WAEC guided practicals">Practicals</button>
+          <button id="lb-inventory" title="Search chemicals and equipment (I)">Inventory</button>
+          <button id="lb-walk" title="Walk around the laboratory">Walk</button>
+        </nav>
+        <div class="lb-right">
+          <div class="lb-cam" role="group" aria-label="Camera view">
+            <button data-cam="bench" class="on" title="Bench view">Bench</button>
+            <button data-cam="room" title="Room view">Room</button>
+            <button data-cam="glassware" title="Glassware close-up">Glass</button>
+            <button data-cam="overhead" title="Overhead view">Top</button>
+            <button data-cam="selected" title="Focus the selected object">Focus</button>
+          </div>
+          <button id="lb-full" class="lb-icon" title="Fullscreen" aria-label="Fullscreen">⛶</button>
+          <button id="lb-help" class="lb-icon" title="Help and settings" aria-label="Help and settings">?</button>
+        </div>
+      </header>
+      <div class="contextbar" id="contextbar" hidden>
+        <span class="ctx-swatch" id="ctx-swatch"></span>
+        <div class="ctx-text"><b id="ctx-name"></b><small id="ctx-meta"></small></div>
+        <div class="ctx-actions" id="ctx-actions"></div>
+        <button class="ctx-x" id="ctx-x" aria-label="Clear selection">✕</button>
+      </div>
       <section id="stage" aria-label="3D lab. Tap a bottle, then tap the beaker or conical flask. Tap the burette tap for a drop, or the burette tube to read it at eye level. Press Walk around to visit the stockroom and equipment store."></section>
       <aside class="panel" id="panel" aria-label="Lab controls">
         <div class="card-head"><h2 id="card-title"></h2><button id="card-x" class="card-x" aria-label="Close">✕</button></div>
+        <section data-card="help" data-title="Help and settings">
+          <h2>Help and settings</h2>
+          <p class="small"><b>Move around the bench.</b> Drag to orbit, scroll or pinch to zoom. Use the Bench, Room, Glass and Top buttons for a known view, or Focus to close in on the selected bottle.</p>
+          <p class="small"><b>Use equipment.</b> Click a bottle to select it, then click the beaker or flask to pour. Pick up a pipette or cylinder, fill it, then click a vessel. Hold the burette tap to run it; click the tube to read it at eye level.</p>
+          <p class="small"><b>Walk.</b> Choose Walk, drag to look, and use WASD or the arrow keys. Tap the floor to walk there; click a bottle or apparatus to inspect or collect it.</p>
+          <p class="small"><b>Keyboard.</b> Tab opens the backpack, I opens Inventory, F focuses the selected object, [ and ] turn it, Esc closes a card.</p>
+          <div class="settings-row"><label><input type="checkbox" id="set-hints" checked /> Show control hints</label></div>
+          <div class="settings-row"><label><input type="checkbox" id="set-motion" checked /> Animate cards and camera</label></div>
+          <p class="muted small">This is a school simulation. Teacher values remain the reference.</p>
+        </section>
         <section data-card="safety" data-title="Safety">
           <h2>0 · Safety first</h2>
           <div id="ppe" class="ppe" role="group" aria-label="Personal protective equipment">
