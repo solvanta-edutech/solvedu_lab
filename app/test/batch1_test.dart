@@ -42,7 +42,7 @@ void main() {
       addItem(v, item('hcl01'), 1);
       addItem(v, item('hcl01'), 1);
       run(v, .5, 1);
-      expect(readings(v).colourLabel, 'pink');
+      expect(readings(v).colourLabel, 'faint pink');
       addItem(v, item('hcl01'), 2);
       run(v, .5, 2);
       expect(pH(v), inInclusiveRange(6.5, 8.2));

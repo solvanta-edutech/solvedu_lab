@@ -446,6 +446,12 @@
         "label": "colourless"
       },
       {
+        "maxPH": 10.0,
+        "color": "#f2a9cb",
+        "alpha": 0.45,
+        "label": "faint pink"
+      },
+      {
         "maxPH": 99,
         "color": "#e0389b",
         "alpha": 0.75,

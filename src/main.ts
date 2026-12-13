@@ -7,6 +7,10 @@ import { Recorder } from "./engine/recorder";
 import type { Item, ReactionData, Vessel } from "./engine/types";
 import { PRACTICALS, stepContext, type TaskFlags } from "./features/practicals";
 import { GREEN_TIPS, INFO_TEXT, type GreenTally, type PPEKey } from "./features/safety";
+import { canHandle } from "./features/lab_policy";
+import { canAccept } from "./engine/transfer";
+import { TitrationExperiment } from "./features/titration";
+import { TitrationPanel } from "./ui/titration";
 import { assetUrl, isFlammable, portionMassG, recordFor, withInventory } from "./data/inventory";
 import { InstrumentPanel } from "./ui/instruments";
 import { instrumentSpecs } from "./engine/instruments";
@@ -37,6 +41,9 @@ const recorder = new Recorder();
 const eventLogs = new Map<VesselId, EventLog>(Object.keys(vessels).map((id) => [id as VesselId, new EventLog()]));
 let selected: string | null = null;
 let t = 0;
+/** Guided HCl/NaOH practical; created once the bench and panels exist. */
+let titrationExperiment: TitrationExperiment | null = null;
+let titrationPanel: TitrationPanel | null = null;
 
 /** UI/system notes go through here; chemistry notes are raised by the engine itself. */
 const note = (text: string, kind: "info" | "warning" | "test" = "info", ruleId = "action.ui") =>
@@ -46,7 +53,6 @@ const note = (text: string, kind: "info" | "warning" | "test" = "info", ruleId =
 const ppe: Record<PPEKey, boolean> = { goggles: false, coat: false, gloves: false };
 let safetySlips = 0;
 let burnerOn = false;
-let coatWarned = false;
 const green: GreenTally = { liquidMl: 0, portions: 0, drops: 0, wasteMl: 0, wasteSolids: 0 };
 const undoStack: { id: VesselId; vessel: Vessel; green: GreenTally }[] = [];
 
@@ -82,39 +88,97 @@ function afterPour(item: Item, ok: boolean) {
   else if (item.kind === "indicator") green.drops++;
   else green.liquidMl += item.dispense.volumeMl;
 
-  if (item.hazard && !ppe.goggles) {
-    safetySlips++;
-    note(`Safety: you handled ${item.name} without goggles. In a real lab, put goggles on before opening any bottle.`, "warning");
-    recorder.log(t, "ppe-missing", { item: item.id, missing: "goggles" });
-  } else if (item.hazard && /Corrosive/.test(item.hazard) && !ppe.gloves) {
-    note(`Tip: gloves protect your skin from corrosive ${item.name}.`);
-  }
-  if (!ppe.coat && !coatWarned) {
-    coatWarned = true;
-    note("Tip: a buttoned lab coat protects your clothes and skin from splashes.");
-  }
   renderPPE();
   renderGreen();
 }
 
 function disposeAndReset() {
-  if (vessel.volumeMl > 0 || hasSolids(vessel)) {
+  const disposedMl = vessel.volumeMl;
+  if (disposedMl > 0 || hasSolids(vessel)) {
     snapshot();
-    green.wasteMl += vessel.volumeMl;
+    green.wasteMl += disposedMl;
     if (hasSolids(vessel)) green.wasteSolids++;
   }
-  const hadContents = vessel.volumeMl > 0 || hasSolids(vessel);
+  const hadContents = disposedMl > 0 || hasSolids(vessel);
   vessels[activeId] = createVessel(250);
   vessel = vessels[activeId];
+  if (activeId === "flask") titrationExperiment?.onFlaskReset();
   if (hadContents)
     note(
       activeId !== "beaker"
         ? `The ${vesselName(activeId)} was emptied into the labelled waste container, rinsed with distilled water and is ready to use again.`
         : "Beaker emptied into the labelled waste container (never down the sink for metal salts). Fresh beaker ready.",
     );
-  recorder.log(t, "reset");
-  task.startIdx = recorder.events.length;
+  // The mixture is gone, so chemistry-derived practical flags no longer describe the vessel.
+  Object.assign(task, { flags: {}, complete: false, startIdx: recorder.events.length });
+  recorder.log(t, "reset", { scope: "vessel", vessel: activeId, disposedMl });
   renderGreen();
+  renderTask();
+}
+
+/**
+ * Reset the whole experiment: fresh vessels, an empty burette, cleared readings and a
+ * cleared practical checklist. Stock and collected apparatus are deliberately kept.
+ * Liquids are accounted for in the waste tally, so nothing simply disappears.
+ */
+function resetExperiment() {
+  if (scene.busy) {
+    hud.flash("Wait for the current action to finish.");
+    return;
+  }
+  clearInterval(flowTimer);
+  flowTimer = 0;
+  if (cylFill) {
+    clearInterval(cylFill.timer);
+    cylFill = null;
+  }
+  if (held) putDown();
+
+  let disposedMl = 0;
+  let disposedSolids = 0;
+  for (const id of Object.keys(vessels) as VesselId[]) {
+    const v = vessels[id];
+    disposedMl += v.volumeMl;
+    if (hasSolids(v)) disposedSolids++;
+    vessels[id] = createVessel(id === "beaker" || id === "flask" ? 250 : sepData.testTubeMl);
+  }
+  green.wasteMl += disposedMl;
+  green.wasteSolids += disposedSolids;
+  green.liquidMl = 0;
+  green.portions = 0;
+  green.drops = 0;
+  vessel = vessels[activeId];
+
+  undoStack.length = 0;
+  instruments.resetExperiment();
+  titrationExperiment?.reset();
+  $<HTMLInputElement>("tit-avg").value = "";
+  $<HTMLInputElement>("tit-hcl").value = "";
+  $("tit-report").innerHTML = "";
+  Object.assign(task, { flags: {}, complete: false, startIdx: recorder.events.length });
+  panel.resetObs();
+  panel.setVesselName(vesselName(activeId));
+  instruments.setTarget(vesselName(activeId));
+  scene.setActiveVessel(activeId);
+  $("readpop").hidden = true;
+  renderUndo();
+  renderGreen();
+  renderTask();
+  renderHeating();
+  renderSeparation();
+  renderTubes();
+  recorder.log(t, "reset", {
+    scope: "experiment",
+    keptApparatus: true,
+    keptStock: true,
+    disposedMl: Math.round(disposedMl * 100) / 100,
+    disposedSolids,
+  });
+  note(
+    disposedMl > 0
+      ? `Experiment reset: ${disposedMl.toFixed(1)} cm³ of solutions sent to the waste container, fresh vessels and an empty burette. Apparatus and stock are unchanged.`
+      : "Experiment reset: fresh vessels and an empty burette. Apparatus and stock are unchanged.",
+  );
 }
 
 /** Pipettes and cylinders you can pick up at the bench, and their place in the instrument set. */
@@ -158,6 +222,25 @@ function renderPPE() {
     ` <span class="muted">Safety slips: ${safetySlips}</span>`;
 }
 
+/**
+ * Safety gate for every chemical-handling action. It must run *before* a pour or
+ * delivery starts; the old code only warned after the chemical had already moved.
+ * Returns a message when the action is blocked, or null when it may go ahead.
+ */
+function guardChemical(item: Item | undefined, action: string, opts: { full?: boolean } = {}): string | null {
+  if (!item) return null;
+  const check = canHandle(ppe, item, opts);
+  if (check.ok) return null;
+  safetySlips++;
+  note(`Stopped: ${check.message}`, "warning");
+  recorder.log(t, "ppe-missing", { item: item.id, action, missing: check.missing, blocked: true });
+  ui.toast(check.message, "warning");
+  hud.flash("PPE required");
+  ui.open("safety");
+  renderPPE();
+  return check.message;
+}
+
 function renderGreen() {
   const parts = [`${green.liquidMl} mL of solution`];
   if (green.portions) parts.push(`${green.portions} solid portion${green.portions > 1 ? "s" : ""}`);
@@ -183,9 +266,32 @@ function showInfo(key: InfoKey) {
 const task: { id: string; startIdx: number; flags: TaskFlags; complete: boolean } = { id: "", startIdx: 0, flags: {}, complete: false };
 
 function chooseTask(id: string) {
+  const previous = task.id;
+  const changed = previous !== id;
+  taskSel.value = id;
   Object.assign(task, { id, startIdx: recorder.events.length, flags: {}, complete: false });
   recorder.log(t, "practical", { id });
   if (id && vessel.volumeMl > 0) note("Tip: press “Dispose & new beaker” to start this practical with a clean beaker.");
+  if (id === "tit") {
+    if (changed) {
+      instruments.clearResults();
+      titrationExperiment?.reset();
+    }
+    // The acid is the teacher's unlabelled bottle: do not expose the 0.1 M stock label.
+    if (selected === "hcl01") {
+      selected = null;
+      scene.setSelected(null);
+      panel.setSelected(null);
+    }
+    scene.setBottleHidden("hcl01", true);
+    scene.setTeacherBottle(true);
+    panel.maskTeacherAcid(true);
+    ui.open("titration");
+  } else if (previous === "tit") {
+    scene.setBottleHidden("hcl01", false);
+    scene.setTeacherBottle(false);
+    panel.maskTeacherAcid(false);
+  }
   renderTask();
 }
 
@@ -200,6 +306,7 @@ function tickTask() {
   if (r.solids.precipitate > 1e-5) f.precip = true;
   if (r.solids.cu > 1e-4) f.copper = true;
   if (vessel.indicators.includes("methyl-orange") && r.hasLiquid && /^(orange|red)/.test(r.colourLabel)) f.moEnd = true;
+  if (task.id === "tit" && titrationExperiment) f.titrationComplete = titrationExperiment.complete;
   renderTask();
 }
 
@@ -255,6 +362,17 @@ recorder.extra = () => ({
   safetySlips,
   green: { ...green },
   practical: task.id ? { id: task.id, complete: task.complete } : null,
+});
+
+/** Every action event carries the same lab context, so a teacher can reconstruct a mistake. */
+recorder.context = () => ({
+  stage: task.id || "free",
+  ppe: { ...ppe },
+  safetySlips,
+  activeVessel: activeId,
+  volumes: Object.fromEntries(
+    (Object.keys(vessels) as VesselId[]).map((id) => [id, Math.round(vessels[id].volumeMl * 100) / 100]),
+  ),
 });
 
 /** Stage 6: the ticked chemistry event streams (one per vessel), for replay and review. */
@@ -642,6 +760,14 @@ function renderTray() {
 
 const select = (id: string) => {
   if (scene.busy) return;
+  if (task.id === "tit" && id === "hcl01") {
+    note(
+      "The acid for this practical is the teacher's unlabelled bottle. Use the Pipette acid action in the Titration card; the 0.1 M bottle is not the unknown.",
+      "warning",
+    );
+    ui.open("titration");
+    return;
+  }
   // Tapping the selected reagent again keeps it selected, so repeat pours are one tap on "Add".
   if (selected === id) return;
   const item = items.find((i) => i.id === id);
@@ -692,12 +818,24 @@ const add = async () => {
     renderPPE();
     return;
   }
+  const blocked = guardChemical(item, "pour");
+  if (blocked) {
+    recorder.log(t, "pour", { item: item.id, volumeMl: item.dispense.volumeMl, accepted: false, blocked: true, reason: blocked });
+    return;
+  }
+  const volumeBefore = vessel.volumeMl;
   panel.setBusy(true);
   snapshot();
   await scene.pour(item, () => {
     const mass = hasInstrument("balance") ? portionMassG(item) : null;
     const ok = addItem(vessel, item, data, t, mass !== null ? { shown: `${set.balance.reading(mass)!.toFixed(2)} g on the balance` } : {});
-    recorder.log(t, ok ? "pour" : "warning", { item: item.id, volumeMl: item.dispense.volumeMl, accepted: ok });
+    recorder.log(t, ok ? "pour" : "warning", {
+      item: item.id,
+      volumeMl: item.dispense.volumeMl,
+      accepted: ok,
+      volumeBefore,
+      volumeAfter: vessel.volumeMl,
+    });
     afterPour(item, ok);
   }, activeId);
   panel.setBusy(false);
@@ -712,6 +850,11 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
     renderPPE();
     return false;
   }
+  const blocked = guardChemical(item, how);
+  if (blocked) {
+    recorder.log(t, "warning", { item: item.id, how, volumeMl: trueCm3, accepted: false, blocked: true, reason: blocked });
+    return false;
+  }
   if (how === "burette") {
     if (!scene.flaskUnderBurette) {
       note("The flask is not under the burette. Put it back on the bench or the hot plate under the burette first.", "warning");
@@ -720,29 +863,100 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
     // The burette always delivers into the conical flask clamped under it.
     if (activeId !== "flask") setActive("flask");
     const into = vessels.flask;
-    const land = () => {
-      const ok = addVolume(into, item, trueCm3, data, t, { quiet: true });
-      if (ok) green.liquidMl += trueCm3;
-    };
-    if (trueCm3 < 0.2) scene.buretteDrop(item.color, land);
-    else {
-      scene.buretteRun(item.color, trueCm3 / set.burette.spec.flowCm3PerS);
-      land();
+    // Capacity is checked *before* the animation. If it fails, the caller (the panel)
+    // or the refund below puts the liquid back: a refused transfer must conserve volume.
+    const check = canAccept(into, trueCm3, "conical flask");
+    if (!check.ok) {
+      set.burette.refund(trueCm3);
+      note(check.message, "warning");
+      recorder.log(t, "warning", {
+        item: item.id,
+        how,
+        volumeMl: trueCm3,
+        accepted: false,
+        reason: "overflow",
+        volumeBefore: into.volumeMl,
+        volumeAfter: into.volumeMl,
+        headroomMl: check.roomMl,
+      });
+      return false;
     }
-    return true;
+    const volumeBefore = into.volumeMl;
+    // Air in the jet is delivered before the liquid: subtract it from the volume that
+    // actually reaches the flask, so the recorded titre (scale) is realistically high.
+    const airCm3 = task.id === "tit" ? titrationExperiment?.takeBubble(trueCm3) ?? 0 : 0;
+    const chemicalCm3 = Math.max(0, trueCm3 - airCm3);
+    const land = (): boolean => {
+      const ok = addVolume(into, item, chemicalCm3, data, t, { quiet: true });
+      if (ok) {
+        green.liquidMl += chemicalCm3;
+        recorder.log(t, "transfer", {
+          item: item.id,
+          how,
+          volumeMl: trueCm3,
+          deliveredMl: chemicalCm3,
+          airCm3,
+          volumeBefore,
+          volumeAfter: into.volumeMl,
+          accepted: true,
+        });
+      } else {
+        set.burette.refund(trueCm3);
+        note("The conical flask refused the liquid. The burette volume was put back; nothing was lost.", "warning");
+        recorder.log(t, "warning", {
+          item: item.id,
+          how,
+          volumeMl: trueCm3,
+          accepted: false,
+          reason: "delivery-refused",
+          volumeBefore,
+          volumeAfter: into.volumeMl,
+        });
+      }
+      return ok;
+    };
+    if (trueCm3 < 0.2) {
+      scene.buretteDrop(item.color, land);
+      if (task.id === "tit") titrationExperiment?.noteSwirl();
+      return true;
+    }
+    scene.buretteRun(item.color, trueCm3 / set.burette.spec.flowCm3PerS);
+    if (task.id === "tit") titrationExperiment?.noteSwirl();
+    return land();
   }
   if (!haveVessel(activeId)) {
     note("Collect a beaker or conical flask from the equipment store to measure into.", "warning");
     return false;
   }
-  if (vessel.volumeMl + trueCm3 > vessel.capacityMl) {
-    note(`The ${vesselName(activeId)} would overflow. Nothing was added.`, "warning");
+  const check = canAccept(vessel, trueCm3, vesselName(activeId));
+  if (!check.ok) {
+    note(check.message, "warning");
+    recorder.log(t, "warning", {
+      item: item.id,
+      how,
+      volumeMl: trueCm3,
+      accepted: false,
+      reason: "overflow",
+      volumeBefore: vessel.volumeMl,
+      volumeAfter: vessel.volumeMl,
+      headroomMl: check.roomMl,
+    });
     return false;
   }
   snapshot();
   const into = vessel;
+  const volumeBefore = into.volumeMl;
   void scene.deliverWith(how, activeId, item.color).then(() => {
     const ok = addVolume(into, item, trueCm3, data, t, { shown });
+    recorder.log(t, ok ? "transfer" : "warning", {
+      item: item.id,
+      how,
+      volumeMl: trueCm3,
+      volumeBefore,
+      volumeAfter: into.volumeMl,
+      accepted: ok,
+      ...(ok ? {} : { reason: "delivery-refused" }),
+    });
     if (into === vessel) afterPour({ ...item, dispense: { ...item.dispense, volumeMl: trueCm3 } }, ok);
   });
   return true;
@@ -755,6 +969,9 @@ const instruments = new InstrumentPanel(items, {
   log: (type, detail) => recorder.log(t, type, detail),
   note,
   fetch: () => scene.goTo("store"),
+  guard: (item, action) => guardChemical(item, action),
+  buretteHeadroom: () => vessels.flask.capacityMl - vessels.flask.volumeMl,
+  eyeLevel: () => scene.atEyeLevel,
 });
 const set = instruments.set;
 phMeter = new PhMeter(set.seed);
@@ -849,6 +1066,168 @@ scene.onWorldTake = (kind, id) => {
   hud.hideCard();
 };
 scene.onLookLock = () => ui.refreshHints();
+
+/* ---------- guided HCl/NaOH titration (real flask + real burette readings) ---------- */
+/** Fast-forward the simulation for the 30 s end-point hold. Chemistry is still stepped. */
+function advanceSimulation(seconds: number): boolean {
+  if (scene.busy) {
+    ui.toast("Wait for the current pour or run to finish before fast-forwarding.", "warning");
+    return false;
+  }
+  const steps = Math.max(1, Math.round(seconds / SIM_DT));
+  for (let i = 0; i < steps; i++) {
+    t += SIM_DT;
+    applyHeat();
+    for (const id of Object.keys(vessels) as VesselId[]) {
+      const v = vessels[id];
+      step(v, data, SIM_DT, t);
+      eventLogs.get(id)!.capture(v, Math.round(t / SIM_DT));
+    }
+  }
+  ui.toast(`Waited ${seconds} s. The solution was left to stand.`);
+  return true;
+}
+
+/** Open a printable copy of the practical report (pop-up blockers are reported, not hidden). */
+function printLabReport(html: string) {
+  const w = window.open("", "_blank");
+  if (!w) {
+    note("Allow pop-ups for this page to print the report.", "warning");
+    return;
+  }
+  w.document.write(
+    `<!doctype html><html><head><meta charset="utf-8"><title>EduLabs titration report</title>` +
+      `<style>body{font-family:system-ui,sans-serif;max-width:820px;margin:24px auto;line-height:1.45;color:#17212b}` +
+      `h2{font-size:1.25rem}h3{margin-top:1.2rem;border-bottom:1px solid #ccd;padding-bottom:2px}` +
+      `table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #99a;padding:4px 6px;text-align:center}` +
+      `th{background:#eef3f7}li{margin:3px 0}.muted{color:#667}</style></head><body>${html}` +
+      `<p class="muted">EduLabs Chemistry Bench — simulation for school practice; teacher's value is the reference.</p></body></html>`,
+  );
+  w.document.close();
+  w.focus();
+  window.setTimeout(() => w.print(), 250);
+}
+
+const acidItem = items.find((i) => i.id === "hcl01")!;
+const baseItem = items.find((i) => i.id === "naoh01")!;
+const indicatorItem = items.find((i) => i.id === "phth")!;
+/**
+ * The teacher's bottle is deliberately presented without a concentration. It uses the same
+ * real HCl chemistry as hcl01 (same chemId, same dispense), so the titration is not faked.
+ */
+const unknownAcid: Item = {
+  ...acidItem,
+  id: "hcl01-unknown",
+  name: "Hydrochloric acid, unknown concentration (teacher's bottle)",
+  label: "HCl (unknown)",
+};
+
+titrationExperiment = new TitrationExperiment(
+  {
+    acid: unknownAcid,
+    base: baseItem,
+    indicator: indicatorItem,
+    pipetteIndex: 0,
+    requiredApparatus: ["burette", "pipette25", "conical", "tile", "washbottle"],
+  },
+  {
+    set,
+    data,
+    vessel: () => vessels.flask,
+    now: () => t,
+    ppe: () => ({ ...ppe }),
+    stats: () => ({
+      safetySlips,
+      misreads: recorder.events.filter((e) => e.type === "burette-misread" || e.type === "burette-parallax").length,
+      overflows: recorder.events.filter((e) => e.type === "warning" && e.detail.reason === "overflow").length,
+      blocked: recorder.events.filter((e) => e.type === "ppe-missing" && e.detail.blocked).length,
+    }),
+    hasApparatus: (id) => collected.has(id),
+    flaskUnderBurette: () => scene.flaskUnderBurette,
+    trials: () => ({ rows: instruments.trialRows, pendingInitial: instruments.pendingInitialReading }),
+    fillBurette: () => instruments.fillWith(baseItem),
+    pipetteAcid: () => {
+      if (!haveVessel("flask")) {
+        note("Collect a conical flask from the equipment store before pipetting the acid.", "warning");
+        return false;
+      }
+      if (activeId !== "flask") setActive("flask");
+      const p = set.pipettes[0];
+      const into = vessels.flask;
+      const blocked = guardChemical(unknownAcid, "pipette");
+      if (blocked) {
+        recorder.log(t, "warning", { item: unknownAcid.id, how: "pipette", volumeMl: p.trueVolumeCm3, accepted: false, blocked: true, reason: blocked });
+        return false;
+      }
+      const check = canAccept(into, p.trueVolumeCm3, "conical flask");
+      if (!check.ok) {
+        note(check.message, "warning");
+        recorder.log(t, "warning", {
+          item: unknownAcid.id,
+          how: "pipette",
+          volumeMl: p.trueVolumeCm3,
+          accepted: false,
+          reason: "overflow",
+          volumeBefore: into.volumeMl,
+          volumeAfter: into.volumeMl,
+          headroomMl: check.roomMl,
+        });
+        return false;
+      }
+      const before = into.volumeMl;
+      snapshot();
+      // Commit the real pipette volume now; the 3D draining animation is cosmetic, so the
+      // guided checklist and the flask can never disagree about what is in the flask.
+      const ok = addVolume(into, unknownAcid, p.trueVolumeCm3, data, t, { shown: `${p.spec.recordAs} cm³ by pipette` });
+      if (!ok) {
+        recorder.log(t, "warning", { item: unknownAcid.id, how: "pipette", volumeMl: p.trueVolumeCm3, accepted: false, reason: "delivery-refused" });
+        return false;
+      }
+      green.liquidMl += p.trueVolumeCm3;
+      renderGreen();
+      recorder.log(t, "transfer", {
+        item: unknownAcid.id,
+        how: "pipette",
+        volumeMl: p.trueVolumeCm3,
+        volumeBefore: before,
+        volumeAfter: into.volumeMl,
+        accepted: true,
+      });
+      recorder.log(t, "pipette", { item: unknownAcid.id, nominal: p.spec.capacityCm3, how: "guided" });
+      void scene.deliverWith("pipette", "flask", unknownAcid.color);
+      return true;
+    },
+    addIndicatorDrop: () => {
+      if (!haveVessel("flask")) return false;
+      const ok = addItem(vessels.flask, indicatorItem, data, t);
+      if (ok) {
+        green.drops++;
+        renderGreen();
+        recorder.log(t, "indicator", { item: indicatorItem.id, drops: 1 });
+      }
+      return ok;
+    },
+    swirl: () => scene.swirl(),
+    placeFlask: () => placeVessel("flask", "bench"),
+    advance: (seconds) => advanceSimulation(seconds),
+    openMeasure: () => ui.open("instruments"),
+    openStore: () => scene.goTo("store"),
+    openSafety: () => ui.open("safety"),
+    resetExperiment: () => resetExperiment(),
+    print: (html) => printLabReport(html),
+    say: (text, kind) => ui.toast(text, kind),
+    log: (type, detail) => recorder.log(t, type, detail),
+  },
+);
+titrationPanel = new TitrationPanel(titrationExperiment, {
+  say: (text, kind) => ui.toast(text, kind),
+  openMeasure: () => ui.open("instruments"),
+});
+titrationPanel.render();
+// Opening the Titration card from the dock is an explicit start of the guided practical.
+ui.onOpen = (key) => {
+  if (key === "titration" && task.id !== "tit") chooseTask("tit");
+};
 
 /* ---------- hands-on bench: titrate by handling the equipment, not buttons ----------
  * Tap a bottle to pick it up, then tap glassware to pour, or the burette to fill it.
@@ -961,7 +1340,9 @@ scene.benchTap = (bt) => {
         if (held.load) ui.toast("Run the pipette into a flask before filling it again.", "warning");
         else if (it.kind !== "liquid") ui.toast(`${it.name} is not a solution: it cannot be pipetted.`, "warning");
         else if (it.shelf === "stock" && !onTray(it.id)) ui.toast("Carry this bottle to your bench tray first.", "warning");
-        else {
+        else if (guardChemical(it, "pipette-fill")) {
+          /* blocked before the pipette is filled */
+        } else {
           held.load = it;
           recorder.log(t, "pipette-fill", { item: it.id, tool: held.tool });
           ui.toast(`Pipette filled with ${it.name} using the filler; bottom of the meniscus on the line.`);
@@ -1048,6 +1429,7 @@ scene.benchHold = (bt, down) => {
     const c = set.cylinders[held.idx];
     if (down) {
       const it = itemOf(bt.id)!;
+      if (guardChemical(it, "cylinder-fill")) return;
       const fillTime = 4; // seconds to fill the cylinder to its top mark
       cylFill = { item: it, t0: performance.now(), ml: 0, timer: 0 };
       cylFill.timer = window.setInterval(() => {
@@ -1137,7 +1519,7 @@ scene.onPlace = (room, mode) => {
 renderTray();
 // Test hook (headless checks only): ?debug exposes the scene.
 if (new URLSearchParams(location.search).has("debug"))
-  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments } });
+  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task } });
 
 const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -1196,6 +1578,7 @@ for (const [id, p] of Object.entries(PRACTICALS)) {
 }
 taskSel.addEventListener("change", () => chooseTask(taskSel.value));
 $("undo").addEventListener("click", undo);
+$("reset-experiment").addEventListener("click", resetExperiment);
 window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target instanceof HTMLTextAreaElement)) {
     e.preventDefault();
@@ -1273,6 +1656,8 @@ function loop(now: number) {
   if (uiAcc > 0.2) {
     uiAcc = 0;
     panel.update(r, vessel.observations);
+    titrationExperiment?.tick();
+    titrationPanel?.render();
     const th = set.thermometer.reading(r.tempC);
     $("r-temp").textContent = !hasInstrument("thermometer")
       ? "no thermometer (equipment store)"

@@ -916,6 +916,7 @@ const labNoReaction = <(String, String)>[
 const labIndicators = <String, List<IndicatorRange>>{
   'phenolphthalein': [
     IndicatorRange(8.2, 0xFFFFFFFF, 0, 'colourless'),
+    IndicatorRange(10.0, 0xFFF2A9CB, 0.45, 'faint pink'),
     IndicatorRange(99, 0xFFE0389B, 0.75, 'pink'),
   ],
   'methyl-orange': [

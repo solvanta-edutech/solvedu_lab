@@ -165,6 +165,24 @@ export class Panel {
     b.textContent = on ? "↩ Back to the bench view" : "🔍 Read the label on the bottle";
   }
 
+  /**
+   * During the guided titration the acid is the teacher's bottle: replace the known
+   * "HCl 0.1 M" chip so the concentration is not leaked before the student finds it.
+   */
+  maskTeacherAcid(on: boolean) {
+    const chip = document.querySelector<HTMLButtonElement>('#shelf .chip[data-id="hcl01"]');
+    if (!chip) return;
+    if (on) {
+      if (!chip.dataset.originalHtml) chip.dataset.originalHtml = chip.innerHTML;
+      chip.innerHTML = '<span class="swatch" style="background:#e8f2fb"></span>HCl (unknown)';
+      chip.title = "Teacher's bottle: concentration unknown";
+    } else if (chip.dataset.originalHtml) {
+      chip.innerHTML = chip.dataset.originalHtml;
+      delete chip.dataset.originalHtml;
+      chip.removeAttribute("title");
+    }
+  }
+
   /** Mark the stockroom bottles that are standing on your bench tray. */
   markOnBench(ids: string[]) {
     document.querySelectorAll<HTMLButtonElement>("#stock-list .chip").forEach((b) => b.classList.toggle("onbench", ids.includes(b.dataset.id!)));

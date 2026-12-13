@@ -231,7 +231,7 @@
     },
     {
       "id": "phph-transition",
-      "description": "phenolphthalein at pH 8.35 is a half-and-half pink, not either endpoint",
+      "description": "phenolphthalein at pH 8.35 is a weak faint-pink tint, not either endpoint",
       "setup": {
         "volumeMl": 50,
         "tempC": 25,
@@ -248,9 +248,9 @@
           "OH-": 1.11936e-7
         },
         "settled": {},
-        "colourLabel": "pink",
-        "liquidColor": "#e6b1db",
-        "liquidAlpha": 0.4874998343449093
+        "colourLabel": "faint pink",
+        "liquidColor": "#e7e3f4",
+        "liquidAlpha": 0.35
       }
     },
     {

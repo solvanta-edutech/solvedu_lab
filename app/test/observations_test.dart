@@ -205,15 +205,24 @@ void main() {
       expect(_dist(hex(3.0), hex(5.0)), greaterThan(80)); // …but the colour really does change
     });
 
-    test('shows a half-and-half colour mid-transition, not either endpoint', () {
+    test('shows a weak faint-pink tint mid-transition, not either endpoint', () {
       final base = readings(atPH(8.35)).liquidColor;
-      final partial = readings(atPH(8.35, ['phenolphthalein'])).liquidColor;
+      final partial = readings(atPH(8.35, ['phenolphthalein']));
       final full = readings(atPH(11, ['phenolphthalein'])).liquidColor;
-      expect(partial, isNot(base));
-      expect(partial, isNot(full));
-      // Alpha interpolates too: 0 → 0.75 across the ±0.5 pH band, at w = 0.65.
-      expect(readings(atPH(8.35, ['phenolphthalein'])).liquidAlpha,
-          closeTo(0.4875, 1e-6));
+      expect(partial.liquidColor, isNot(base));
+      expect(partial.liquidColor, isNot(full));
+      expect(partial.colourLabel, 'faint pink');
+      expect(partial.liquidAlpha, closeTo(0.35, 1e-6));
+    });
+
+    test('changes from colourless to faint pink at 8.2 and deep pink at 10.0',
+        () {
+      String label(double p) =>
+          readings(atPH(p, ['phenolphthalein'])).colourLabel;
+      expect(label(8.2), 'colourless');
+      expect(label(8.21), 'faint pink');
+      expect(label(10), 'faint pink');
+      expect(label(10.01), 'pink');
     });
 
     test('leaves the solution colour untouched below the transition', () {

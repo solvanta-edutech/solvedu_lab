@@ -203,6 +203,8 @@ export class LabScene {
   private pointer = new THREE.Vector2();
   private bottles = new Map<string, THREE.Group>();
   private homes = new Map<string, THREE.Vector3>();
+  /** A plain bottle for a practical that supplies an unidentified reagent (e.g. the teacher's acid). */
+  private teacherBottle?: THREE.Group;
   private selectedId: string | null = null;
   private beaker!: THREE.Group;
   private liquid!: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
@@ -549,6 +551,45 @@ export class LabScene {
     return this.stockIds.has(id);
   }
 
+  /** Hide/show a bench-shelf bottle without removing it from the inventory. */
+  setBottleHidden(id: string, hidden: boolean) {
+    const g = this.bottles.get(id);
+    if (g) g.visible = !hidden;
+  }
+
+  /**
+   * Show the teacher's unlabelled bottle in the slot normally used by the known acid.
+   * Its concentration is not on the label; the practical card is the only source of the aim.
+   */
+  setTeacherBottle(show: boolean) {
+    if (!this.teacherBottle) {
+      const h = 0.5;
+      const r = 0.17;
+      const g = new THREE.Group();
+      const glass = new THREE.MeshStandardMaterial({ color: "#e8f2fb", transparent: true, opacity: 0.85, roughness: 0.25 });
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 28), glass);
+      body.position.y = h / 2;
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.15, 0.1, 20), glass);
+      neck.position.y = h + 0.05;
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.075, 0.075, 0.07, 20),
+        new THREE.MeshStandardMaterial({ color: "#1f2d3a" }),
+      );
+      cap.position.y = h + 0.13;
+      const label = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.32, 0.13),
+        new THREE.MeshBasicMaterial({ map: labelTexture("HCl (unknown)") }),
+      );
+      label.position.set(0, h * 0.45, r + 0.012);
+      g.add(body, neck, cap, label);
+      g.position.copy(this.homes.get("hcl01") ?? new THREE.Vector3(-1.84, 0.5, -1.0));
+      g.visible = false;
+      this.teacherBottle = g;
+      this.root.add(g);
+    }
+    this.teacherBottle.visible = show;
+  }
+
   /** Screen position (CSS px within the canvas) of a stockroom bottle or apparatus, for tests. */
   screenOf(id: string): { x: number; y: number } | null {
     const o = this.world.stockBottles.get(id) ?? this.world.apparatus.get(id);
@@ -822,6 +863,11 @@ export class LabScene {
 
   buretteRun(color: string, seconds: number) {
     this.rig.run(color, seconds);
+    this.rig.swirlFlask();
+  }
+
+  /** Deliberate swirl of the conical flask (the guided practical asks for one after each addition). */
+  swirl() {
     this.rig.swirlFlask();
   }
 

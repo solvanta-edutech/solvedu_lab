@@ -33,6 +33,38 @@
           <h2>Practical</h2>
           <select id="task" aria-label="Choose a guided practical"><option value="">Free practice</option></select>
           <div id="task-body"></div>
+          <div class="row"><button id="reset-experiment" class="link">↺ Reset experiment</button></div>
+        </section>
+        <section id="titration" data-card="titration" data-title="Titration">
+          <h2>HCl–NaOH titration <span class="zone">WASSCE practical</span></h2>
+          <div class="inst-row">
+            <label class="small">Assistant
+              <select id="tit-mode" aria-label="Assistant mode">
+                <option value="guided">Guided</option>
+                <option value="practice">Practice</option>
+                <option value="exam">Examination</option>
+              </select>
+            </label>
+            <button id="tit-measure" class="link">Open Measure card</button>
+          </div>
+          <p id="tit-progress" class="small"></p>
+          <p id="tit-title" class="aim"></p>
+          <p id="tit-aim" class="hint"></p>
+          <ol id="tit-steps" class="steps"></ol>
+          <p id="tit-hint" class="hint"></p>
+          <div id="tit-actions" class="row" role="group" aria-label="Titration actions"></div>
+          <dl id="tit-status" class="readings"></dl>
+          <div class="inst-row">
+            <label class="small">Average titre / cm³ <input id="tit-avg" inputmode="decimal" placeholder="25.00" /></label>
+            <label class="small">c(HCl) / mol dm⁻³ <input id="tit-hcl" inputmode="decimal" placeholder="0.1000" /></label>
+            <button id="tit-check">Check calculation</button>
+          </div>
+          <p id="tit-calc-msg" class="hint" aria-live="polite"></p>
+          <div class="row">
+            <button id="tit-finish" class="primary">Finish and assess</button>
+            <button id="tit-print" disabled>Print report</button>
+          </div>
+          <div id="tit-report"></div>
         </section>
         <section data-card="reagent" data-title="Reagents">
           <h2>1 · Choose a reagent <span class="zone">wet zone</span></h2>
@@ -188,6 +220,7 @@
       <nav class="dock" id="dock" aria-label="Lab tools">
         <button data-open="reagent" title="Reagents on your bench">🧪<span>Reagents</span></button>
         <button data-open="instruments" title="Pipettes, cylinders and burette">📏<span>Measure</span></button>
+        <button data-open="titration" title="Guided HCl/NaOH titration with assistant, results and assessment">⚗️<span>Titrate</span></button>
         <button data-open="heating" title="Hot plate, Bunsen burner and water bath">🔥<span>Heat</span></button>
         <button data-open="meters" title="pH, conductivity, colorimeter and stopwatch">📟<span>Meters</span></button>
         <button data-open="separation" title="Test tubes, filtration, centrifuge, funnel and distillation">⚗️<span>Separate</span></button>

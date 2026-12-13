@@ -12,6 +12,7 @@ export type CardKey =
   | "heating"
   | "meters"
   | "separation"
+  | "titration"
   | "vessel"
   | "observations"
   | "notebook"
@@ -21,6 +22,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 export class Immersive {
   current: CardKey | null = null;
+  /** Called after a card opens (used to start the guided practical from its card). */
+  onOpen: (key: CardKey) => void = () => {};
   private toastTimer = 0;
   private panel = $("panel");
 
@@ -94,6 +97,7 @@ export class Immersive {
     // The scene's own info card and a tool card should not sit on top of each other.
     const info = document.getElementById("hud-card");
     if (info) info.hidden = true;
+    this.onOpen(key);
   }
 
   close() {

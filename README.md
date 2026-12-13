@@ -148,6 +148,67 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.16: guided WASSCE HCl/NaOH titration
+
+The first full guided practical is the WASSCE titration: an unknown hydrochloric acid against standard
+0.100 mol/dm³ sodium hydroxide, with phenolphthalein and the real glassware. It runs through stages A–I
+on the bench and is not a scripted animation: the titre comes from the acid actually delivered.
+
+- **Unknown acid.** The teacher's bottle is labelled only “HCl (unknown)” while the practical is active.
+  The known 0.100 mol/dm³ bottle is hidden, and its reagent chip is masked so the concentration cannot
+  leak through the safety sheet. The acid is a real clone of the HCl chemistry with its concentration
+  hidden in the label; `molarity()` reads the dispensed solution, not the bottle name.
+- **Safety and preparation.** Goggles, lab coat and gloves are required before any hazardous handling.
+  The practical refuses to fill the burette or pipette until the PPE check passes, and explains why.
+  A pipette cannot be used without its filler; mouth pipetting is never offered.
+- **Apparatus and readings.** The burette must be inspected, clamped, rinsed, filled and cleared of air
+  before the initial reading. Readings are taken at eye level: a reading attempted away from the
+  meniscus is rejected with a parallax explanation, and the learner is asked to align the eye first.
+  Air bubbles account for a 0.30 cm³ loss on the first delivery until the jet is cleared, while the
+  recorded burette volume stays high.
+- **Indicator and endpoint.** Phenolphthalein is colourless up to pH 8.2, faint pink from 8.2 to 10.0,
+  and deep pink above 10.0. The endpoint is the first faint pink that survives 30 seconds; the status
+  line shows a live “hold N s more” countdown. A deep-pink overshoot is recorded honestly and
+  penalised, not hidden.
+- **Trials and calculation.** The first titre is marked rough. Two accurate trials within
+  0.10 cm³ are needed before the calculation stage; non-concordant titres do not advance it. The
+  learner enters the average and c(HCl), checked against the real data with C₁V₁ = C₂V₂. The report
+  can be exported as a plain-text lab report.
+- **Assessment.** A /100 result lists marks earned and lost, deductions, mistakes, improvements and the
+  next experiment. Scientifically valid alternative answers are not penalised just for differing from
+  one expected string.
+- **Assistant modes.** Guided, Practice and Examination are selectable. Guided shows the next action and
+  hints; Practice hides the step-by-step prompts; Examination hides hints and defers calculation
+  feedback until the report is finished.
+- **Reset.** Reset clears the experiment, vessels, readings, practical flags and undo history, and
+  disposes of the liquids to waste. It keeps collected apparatus, stock, inventory and the assessment.
+- **Event log.** Every action records its stage, apparatus, chemical, quantity, previous and current
+  volume, safety result, success, error/warning and timestamp, so a session can be replayed and marked.
+
+The acceptance suite covers the named cases: correct experiment, missing PPE, incorrect reading,
+parallax, pipette without filler, overshoot, overflow, repeatability, chemical accuracy and reset.
+
+| Acceptance case | Test |
+|---|---|
+| Correct experiment | `tests/titration_model.test.ts` — reaches the real phenolphthalein end point, confirms 30 s, and records a titre |
+| Missing PPE | `tests/titration_model.test.ts` — refuses to fill the burette or pipette acid while PPE is incomplete |
+| Incorrect reading | `tests/instruments.test.ts` — rounds readings to 0.05 and checks the learner's reading |
+| Parallax | `tests/titration_audit.test.ts` — blocks a reading taken away from eye level and allows one at the meniscus |
+| Pipette without filler | `tests/titration_model.test.ts` — refuses to pipette acid without a filler (never by mouth) |
+| Overshoot | `tests/titration_model.test.ts` — penalises a deep-pink overshoot but still produces an honest report |
+| Overflow | `tests/titration_audit.test.ts` — a full flask is refused before the tap is opened |
+| Repeatability | `tests/titration_model.test.ts` — refuses to advance on non-concordant accurate titres (repeatability) |
+| Chemical accuracy | `tests/titration_model.test.ts` — checks the student's average and c(HCl) against the real data and scores /100 |
+| Reset | `tests/titration_model.test.ts` — clears the whole model on reset without touching the bench inventory |
+
+The web suite is `npx vitest run`; the Flutter suite is `flutter test` from `app/`.
+
+**Limitations.** The Flutter app embeds this web lab in a WebView, so the guided practical is available
+on a phone through the bundled build. The native 2D fallback in `lib/screens/lab_screen.dart` still has
+only the simpler practicals and does not implement the full guided HCl model. The chemistry data is
+maintained twice (TypeScript and Dart) for the native fallback; the bundled web lab is the source of
+truth for the guided practical.
+
 ## v0.15: hands-on bench (titrate with the equipment)
 
 Most on-screen buttons are gone. You work by handling the equipment, and a strip at the bottom of the screen shows what is in your hand and what to do with it.

@@ -8,6 +8,7 @@
 import type { Item } from "../engine/types";
 import type { LabEvent } from "../engine/recorder";
 import { InstrumentSet, summariseTitration, titreOf, type TitrationRow } from "../engine/instruments";
+import { parallaxMessage } from "../features/lab_policy";
 
 export interface InstrumentHooks {
   /** Optional: show a message where the learner is looking (the cards are often closed). */
@@ -19,6 +20,15 @@ export interface InstrumentHooks {
   note(text: string, kind?: "info" | "warning"): void;
   /** Walk to the equipment store (from a "collect it first" hint). */
   fetch(): void;
+  /**
+   * Safety gate called *before* any chemical leaves a bottle / instrument.
+   * Return a message to block the action, or null to allow it.
+   */
+  guard?: (item: Item | undefined, action: "pipette" | "cylinder" | "fill" | "run" | "drop", volumeCm3?: number) => string | null;
+  /** Free space in the conical flask under the burette, cm³. Used before the tap opens. */
+  buretteHeadroom?: () => number;
+  /** Whether the camera is level with the meniscus (parallax gate). Omit in tests/free play. */
+  eyeLevel?: () => boolean;
 }
 
 /** Which instruments the learner has collected from the equipment store. */
@@ -69,7 +79,9 @@ export class InstrumentPanel {
     $("titr-clear").onclick = () => {
       this.rows = [];
       this.pendingInitial = null;
+      $<HTMLInputElement>("bur-rough").checked = false;
       this.renderTable();
+      this.msg("Results table cleared. The burette is unchanged.");
     };
   }
 
@@ -89,6 +101,16 @@ export class InstrumentPanel {
   private msg(text: string) {
     $("bur-msg").textContent = text;
     this.hooks.say?.(text);
+  }
+
+  /** Run the safety gate; show the reason and return false when blocked. */
+  private allow(item: Item | undefined, action: "pipette" | "cylinder" | "fill" | "run" | "drop", volumeCm3?: number): boolean {
+    const blocked = this.hooks.guard?.(item, action, volumeCm3);
+    if (blocked) {
+      this.msg(blocked);
+      return false;
+    }
+    return true;
   }
 
   /** Enable only what has been collected; otherwise point to the equipment store. */
@@ -119,6 +141,7 @@ export class InstrumentPanel {
     const item = this.liquid();
     if (!item) return;
     const p = this.set.pipettes[Number($<HTMLSelectElement>("pip-size").value)];
+    if (!this.allow(item, "pipette", p.trueVolumeCm3)) return;
     const ok = this.hooks.deliver(item, p.trueVolumeCm3, "pipette", `${p.spec.recordAs} cm³ by pipette`);
     if (ok) this.hooks.log("pipette", { item: item.id, nominal: p.spec.capacityCm3 });
   }
@@ -131,6 +154,7 @@ export class InstrumentPanel {
     const err = c.validTarget(target);
     if (err) return this.msg(err);
     const m = c.measure(target);
+    if (!this.allow(item, "cylinder", m.trueCm3)) return;
     const ok = this.hooks.deliver(item, m.trueCm3, "cylinder", `${m.recorded} cm³ by ${c.spec.capacityCm3} cm³ measuring cylinder`);
     if (ok) this.hooks.log("cylinder", { item: item.id, recorded: m.recorded, size: c.spec.capacityCm3 });
   }
@@ -138,6 +162,7 @@ export class InstrumentPanel {
   private fill() {
     const item = this.liquid();
     if (!item) return;
+    if (!this.allow(item, "fill")) return;
     this.set.burette.fill(item.id);
     this.pendingInitial = null;
     this.announced = false;
@@ -154,13 +179,38 @@ export class InstrumentPanel {
     const item = this.bItem();
     if (!item) return this.msg("Fill the burette first.");
     if (v <= 0) return this.msg("The burette is empty: refill it before you go on.");
+    // Safety gate before a drop leaves the jet. Refund the scale if blocked.
+    if (!this.allow(item, how, v)) {
+      this.set.burette.refund(v);
+      this.drawBurette();
+      return;
+    }
+    // Conservation gate before the liquid is committed: the flask must have room for it.
+    const room = this.hooks.buretteHeadroom?.();
+    if (room !== undefined && v > room + 1e-9) {
+      this.set.burette.refund(v);
+      this.msg(
+        `The conical flask has only ${room.toFixed(1)} cm³ of space left; ${v.toFixed(2)} cm³ would overflow. Refill a clean flask or dispose of some solution first.`,
+      );
+      this.hooks.log("warning", { item: item.id, volumeMl: v, accepted: false, reason: "overflow", headroomMl: room });
+      this.drawBurette();
+      return;
+    }
     if (!this.announced) {
       this.hooks.note(`Titrating with ${item.name} from the burette. Swirl the flask after each addition.`);
       this.announced = true;
     }
-    this.hooks.deliver(item, v, "burette");
-    this.hooks.log(`burette-${how}`, { item: item.id });
+    const ok = this.hooks.deliver(item, v, "burette");
+    if (!ok) {
+      this.set.burette.refund(v);
+      this.msg("The flask refused the liquid (full or not under the burette). The burette volume was put back.");
+      this.hooks.log("warning", { item: item.id, volumeMl: v, accepted: false, reason: "delivery-refused" });
+      this.drawBurette();
+      return;
+    }
+    this.hooks.log(`burette-${how}`, { item: item.id, volumeMl: v, accepted: true });
     this.drawBurette();
+    return;
   }
 
   private run() {
@@ -173,6 +223,7 @@ export class InstrumentPanel {
   fillWith(item: Item): boolean {
     if (!this.avail.burette) return this.msg("Collect a burette from the equipment store first."), false;
     if (item.kind !== "liquid") return this.msg(`${item.name} is not a solution: it cannot go in a burette.`), false;
+    if (!this.allow(item, "fill")) return false;
     this.set.burette.fill(item.id);
     this.pendingInitial = null;
     this.announced = false;
@@ -202,10 +253,45 @@ export class InstrumentPanel {
 
   /** Record a burette reading typed at eye level: the first is the initial, the next the final. The first titre is the rough one. */
   recordReading(text: string): string {
+    const parallax = parallaxMessage(this.hooks.eyeLevel?.() ?? true);
+    if (parallax) {
+      this.hooks.log("burette-parallax", {
+        typed: text,
+        which: this.pendingInitial === null ? "initial" : "final",
+      });
+      this.msg(parallax);
+      return parallax;
+    }
     $<HTMLInputElement>("bur-read").value = text;
     if (this.pendingInitial !== null && this.rows.length === 0) $<HTMLInputElement>("bur-rough").checked = true;
     this.record(this.pendingInitial === null ? "initial" : "final");
     return $("bur-msg").textContent ?? "";
+  }
+
+  /**
+   * Clear only the results table and the pending initial reading, leaving glassware and
+   * the bench untouched. Used when a fresh guided practical is selected.
+   */
+  clearResults() {
+    this.rows = [];
+    this.pendingInitial = null;
+    this.renderTable();
+  }
+
+  /**
+   * Full practical reset: empty the burette and clear the results table / pending reading.
+   * Collected apparatus and stock are deliberately untouched.
+   */
+  resetExperiment() {
+    this.rows = [];
+    this.pendingInitial = null;
+    this.announced = false;
+    this.set.burette.empty();
+    this.renderTable();
+    this.drawBurette();
+    $<HTMLInputElement>("bur-read").value = "";
+    $<HTMLInputElement>("bur-rough").checked = false;
+    this.msg("Experiment reset: burette emptied and results table cleared.");
   }
 
   /** The titration results table, for the notebook. */
@@ -215,6 +301,16 @@ export class InstrumentPanel {
 
   get rowsCount(): number {
     return this.rows.length;
+  }
+
+  /** Read-only snapshot of the results table (used by the guided experiment model). */
+  get trialRows(): TitrationRow[] {
+    return this.rows.map((r) => ({ ...r }));
+  }
+
+  /** The initial reading waiting for its final reading, or null. */
+  get pendingInitialReading(): number | null {
+    return this.pendingInitial;
   }
 
   /** Tap on the burette in 3D: one drop. */
@@ -245,6 +341,9 @@ export class InstrumentPanel {
       this.msg(`Initial reading ${check.value!.toFixed(2)} cm³ recorded. Now titrate to the end point.`);
     } else {
       if (this.pendingInitial === null) return this.msg("Record the initial reading before you start.");
+      // The first titre after the initial reading is the rough titration, whether it
+      // was recorded from the close-up or typed into the panel.
+      if (this.rows.length === 0) $<HTMLInputElement>("bur-rough").checked = true;
       if (check.value! <= this.pendingInitial) return this.msg("The final reading must be larger than the initial reading.");
       const row = { initial: this.pendingInitial, final: check.value!, rough: $<HTMLInputElement>("bur-rough").checked };
       this.rows.push(row);

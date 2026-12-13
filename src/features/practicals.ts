@@ -11,6 +11,8 @@ export interface TaskFlags {
   precip?: boolean;
   copper?: boolean;
   moEnd?: boolean;
+  /** Set by the guided HCl/NaOH titration when its report is complete. */
+  titrationComplete?: boolean;
 }
 
 export interface StepCtx {
@@ -32,6 +34,16 @@ export interface Practical {
 const FETCH_BEAKER: [string, (c: StepCtx) => boolean] = ["Collect a 250 cm³ beaker from the equipment store", (c) => c.has("beaker250")];
 
 export const PRACTICALS: Record<string, Practical> = {
+  tit: {
+    name: "WASSCE: find the concentration of hydrochloric acid by titration with NaOH",
+    aim: "Determine the concentration of a hydrochloric acid solution using standard 0.100 mol/dm³ sodium hydroxide and phenolphthalein.",
+    steps: [
+      FETCH_BEAKER,
+      ["Complete the guided HCl/NaOH titration in the Titration card", (c) => !!c.flags.titrationComplete],
+    ],
+    done:
+      "Conclusion: at the end point the faint pink phenolphthalein colour persists for about 30 s. The concordant titres give c(HCl) = c(NaOH) × V(NaOH) / V(HCl); the acid and alkali react in a 1:1 mole ratio (HCl + NaOH → NaCl + H₂O).",
+  },
   carb: {
     name: "WASSCE: titrate sodium carbonate with 0.1 M HCl (two indicators)",
     aim: "Find both end points when sodium carbonate is neutralised by hydrochloric acid, and compare the acid needed.",

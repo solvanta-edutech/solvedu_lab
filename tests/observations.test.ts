@@ -188,14 +188,21 @@ describe("indicator colour blending", () => {
     expect(dist(hex(3.0), hex(5.0))).toBeGreaterThan(80); // …but the colour really does change
   });
 
-  it("shows a half-and-half colour mid-transition, not either endpoint", () => {
+  it("shows a weak faint-pink tint mid-transition, not either endpoint", () => {
     const base = readings(atPH(8.35), data).liquidColor;
-    const partial = readings(atPH(8.35, ["phenolphthalein"]), data).liquidColor;
+    const partial = readings(atPH(8.35, ["phenolphthalein"]), data);
     const full = readings(atPH(11, ["phenolphthalein"]), data).liquidColor;
-    expect(partial).not.toBe(base);
-    expect(partial).not.toBe(full);
-    // Alpha interpolates too: 0 → 0.75 across the ±0.5 pH band, at w = 0.65.
-    expect(readings(atPH(8.35, ["phenolphthalein"]), data).liquidAlpha).toBeCloseTo(0.4875, 6);
+    expect(partial.liquidColor).not.toBe(base);
+    expect(partial.liquidColor).not.toBe(full);
+    expect(partial.colourLabel).toBe("faint pink");
+    expect(partial.liquidAlpha).toBeCloseTo(0.35, 6);
+  });
+
+  it("changes from colourless to faint pink at 8.2 and to deep pink at 10.0", () => {
+    expect(label(8.2, "phenolphthalein")).toBe("colourless");
+    expect(label(8.21, "phenolphthalein")).toBe("faint pink");
+    expect(label(10, "phenolphthalein")).toBe("faint pink");
+    expect(label(10.01, "phenolphthalein")).toBe("pink");
   });
 
   it("leaves the solution colour untouched below the transition", () => {

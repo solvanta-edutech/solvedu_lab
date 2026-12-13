@@ -132,7 +132,7 @@ describe("Batch 1 titration set", () => {
     addItem(v, item("hcl01"), data, 1);
     addItem(v, item("hcl01"), data, 1); // 0.002 mol H+ < 0.0025 mol CO3^2-
     run(v, 0.5, 1);
-    expect(readings(v, data).colourLabel).toBe("pink");
+    expect(readings(v, data).colourLabel).toBe("faint pink");
     addItem(v, item("hcl01"), data, 2); // 0.003 mol: past the first end point
     run(v, 0.5, 2);
     expect(pH(v)).toBeGreaterThan(6.5);

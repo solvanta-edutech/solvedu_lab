@@ -20,6 +20,12 @@ The Android back button closes the open card first, then walks you back to your 
 pressing back twice leaves the app. If the WebView cannot start, the app offers the classic 2D bench
 (`lib/screens/lab_screen.dart`), which still uses the Dart engine in `lib/engine/`.
 
+The bundled web lab includes the guided WASSCE HCl/NaOH titration (unknown acid, PPE and parallax
+gates, faint-pink endpoint with a 30 s hold, rough plus accurate trials, /100 assessment and report).
+The native 2D fallback does not implement that practical yet; it keeps the simpler bench practicals.
+The shared Dart data mirrors the indicator ranges and fixtures, but the full guided model lives in
+the web build.
+
 Before running the app, build the web lab and copy it in:
 
 ```bash

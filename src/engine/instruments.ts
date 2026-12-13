@@ -131,6 +131,24 @@ export class Burette {
     return this.deliverTrue(this.spec.flowCm3PerS * seconds);
   }
 
+  /**
+   * Put back a volume that left the scale but could not be delivered (the receiving
+   * vessel was full, or the safety gate blocked the transfer). This is the conservation
+   * half of the overflow fix: a refused transfer must never lose liquid.
+   */
+  refund(trueCm3: number): number {
+    if (!this.itemId || !(trueCm3 > 0)) return 0;
+    const before = this.scale;
+    this.scale = Math.max(0, this.scale - trueCm3 / this.calFactor);
+    return (before - this.scale) * this.calFactor;
+  }
+
+  /** Empty the burette back to the store state (used by a full experiment reset). */
+  empty() {
+    this.itemId = null;
+    this.scale = 0;
+  }
+
   private deliverTrue(trueCm3: number): number {
     const v = Math.min(trueCm3, this.remainingCm3);
     this.scale += v / this.calFactor;
