@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.4: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.16: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 

@@ -4,6 +4,8 @@ The mobile app version of the EduLabs Chemistry Bench. It lives inside the EduLa
 the web bench and uses the same reagents, reactions and five guided practicals. It is a standalone
 product: no Solvanta login, no server. Everything runs and saves offline on the phone.
 
+Current app version: `0.16.0+4`, bundling the v0.16 web lab with the guided HCl/NaOH titration.
+
 ## The 3D lab inside the app (v0.14)
 
 The app opens the same 3D lab as the website: the building, the stockroom and equipment store, the
