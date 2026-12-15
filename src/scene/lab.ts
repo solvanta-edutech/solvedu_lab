@@ -21,6 +21,8 @@ const INFO_NAMES: Record<InfoKey, string> = {
   fume: "Fume cupboard",
   notebook: "Lab notebook",
   shower: "Safety shower",
+  spatula: "Spatula",
+  forceps: "Forceps",
 };
 /** How far you can reach while walking (metres from the eye). */
 const REACH = 2.4;
@@ -112,7 +114,18 @@ interface PourAnim {
   resolve: () => void;
   color: string;
   liquid: boolean;
+  /** A solid moved with a spatula or forceps rather than tipped from its jar. */
+  tool?: SolidTool;
+  /** The jar's mouth (root units), where the tool takes its portion. */
+  jar?: THREE.Vector3;
+  form?: string;
 }
+
+export type SolidTool = "spatula" | "forceps";
+/** Forceps for pieces (ribbon, chips); a spatula for powders, granules and crystals. */
+export const toolFor = (item: Pick<Item, "form">): SolidTool => (item.form === "ribbon" || item.form === "chips" ? "forceps" : "spatula");
+/** The white tile at the front of the bench where the spatula and forceps rest (bench units). */
+const TOOL_TILE_POS = new THREE.Vector3(0.78, 0, 1.45);
 
 /** True when the object and all its parents are visible. */
 function shown(o: THREE.Object3D | null): boolean {
@@ -334,11 +347,12 @@ export class LabScene {
    */
   canPourInto: (id: VesselId) => boolean = () => true;
   onDragPour: (itemId: string, into: VesselId) => boolean = () => false;
-  private bottleDrag: { itemId: string; g: THREE.Group; downX: number; downY: number; moved: boolean; target: VesselId | null } | null = null;
+  private bottleDrag: { itemId: string; g: THREE.Group; downX: number; downY: number; moved: boolean; target: VesselId | null; tool?: SolidTool } | null = null;
   private pourGuide?: THREE.Group;
   /** Game-style prompts, glints, reticle and pick-up feed over the canvas. */
   readonly ix: InteractOverlay;
   private itemNames = new Map<string, string>();
+  private itemInfo = new Map<string, Item>();
   private hoverFocus: Focus | null = null;
   private locked = false;
   private swallowClick = false;
@@ -398,7 +412,10 @@ export class LabScene {
     this.renderer.localClippingEnabled = true; // a held vessel's liquid is clipped at its level surface
     host.appendChild(this.renderer.domElement);
     this.ix = new InteractOverlay(host);
-    for (const i of items) this.itemNames.set(i.id, i.name);
+    for (const i of items) {
+      this.itemNames.set(i.id, i.name);
+      this.itemInfo.set(i.id, i);
+    }
 
     this.scene.background = new THREE.Color("#dfe8ef");
     this.root.position.set(BENCH_ORIGIN.x, BENCH_ORIGIN.y, BENCH_ORIGIN.z);
@@ -424,6 +441,7 @@ export class LabScene {
     this.buildRoom();
     this.buildBeaker();
     this.buildShelf(items);
+    this.buildSolidTools();
     this.buildBurner();
     this.buildRig();
     this.buildHeatKit();
@@ -1321,6 +1339,241 @@ export class LabScene {
       : { pos: RIG_POS.clone().add(bp.clone().setY(0).multiplyScalar(1 / S)), top: (bp.y + FLASK_H) / S };
   }
 
+  /* ---------- spatula and forceps: how solids get from the jar into a vessel ---------- */
+
+  private tools!: Record<SolidTool, THREE.Group>;
+  /** The part that rolls (spatula) or the two prongs (forceps). */
+  private toolParts!: { roll: THREE.Group; prongs: [THREE.Object3D, THREE.Object3D]; mound: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>; chip: THREE.Mesh; ribbon: THREE.Mesh };
+  private toolLoaded: SolidTool | null = null;
+  private grains!: THREE.InstancedMesh;
+  private grainState: { on: boolean; p: THREE.Vector3; v: THREE.Vector3; floor: number }[] = [];
+  private dropping: { m: THREE.Mesh; v: THREE.Vector3; floor: number; spin: number }[] = [];
+
+  private buildSolidTools() {
+    const steel = new THREE.MeshStandardMaterial({ color: "#c9ced4", metalness: 0.85, roughness: 0.28 });
+    const handleMat = new THREE.MeshStandardMaterial({ color: "#2b3138", roughness: 0.6 });
+    const tile = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.025, 0.5), new THREE.MeshStandardMaterial({ color: "#f4f6f8", roughness: 0.4 }));
+    tile.position.copy(TOOL_TILE_POS).setY(0.0125);
+    tile.receiveShadow = true;
+    this.root.add(tile);
+    const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.12), new THREE.MeshBasicMaterial({ map: labelTexture("Spatula · Forceps"), transparent: true }));
+    tag.rotation.x = -Math.PI / 2;
+    tag.position.copy(TOOL_TILE_POS).add(new THREE.Vector3(0, 0.027, 0.2));
+    this.root.add(tag);
+
+    // Spatula: a flat steel blade with a shallow scoop at the tip (the origin) and a dark handle.
+    const spatula = new THREE.Group();
+    const roll = new THREE.Group();
+    const scoop = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), steel);
+    scoop.scale.set(1.15, 0.35, 0.8);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.012, 0.05), steel);
+    blade.position.x = 0.28;
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.34, 12), handleMat);
+    handle.rotation.z = Math.PI / 2;
+    handle.position.x = 0.66;
+    const mound = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1 }));
+    mound.scale.set(1.1, 0.55, 0.75);
+    mound.position.y = -0.004;
+    mound.visible = false;
+    roll.add(scoop, blade, handle, mound);
+    spatula.add(roll);
+    spatula.userData.info = "spatula";
+
+    // Forceps: two springy steel prongs joined at the back, tips at the origin.
+    const forceps = new THREE.Group();
+    const prong = () => {
+      const g = new THREE.Group();
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.016, 0.018), steel);
+      arm.position.x = 0.31;
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 0.024), new THREE.MeshStandardMaterial({ color: "#aeb4ba", metalness: 0.6, roughness: 0.55 }));
+      grip.position.x = 0.38;
+      g.add(arm, grip);
+      return g;
+    };
+    const p1 = prong();
+    const p2 = prong();
+    const joint = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.07), steel);
+    joint.position.x = 0.62;
+    const chip = new THREE.Mesh(new THREE.DodecahedronGeometry(0.045, 0), new THREE.MeshStandardMaterial({ color: "#f2efe8", roughness: 0.9 }));
+    const ribbon = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.006, 0.035), new THREE.MeshStandardMaterial({ color: "#b9bcc2", metalness: 0.7, roughness: 0.35 }));
+    ribbon.rotation.y = Math.PI / 2;
+    chip.visible = ribbon.visible = false;
+    forceps.add(p1, p2, joint, chip, ribbon);
+    forceps.userData.info = "forceps";
+
+    this.tools = { spatula, forceps };
+    this.toolParts = { roll, prongs: [p1, p2], mound, chip, ribbon };
+    for (const g of [spatula, forceps]) {
+      g.traverse((o) => {
+        o.castShadow = true;
+        o.userData.info = g.userData.info; // any part of the tool tells you what it is
+      });
+      this.root.add(g);
+    }
+    this.setProngs(0.022);
+    this.restTool("spatula");
+    this.restTool("forceps");
+
+    this.grains = new THREE.InstancedMesh(new THREE.SphereGeometry(0.011, 5, 4), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1 }), 60);
+    this.grains.count = 60;
+    for (let i = 0; i < 60; i++) this.grainState.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), floor: 0 });
+    this.root.add(this.grains);
+    this.hideGrains();
+  }
+
+  private restOf(tool: SolidTool) {
+    return TOOL_TILE_POS.clone().add(new THREE.Vector3(-0.38, 0.045, tool === "spatula" ? -0.09 : 0.1));
+  }
+
+  /** Put a tool back on its tile, empty. */
+  private restTool(tool: SolidTool) {
+    const g = this.tools[tool];
+    g.position.copy(this.restOf(tool));
+    g.rotation.set(0, 0, 0);
+    this.toolParts.roll.rotation.x = 0;
+    if (tool === "forceps") this.setProngs(0.022);
+    this.loadTool(tool, null);
+  }
+
+  /** Tips of the forceps this far apart (each prong turns about the joint at the back). */
+  private setProngs(gap: number) {
+    // Each prong turns about the joint at x = 0.62 so its back end stays put and its tip moves out.
+    const a = Math.atan2(gap / 2, 0.62);
+    const [p0, p1] = this.toolParts.prongs;
+    p0.rotation.y = a;
+    p1.rotation.y = -a;
+    p0.position.set(0.62 - 0.62 * Math.cos(a), 0, 0.62 * Math.sin(a));
+    p1.position.set(0.62 - 0.62 * Math.cos(a), 0, -0.62 * Math.sin(a));
+  }
+
+  /** Load a tool with a portion of a solid (shown as a mound, a chip or a strip of ribbon), or empty it. */
+  private loadTool(tool: SolidTool, item: Pick<Item, "form" | "color"> | null) {
+    const { mound, chip, ribbon } = this.toolParts;
+    if (tool === "spatula") {
+      mound.visible = !!item;
+      if (item) mound.material.color.set(item.color);
+    } else {
+      chip.visible = !!item && item.form === "chips";
+      ribbon.visible = !!item && item.form === "ribbon";
+      if (item) ((item.form === "ribbon" ? ribbon : chip).material as THREE.MeshStandardMaterial).color.set(item.color);
+      this.setProngs(item ? (item.form === "ribbon" ? 0.008 : 0.07) : 0.022);
+    }
+    this.toolLoaded = item ? tool : this.toolLoaded === tool ? null : this.toolLoaded;
+  }
+
+  private hideGrains() {
+    for (let i = 0; i < this.grainState.length; i++) {
+      this.grainState[i].on = false;
+      this.dummy.position.set(0, -99, 0);
+      this.dummy.scale.setScalar(0);
+      this.dummy.updateMatrix();
+      this.grains.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.grains.instanceMatrix.needsUpdate = true;
+  }
+
+  private stepToolAnim(a: PourAnim, dt: number) {
+    const ease = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
+    const g = a.group;
+    const tool = a.tool!;
+    const tgt = this.vesselAt(this.pourInto);
+    const over = new THREE.Vector3(tgt.pos.x, tgt.top + 0.16, tgt.pos.z);
+    const aboveJar = a.jar!.clone().add(new THREE.Vector3(0, 0.3, 0));
+    const t = a.t;
+    if (t < 0.5) {
+      // Off the tile and over to the jar.
+      g.position.lerpVectors(a.start, aboveJar, ease(t / 0.5));
+      g.rotation.z = 0.35 * ease(t / 0.5);
+    } else if (t < 0.8) {
+      // Into the jar and out with a portion.
+      const k = Math.sin(((t - 0.5) / 0.3) * Math.PI);
+      g.position.copy(aboveJar).add(new THREE.Vector3(0, -0.3 * k, 0));
+      if (t > 0.65 && this.toolLoaded !== tool) this.loadTool(tool, { form: a.form as Item["form"], color: a.color });
+      if (t > 0.65 || a.start.distanceTo(aboveJar) < 0) a.start = aboveJar.clone();
+    } else if (t < 1.4) {
+      g.position.lerpVectors(aboveJar, over, ease((t - 0.8) / 0.6));
+      g.rotation.z = 0.35;
+      a.start = g.position.clone();
+    } else if (t < 1.95) {
+      // The drop: the spatula rolls so the powder slides off; the forceps open.
+      g.position.lerpVectors(a.start, over, ease((t - 1.4) / 0.15));
+      const k = (t - 1.4) / 0.55;
+      const floor = this.surfaceRootY(this.pourInto);
+      if (tool === "spatula") {
+        this.toolParts.roll.rotation.x = -1.5 * ease(k * 1.6);
+        if (k > 0.25 && k < 0.85) this.emitGrains(g.position, floor, a.color, dt);
+      } else if (this.toolLoaded === tool && k > 0.2) {
+        // Let go of the piece: it falls free of the prongs.
+        const piece = a.form === "ribbon" ? this.toolParts.ribbon : this.toolParts.chip;
+        const m = piece.clone() as THREE.Mesh;
+        m.material = (piece.material as THREE.Material).clone();
+        m.position.copy(g.position);
+        m.visible = true;
+        this.root.add(m);
+        this.dropping.push({ m, v: new THREE.Vector3(0, -0.3, 0), floor: floor + 0.02, spin: (Math.random() - 0.5) * 6 });
+        this.loadTool(tool, null);
+        this.setProngs(0.09);
+      }
+      if (tool === "spatula" && k > 0.85 && this.toolLoaded === tool) this.loadTool(tool, null);
+      if (!a.poured && k > 0.45) {
+        a.poured = true;
+        a.onPour();
+        if (this.pourInto === "flask") this.rig.swirlFlask();
+      }
+    } else if (t < 2.55) {
+      const k = ease((t - 1.95) / 0.6);
+      g.position.lerpVectors(over, a.home, k);
+      g.rotation.z = 0.35 * (1 - k);
+      this.toolParts.roll.rotation.x = -1.5 * (1 - k);
+      if (tool === "forceps") this.setProngs(0.09 - 0.068 * k);
+    } else {
+      this.restTool(tool);
+      this.anim = null;
+      a.resolve();
+    }
+  }
+
+  /** Powder sliding off the spatula: a few grains each frame, falling into the vessel. */
+  private emitGrains(from: THREE.Vector3, floor: number, color: string, dt: number) {
+    (this.grains.material as THREE.MeshStandardMaterial).color.set(color);
+    let n = Math.max(1, Math.round(dt * 70));
+    for (const gs of this.grainState) {
+      if (gs.on || n <= 0) continue;
+      gs.on = true;
+      gs.p.copy(from).add(new THREE.Vector3((Math.random() - 0.5) * 0.06, -0.02, (Math.random() - 0.5) * 0.05));
+      gs.v.set((Math.random() - 0.5) * 0.15, -0.2 - Math.random() * 0.3, (Math.random() - 0.5) * 0.15);
+      gs.floor = floor;
+      n--;
+    }
+  }
+
+  private stepSolids(dt: number) {
+    let any = false;
+    this.grainState.forEach((gs, i) => {
+      if (!gs.on) return;
+      any = true;
+      gs.v.y -= 6 * dt;
+      gs.p.addScaledVector(gs.v, dt);
+      if (gs.p.y <= gs.floor) gs.on = false;
+      this.dummy.position.copy(gs.on ? gs.p : new THREE.Vector3(0, -99, 0));
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar(gs.on ? 1 : 0);
+      this.dummy.updateMatrix();
+      this.grains.setMatrixAt(i, this.dummy.matrix);
+    });
+    if (any) this.grains.instanceMatrix.needsUpdate = true;
+    for (const d of [...this.dropping]) {
+      d.v.y -= 6 * dt;
+      d.m.position.addScaledVector(d.v, dt);
+      d.m.rotation.x += d.spin * dt;
+      if (d.m.position.y <= d.floor) {
+        // In the vessel now: the vessel's own drawing of its contents takes over.
+        this.root.remove(d.m);
+        this.dropping.splice(this.dropping.indexOf(d), 1);
+      }
+    }
+  }
+
   /* ---------- picking up glassware and pouring it into another vessel ---------- */
 
   /** Why a vessel can't be picked up now (empty, stoppered, too hot…), or null if it can. */
@@ -2010,15 +2263,21 @@ export class LabScene {
       if (!id || !g || !shown(g)) return;
       const t = this.targetOf(hit!);
       if (t && this.canHold(t)) return; // e.g. holding a cylinder: that press pours into it
-      this.bottleDrag = { itemId: id, g, downX: e.clientX, downY: e.clientY, moved: false, target: null };
+      const info = this.itemInfo.get(id);
+      if (info?.kind === "solid") {
+        // A solid is never tipped from its jar: the spatula or forceps takes a portion and you carry that.
+        const tool = toolFor(info);
+        this.bottleDrag = { itemId: id, g: this.tools[tool], downX: e.clientX, downY: e.clientY, moved: false, target: null, tool };
+      } else this.bottleDrag = { itemId: id, g, downX: e.clientX, downY: e.clientY, moved: false, target: null };
       this.controls.enabled = false;
     });
     el.addEventListener("pointermove", (e) => {
       const d = this.bottleDrag;
       if (!d) return;
       if (!d.moved && Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 8) return;
+      if (!d.moved && d.tool) this.loadTool(d.tool, this.itemInfo.get(d.itemId)!);
       d.moved = true;
-      const home = this.homes.get(d.itemId)!;
+      const home = d.tool ? new THREE.Vector3(0, 0, 0) : this.homes.get(d.itemId)!;
       // Carry the bottle on a level plane at bench height, lifted to pouring height.
       const parent = d.g.parent!;
       const benchWorld = parent.localToWorld(home.clone());
@@ -2041,16 +2300,26 @@ export class LabScene {
           best = id;
         }
       }
-      if (best) {
-        // Hold the bottle at the rim, leaning over so its mouth is just above the target's mouth.
-        const v = this.vesselAt(best);
-        d.g.position.set(v.pos.x + 0.42, v.top + 0.12, v.pos.z);
+      if (d.tool) {
+        // The tool's tip is its origin: hold it over the mouth, handle rising to the right.
+        if (best) {
+          const v = this.vesselAt(best);
+          d.g.position.set(v.pos.x, v.top + 0.16, v.pos.z);
+        }
+        d.g.rotation.set(0, 0, 0.35);
+        this.showPourGuide(d.g, best, d.g.position.clone());
+      } else {
+        if (best) {
+          // Hold the bottle at the rim, leaning over so its mouth is just above the target's mouth.
+          const v = this.vesselAt(best);
+          d.g.position.set(v.pos.x + 0.42, v.top + 0.12, v.pos.z);
+        }
+        d.g.rotation.z = best ? 1.05 : 0;
+        this.showPourGuide(d.g, best);
       }
       d.target = best;
-      d.g.rotation.z = best ? 1.05 : 0;
-      this.showPourGuide(d.g, best);
       this.hoverFocus = best
-        ? { id: `drop-${best}`, obj: this.vesselObject(best), key: "Release", name: best === "beaker" ? "Beaker" : best === "flask" ? "Conical flask" : `Test tube ${Number(best.slice(4)) + 1}`, verb: "Let go to pour", run: () => {} }
+        ? { id: `drop-${best}`, obj: this.vesselObject(best), key: "Release", name: this.vesselName(best), verb: d.tool ? `Let go to drop it in (${d.tool})` : "Let go to pour", run: () => {} }
         : null;
       el.style.cursor = "grabbing";
     });
@@ -2064,6 +2333,7 @@ export class LabScene {
       if (!d.moved) return; // a tap: leave it to the tap handler
       e.stopImmediatePropagation();
       const back = () => {
+        if (d.tool) return this.restTool(d.tool);
         d.g.position.copy(this.homes.get(d.itemId)!);
         d.g.rotation.z = 0;
       };
@@ -2078,7 +2348,7 @@ export class LabScene {
    * ring on the mouth where the liquid will land (the reference shows dots and a droplet marker).
    * Beads rather than a GL line, because lines draw one pixel wide on most devices.
    */
-  private showPourGuide(g: THREE.Group, to: VesselId | null) {
+  private showPourGuide(g: THREE.Group, to: VesselId | null, from?: THREE.Vector3) {
     const BEADS = 9;
     if (!this.pourGuide) {
       const guide = new THREE.Group();
@@ -2099,7 +2369,7 @@ export class LabScene {
     guide.visible = !!to;
     if (!to) return;
     const h: number = g.userData.height ?? 0.4;
-    const mouth = new THREE.Vector3(0, h + 0.12, 0).applyEuler(g.rotation).add(g.position);
+    const mouth = from ?? new THREE.Vector3(0, h + 0.12, 0).applyEuler(g.rotation).add(g.position);
     const v = this.vesselAt(to);
     const target = new THREE.Vector3(v.pos.x, v.top, v.pos.z);
     // A gentle arc, as a stream of liquid would fall.
@@ -2124,7 +2394,7 @@ export class LabScene {
 
   /** True while the learner is holding a vessel (picked up, pouring, or being set down). */
   get holdingVessel(): boolean {
-    return !!this.vesselDrag?.moved;
+    return !!this.vesselDrag?.moved || !!this.bottleDrag?.moved;
   }
 
   /** True while a bottle is on its way into a vessel (the pour animation is playing). */
@@ -2455,7 +2725,7 @@ export class LabScene {
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
     const kit = [this.hotplate, this.tripod, this.bath, this.probes.ph, this.probes.cond].filter((g) => g.visible);
     const tools = [...this.toolRest.values(), ...this.stations.values()].filter((g) => g.visible);
-    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs];
+    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps];
     const hits = this.raycaster.intersectObjects(targets, true);
     // A meter probe stands inside the glass: let a tap on it win over the vessel wall in front.
     for (const h of hits) {
@@ -2498,6 +2768,17 @@ export class LabScene {
   pour(item: Item, onPour: () => void, into: VesselId = "beaker"): Promise<void> {
     const group = this.bottles.get(item.id)!;
     this.pourInto = into;
+    if (item.kind === "solid") {
+      const tool = toolFor(item);
+      const g = this.tools[tool];
+      const jarTop = group.position.clone().add(new THREE.Vector3(0, (group.userData.height ?? 0.4) + 0.05, 0));
+      // Dragged here already loaded: start at the drop. Otherwise fetch a portion from the jar first.
+      const held = this.toolLoaded === tool && g.position.distanceTo(this.restOf(tool)) > 0.05;
+      return new Promise((resolve) => {
+        this.anim = { group: g, home: this.restOf(tool), start: g.position.clone(), t: held ? 1.4 : 0, poured: false, onPour, resolve, color: item.color, liquid: false, tool, jar: jarTop, form: item.form };
+        if (!held) this.loadTool(tool, null);
+      });
+    }
     return new Promise((resolve) => {
       this.anim = {
         group,
@@ -2519,6 +2800,7 @@ export class LabScene {
     const a = this.anim;
     if (!a) return;
     a.t += dt;
+    if (a.tool) return this.stepToolAnim(a, dt);
     const ease = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
     const tgt = this.vesselAt(this.pourInto);
     const above = new THREE.Vector3(tgt.pos.x + (this.pourInto === "flask" ? 0.45 : 0.55), tgt.top + (this.pourInto === "flask" ? 0.35 : 0.55), tgt.pos.z);
@@ -2692,6 +2974,7 @@ export class LabScene {
       this.controls.update();
     }
     this.stepVesselDrag(dt);
+    this.stepSolids(dt);
     this.updateInteract();
     this.renderer.render(this.scene, this.camera);
   }

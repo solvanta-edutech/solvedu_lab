@@ -23,7 +23,7 @@ import { assetUrl, isFlammable, portionMassG, recordFor, withInventory } from ".
 import { InstrumentPanel } from "./ui/instruments";
 import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
-import { isTube, LabScene, TRAY_SLOTS, TUBE_IDS, type CameraPreset, type InfoKey, type Place, type VesselId } from "./scene/lab";
+import { isTube, LabScene, toolFor, TRAY_SLOTS, TUBE_IDS, type CameraPreset, type InfoKey, type Place, type VesselId } from "./scene/lab";
 import { Immersive } from "./ui/immersive";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Residue } from "./engine/separation";
 import { APPARATUS, APPARATUS_CATEGORIES } from "./scene/world";
@@ -887,6 +887,7 @@ const add = async () => {
     recorder.log(t, ok ? "pour" : "warning", {
       item: item.id,
       volumeMl: item.dispense.volumeMl,
+      ...(item.kind === "solid" ? { tool: toolFor(item) } : {}),
       accepted: ok,
       volumeBefore,
       volumeAfter: vessel.volumeMl,
@@ -2208,7 +2209,7 @@ scene.onPlace = (room, mode) => {
 renderTray();
 // Test hook (headless checks only): ?debug exposes the scene.
 if (new URLSearchParams(location.search).has("debug"))
-  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, volVessel, set } });
+  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, volVessel, set, recorder } });
 
 const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 

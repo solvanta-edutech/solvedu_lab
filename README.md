@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.20: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.21: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,18 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.21: spatula and forceps for solids
+
+Stage 2 of the features taken from the reference recording.
+
+- A white tile at the front of the bench holds a **spatula** and a pair of **forceps**. Solids are never tipped from their stock jar any more: the jar stays on the shelf.
+- **Powders, granules and crystals** go by spatula. It dips into the jar and comes out with a little mound in the solid's colour, then goes to the vessel and rolls over so the powder slides off as a stream of grains.
+- **Ribbon and chips** go by forceps. They pinch one piece (a strip of magnesium, a marble chip), open over the vessel and let it drop in.
+- **Both ways of adding work.** Choose the solid and press Add, and the right tool fetches a portion and tips it in. Or drag the solid's jar: the tool comes up loaded and follows your hand. Let go over a vessel ("Let go to drop it in (forceps)") or anywhere else to put it back. The engine's checks, PPE and the balance reading apply as before.
+- **Tap a tool to inspect it.** It tells you what it is for and why (cross-contamination, no fingers, don't drop pieces in from high up).
+- The practical log records which tool was used for each solid (`pour` events carry `tool: "spatula" | "forceps"`), ready for technique marking.
+- Readout panels also hide while a bottle or tool is carried, so they don't cover the prompt.
 
 ## v0.20: pick up glassware and pour it by hand
 
