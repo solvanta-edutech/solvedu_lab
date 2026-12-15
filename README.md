@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.17: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.19: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,22 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.19: hands-on bench, live readouts and a stopper you can see
+
+Taken from a reference recording of a 2D virtual lab, but built into the 3D bench rather than as a separate canvas.
+
+- **Drag to pour.** Press on a bottle and drag it towards a vessel on the bench. The nearest vessel under the pointer is picked. The bottle tips at its rim, a dotted stream shows where the liquid will land, and a ring marks the vessel's mouth. The prompt reads "Release · Let go to pour". Let go to pour, or drop it anywhere else and it goes back to its place. Tapping a bottle and pressing Add still works. The usual PPE checks still apply.
+- **Live readouts beside each vessel.** The working vessel shows a small panel at its mouth with volume, temperature and pH, and the equation of any reaction that is running (for example `Mg + 2H⁺ → Mg²⁺ + H₂↑`).
+  - The ⋯ button switches on the other lines: amount of substance, concentration, weight, and the equation.
+  - The 📌 button keeps a vessel's panel up while you work on another.
+  - Lines for the solvent (`H₂O(l)`), spectator ions and dissolved air are labelled as such.
+  - pH is withheld when a reaction isn't modelled.
+  - The panels hide while walking, in test mode, and during a titration in Examination Mode.
+- **Dissolved air.** Water poured into a vessel carries O₂ and N₂ at their Henry's-law solubility for the vessel's temperature (about 8.5 and 13.9 mg/L at 25 °C). Warming the liquid drives some out.
+- **Stoppers you can see.** A stoppered vessel now has a rubber bung in its mouth (a cover, on a beaker), and its readout shows the pressure inside (`1.14 atm (stoppered)`). If gas builds up past 1.5 atm, the bung blows out, tumbles onto the bench and fades away, with a flash and a puff of gas. Mg in 10 cm³ of 1 M HCl in a stoppered test tube does this within a second or two. The same reaction in a 250 cm³ flask tops out near 1.4 atm and holds, which is correct: the head space is larger.
+
+Code: `src/live/` (labels, equations, dissolved air, screen effects) with the bench hooks in `src/scene/lab.ts` (`bindBottleDrag`, `showPourGuide`, `setStoppered`, `popStopper`). Tests: `tests/live-*.test.ts`.
 
 ## v0.18: instrument room, test mode, balance and volumetric flask
 

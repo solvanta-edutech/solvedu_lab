@@ -103,6 +103,8 @@ const MAX_LIQUID_H = 0.72; // at 250 mL
 interface PourAnim {
   group: THREE.Group;
   home: THREE.Vector3;
+  /** Where the bottle starts from: its shelf spot, or wherever a drag-to-pour let go of it. */
+  start: THREE.Vector3;
   t: number;
   poured: boolean;
   onPour: () => void;
@@ -324,6 +326,15 @@ export class LabScene {
   private volLiquid?: { bulb: THREE.Mesh; neck: THREE.Mesh };
   private heldTool: string | null = null;
   private meniscusFocus = false;
+  /**
+   * Drag-to-pour: press a bottle on the bench, drag it over a vessel and let go. Main says which
+   * vessels are on the bench (`canPourInto`) and carries the pour out (`onDragPour`, returning
+   * false if it refused, so the bottle goes back to its place).
+   */
+  canPourInto: (id: VesselId) => boolean = () => true;
+  onDragPour: (itemId: string, into: VesselId) => boolean = () => false;
+  private bottleDrag: { itemId: string; g: THREE.Group; downX: number; downY: number; moved: boolean; target: VesselId | null } | null = null;
+  private pourGuide?: THREE.Group;
   /** Game-style prompts, glints, reticle and pick-up feed over the canvas. */
   readonly ix: InteractOverlay;
   private itemNames = new Map<string, string>();
@@ -1304,6 +1315,104 @@ export class LabScene {
       : { pos: RIG_POS.clone().add(this.rig.flask.position.clone().setY(0).multiplyScalar(1 / S)), top: (this.rig.flask.position.y + FLASK_H) / S };
   }
 
+  /* ---------- rubber bungs: visible while a vessel is stoppered, and blown out by pressure ---------- */
+
+  private bungs = new Map<VesselId, THREE.Mesh>();
+  private flying: { m: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3; t: number; landed: boolean }[] = [];
+
+  /** Radius of a vessel's mouth, in bench (root) units. */
+  private mouthR(id: VesselId): number {
+    if (isTube(id)) return 0.008 / S + 0.006;
+    if (id === "flask") return 0.018 / S;
+    return BEAKER_R;
+  }
+
+  private makeBung(id: VesselId): THREE.Mesh {
+    const r = this.mouthR(id);
+    // A tapered rubber bung: wider at the top, so it sits in the neck rather than falling in.
+    // A beaker has no neck, so it gets a flat cover instead.
+    const geo = id === "beaker"
+      ? new THREE.CylinderGeometry(r * 1.04, r * 1.04, 0.035, 40)
+      : new THREE.CylinderGeometry(r * 1.18, r * 0.86, Math.max(0.05, r * 1.15), 24);
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: id === "beaker" ? 0x9aa7b2 : 0xa4472f, roughness: 0.85, transparent: true }));
+    m.castShadow = true;
+    m.userData.h = (geo.parameters as { height: number }).height;
+    this.root.add(m);
+    return m;
+  }
+
+  /** Show or remove the bung in a vessel's mouth (main keeps this in step with the engine's seal). */
+  setStoppered(id: VesselId, on: boolean) {
+    const has = this.bungs.get(id);
+    if (on && !has) {
+      const m = this.makeBung(id);
+      const v = this.vesselAt(id);
+      m.position.set(v.pos.x, v.top + m.userData.h * 0.22, v.pos.z);
+      this.bungs.set(id, m);
+    } else if (!on && has) {
+      this.root.remove(has);
+      this.bungs.delete(id);
+    }
+  }
+
+  /** The gas pressure blows the bung out: it shoots up, tumbles and lands on the bench. */
+  popStopper(id: VesselId) {
+    let m = this.bungs.get(id);
+    this.bungs.delete(id);
+    if (!m) {
+      // Nothing drawn yet (sealed and popped between two frames): make one at the mouth to throw.
+      m = this.makeBung(id);
+      const v = this.vesselAt(id);
+      m.position.set(v.pos.x, v.top, v.pos.z);
+    }
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this.flying.push({
+      m,
+      // Bench units: up about a hand's height above the mouth, landing a short way off to the side.
+      vel: new THREE.Vector3(side * (0.45 + Math.random() * 0.25), 3.1 + Math.random() * 0.4, 0.1 + Math.random() * 0.12),
+      spin: new THREE.Vector3(6 + Math.random() * 4, Math.random() * 3, side * (5 + Math.random() * 4)),
+      t: 0,
+      landed: false,
+    });
+  }
+
+  private stepBungs(dt: number) {
+    const GRAVITY = 11; // in bench units, tuned so the flight takes about a second, as a real one does
+    const bench = this.beaker.position.y; // the beaker stands on the bench top
+    for (const f of [...this.flying]) {
+      f.t += dt;
+      if (!f.landed) {
+        f.vel.y -= GRAVITY * dt;
+        f.m.position.addScaledVector(f.vel, dt);
+        f.m.rotation.x += f.spin.x * dt;
+        f.m.rotation.y += f.spin.y * dt;
+        f.m.rotation.z += f.spin.z * dt;
+        const rest = bench + 0.04; // lying on its side on the bench top
+        if (f.m.position.y <= rest && f.vel.y < 0) {
+          f.m.position.y = rest;
+          if (Math.abs(f.vel.y) > 0.8) {
+            f.vel.y *= -0.32; // a small rubbery bounce
+            f.vel.x *= 0.6;
+            f.vel.z *= 0.6;
+            f.spin.multiplyScalar(0.5);
+          } else {
+            f.landed = true;
+            f.t = 0;
+            f.m.rotation.set(Math.PI / 2, f.m.rotation.y, 0);
+          }
+        }
+      } else if (f.t > 4) {
+        // It has made its point; fade it away rather than litter the bench.
+        const mat = f.m.material as THREE.MeshStandardMaterial;
+        mat.opacity = Math.max(0, 1 - (f.t - 4) / 0.8);
+        if (mat.opacity === 0) {
+          this.root.remove(f.m);
+          this.flying.splice(this.flying.indexOf(f), 1);
+        }
+      }
+    }
+  }
+
   /** A drop from the burette (onLand fires as it reaches the flask). */
   buretteDrop(color: string, onLand?: () => void) {
     this.rig.drop(color, onLand);
@@ -1455,6 +1564,7 @@ export class LabScene {
 
   private bindPointer() {
     const el = this.renderer.domElement;
+    this.bindBottleDrag(el);
     el.addEventListener("pointerdown", (e) => {
       this.downAt = { x: e.clientX, y: e.clientY };
       this.lastDrag = { x: e.clientX, y: e.clientY };
@@ -1521,6 +1631,7 @@ export class LabScene {
         this.walker.look(e.movementX, e.movementY);
         return;
       }
+      if (this.bottleDrag?.moved) return; // carrying a bottle: the drag owns the prompt and cursor
       if (this.mode === "walk" && this.dragging) {
         this.walker.look(e.clientX - this.lastDrag.x, e.clientY - this.lastDrag.y);
         this.lastDrag = { x: e.clientX, y: e.clientY };
@@ -1557,6 +1668,149 @@ export class LabScene {
         this.setMode("walk");
       }
     });
+  }
+
+  /**
+   * Drag-to-pour, the way a real bottle is handled: lift it off the bench, carry it over the
+   * glass, tip it. The bottle follows the pointer at pouring height, leans towards the vessel
+   * it is over, and a dashed line runs from its mouth to the vessel's mouth. A press that does
+   * not move is still a tap, so tap-to-pick-up keeps working.
+   */
+  private bindBottleDrag(el: HTMLCanvasElement) {
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hitPt = new THREE.Vector3();
+    el.addEventListener("pointerdown", (e) => {
+      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag) return;
+      const hit = this.pick(e);
+      const id = hit?.userData.itemId as string | undefined;
+      const g = id ? this.bottles.get(id) : undefined;
+      if (!id || !g || !shown(g)) return;
+      const t = this.targetOf(hit!);
+      if (t && this.canHold(t)) return; // e.g. holding a cylinder: that press pours into it
+      this.bottleDrag = { itemId: id, g, downX: e.clientX, downY: e.clientY, moved: false, target: null };
+      this.controls.enabled = false;
+    });
+    el.addEventListener("pointermove", (e) => {
+      const d = this.bottleDrag;
+      if (!d) return;
+      if (!d.moved && Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 8) return;
+      d.moved = true;
+      const home = this.homes.get(d.itemId)!;
+      // Carry the bottle on a level plane at bench height, lifted to pouring height.
+      const parent = d.g.parent!;
+      const benchWorld = parent.localToWorld(home.clone());
+      plane.constant = -benchWorld.y;
+      this.ray(e);
+      if (!this.raycaster.ray.intersectPlane(plane, hitPt)) return;
+      const local = parent.worldToLocal(hitPt.clone());
+      d.g.position.set(local.x, home.y + 0.5, local.z);
+      // The vessel it pours into is the one whose mouth is nearest the pointer on screen: that is
+      // what the eye aims at. (The bench-plane point lies behind a tall vessel's mouth.)
+      let best: VesselId | null = null;
+      let bestD = 120; // px
+      for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
+        if (!this.canPourInto(id)) continue;
+        const at = this.vesselScreen(id);
+        if (!at) continue;
+        const dist = Math.hypot(at.x - e.clientX, at.y - e.clientY);
+        if (dist < bestD) {
+          bestD = dist;
+          best = id;
+        }
+      }
+      if (best) {
+        // Hold the bottle at the rim, leaning over so its mouth is just above the target's mouth.
+        const v = this.vesselAt(best);
+        d.g.position.set(v.pos.x + 0.42, v.top + 0.12, v.pos.z);
+      }
+      d.target = best;
+      d.g.rotation.z = best ? 1.05 : 0;
+      this.showPourGuide(d.g, best);
+      this.hoverFocus = best
+        ? { id: `drop-${best}`, obj: this.vesselObject(best), key: "Release", name: best === "beaker" ? "Beaker" : best === "flask" ? "Conical flask" : `Test tube ${Number(best.slice(4)) + 1}`, verb: "Let go to pour", run: () => {} }
+        : null;
+      el.style.cursor = "grabbing";
+    });
+    const finish = (e: PointerEvent) => {
+      const d = this.bottleDrag;
+      if (!d) return;
+      this.bottleDrag = null;
+      this.showPourGuide(d.g, null);
+      this.hoverFocus = null;
+      if (this.mode === "bench") this.controls.enabled = true;
+      if (!d.moved) return; // a tap: leave it to the tap handler
+      e.stopImmediatePropagation();
+      const back = () => {
+        d.g.position.copy(this.homes.get(d.itemId)!);
+        d.g.rotation.z = 0;
+      };
+      if (!d.target || !this.onDragPour(d.itemId, d.target)) back();
+    };
+    el.addEventListener("pointerup", finish, { capture: true });
+    el.addEventListener("pointercancel", finish);
+  }
+
+  /**
+   * The pour guide: a dotted trail of beads from the bottle's mouth to the vessel's mouth, and a
+   * ring on the mouth where the liquid will land (the reference shows dots and a droplet marker).
+   * Beads rather than a GL line, because lines draw one pixel wide on most devices.
+   */
+  private showPourGuide(g: THREE.Group, to: VesselId | null) {
+    const BEADS = 9;
+    if (!this.pourGuide) {
+      const guide = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ color: 0x5aa9ff, transparent: true, opacity: 0.9, depthTest: false });
+      const bead = new THREE.SphereGeometry(0.022, 10, 8);
+      for (let i = 0; i < BEADS; i++) guide.add(new THREE.Mesh(bead, mat));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.014, 8, 40), mat);
+      ring.rotation.x = Math.PI / 2;
+      ring.name = "ring";
+      guide.add(ring);
+      guide.renderOrder = 10;
+      guide.traverse((o) => (o.renderOrder = 10));
+      guide.visible = false;
+      g.parent!.add(guide);
+      this.pourGuide = guide;
+    }
+    const guide = this.pourGuide;
+    guide.visible = !!to;
+    if (!to) return;
+    const h: number = g.userData.height ?? 0.4;
+    const mouth = new THREE.Vector3(0, h + 0.12, 0).applyEuler(g.rotation).add(g.position);
+    const v = this.vesselAt(to);
+    const target = new THREE.Vector3(v.pos.x, v.top, v.pos.z);
+    // A gentle arc, as a stream of liquid would fall.
+    for (let i = 0; i < BEADS; i++) {
+      const k = (i + 1) / (BEADS + 1);
+      const p = new THREE.Vector3().lerpVectors(mouth, target, k);
+      p.y += Math.sin(k * Math.PI) * 0.06;
+      guide.children[i].position.copy(p);
+    }
+    const ring = guide.getObjectByName("ring")!;
+    ring.position.copy(target).add(new THREE.Vector3(0, 0.01, 0));
+    const r = to === "beaker" ? 0.32 : isTube(to) ? 0.09 : 0.14;
+    ring.scale.setScalar(r / 0.16);
+  }
+
+  /** The 3D object for a vessel, for framing it with the focus brackets. */
+  private vesselObject(id: VesselId): THREE.Object3D {
+    if (id === "beaker") return this.beaker;
+    if (id === "flask") return this.rig.flask;
+    return this.rack.group;
+  }
+
+  /** True while a bottle is on its way into a vessel (the pour animation is playing). */
+  get pouring(): boolean {
+    return !!this.anim;
+  }
+
+  /** Where a vessel's mouth is on screen, for the readout pinned beside it. */
+  vesselScreen(id: VesselId): { x: number; y: number } | null {
+    const v = this.vesselAt(id);
+    const p = this.root.localToWorld(new THREE.Vector3(v.pos.x, v.top, v.pos.z)).project(this.camera);
+    if (p.z > 1) return null;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
   }
 
   /** Called when free look (pointer lock) starts or ends, so the HUD can show the right hints. */
@@ -1920,6 +2174,7 @@ export class LabScene {
       this.anim = {
         group,
         home: this.homes.get(item.id)!.clone(),
+        start: group.position.clone(),
         t: 0,
         poured: false,
         onPour,
@@ -1942,8 +2197,9 @@ export class LabScene {
     const g = a.group;
     const h: number = g.userData.height;
     if (a.t < 0.55) {
-      g.position.lerpVectors(a.home, above, ease(a.t / 0.55));
-      g.rotation.z = 0;
+      g.position.lerpVectors(a.start, above, ease(a.t / 0.55));
+      g.rotation.z *= 0.85; // a drag-to-pour leaves the bottle already leaning; settle it
+
     } else if (a.t < 1.25) {
       g.position.copy(above);
       g.rotation.z = ease((a.t - 0.55) / 0.35) * 1.95;
@@ -1999,10 +2255,11 @@ export class LabScene {
       }
     }
     this.stepAnim(dt);
+    this.stepBungs(dt);
 
     // Selected bottle hovers slightly
     for (const [id, g] of this.bottles) {
-      if (this.anim?.group === g) continue;
+      if (this.anim?.group === g || (this.bottleDrag?.moved && this.bottleDrag.g === g)) continue;
       const home = this.homes.get(id)!;
       const target = home.y + (id === this.selectedId ? 0.12 : 0);
       g.position.y += (target - g.position.y) * Math.min(1, dt * 10);

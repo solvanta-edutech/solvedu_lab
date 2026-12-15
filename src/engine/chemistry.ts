@@ -298,7 +298,7 @@ function pressureStep(v: Vessel, dt: number, t: number) {
     note(
       v,
       t,
-      `The stopper pops out: the pressure reached ${p.toFixed(1)} atm — far too much for a stoppered flask. Never seal a vessel that is giving off gas or being heated.`,
+      `The stopper pops out: the pressure reached ${p.toFixed(1)} atm — far too much for a stoppered vessel. Never seal a vessel that is giving off gas or being heated.`,
       "warning",
       { type: "pressure", ruleId: "apparatus.pressure", params: { atm: Math.round(p * 100) / 100 } },
     );

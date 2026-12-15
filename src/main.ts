@@ -8,6 +8,10 @@ import { Recorder } from "./engine/recorder";
 import type { Item, ReactionData, Vessel } from "./engine/types";
 import { PRACTICALS, stepContext, type TaskFlags } from "./features/practicals";
 import { markTitration } from "./features/marking";
+import { degassedOnWarming, seedDissolvedAir } from "./live/air";
+import { Effects } from "./live/effects";
+import { labelBlock } from "./live/labels";
+import { NO_LABELS, type LabelToggles, type Piece, type PieceDef } from "./live/types";
 import { aboutHtml, analyser, ANALYSERS, runRandom } from "./features/analysers";
 import { GREEN_TIPS, INFO_TEXT, type GreenTally, type PPEKey } from "./features/safety";
 import { canHandle } from "./features/lab_policy";
@@ -1151,6 +1155,186 @@ scene.onWorldTake = (kind, id) => {
 };
 scene.onLookLock = () => ui.refreshHints();
 
+/* ---------- live bench: drag-to-pour, readouts beside each vessel, dissolved air, effects ----------
+ * The interaction the learner asked for, done in the 3D lab itself: carry a bottle over a vessel and
+ * let go to pour; each vessel can show what is in it right now (every species in mol, ions with
+ * their concentration, pH, the balanced equation), as a real lab simulator does; water carries
+ * dissolved air; a stopper that blows out does so with a flash and a puff.
+ */
+scene.canPourInto = (id) => haveVessel(id);
+scene.onDragPour = (itemId, into) => {
+  if (scene.busy) return false;
+  select(itemId);
+  if (selected !== itemId) return false; // select() refused or redirected (e.g. the practical's own bottle)
+  if (activeId !== into) setActive(into);
+  if (activeId !== into) return false;
+  void add();
+  return scene.pouring; // add() starts the pour at once, or refused with a message
+};
+
+const liveVessels = (): [VesselId, Vessel][] => [
+  ...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((id) => haveVessel(id)).map((id) => [id, vessels[id]] as [VesselId, Vessel]),
+];
+
+/* Dissolved air: whenever a vessel gains liquid, the new liquid brings its air with it; warming
+ * drives some off (why bubbles form on the inside of a beaker long before it boils). */
+const airSeen = new WeakMap<Vessel, { ml: number; tempC: number }>();
+function airTick() {
+  for (const v of [...Object.values(vessels), volVessel]) {
+    const last = airSeen.get(v) ?? { ml: 0, tempC: v.tempC };
+    if (v.volumeMl > last.ml + 0.01) seedDissolvedAir(v, v.volumeMl - last.ml, v.tempC);
+    else if (v.volumeMl < last.ml - 0.01 && last.ml > 0) {
+      // Liquid taken out takes its share of dissolved gas with it.
+      const keep = Math.max(0, v.volumeMl / last.ml);
+      for (const g of ["O2(g)", "N2(g)"]) if (v.species[g]) v.species[g] *= keep;
+    }
+    if (v.tempC > last.tempC + 0.5) {
+      const off = degassedOnWarming(v, last.tempC, v.tempC);
+      for (const [g, n] of Object.entries(off)) if (v.species[g]) v.species[g] = Math.max(0, v.species[g] - n);
+    }
+    airSeen.set(v, { ml: v.volumeMl, tempC: Math.abs(v.tempC - last.tempC) > 0.5 ? v.tempC : last.tempC });
+  }
+}
+
+/* Readouts pinned beside the vessels, with the reference product's toggles. */
+const LIVE_TOGGLES: { key: keyof LabelToggles; name: string }[] = [
+  { key: "temperature", name: "Temperature" },
+  { key: "volume", name: "Volume" },
+  { key: "amount", name: "Amount of substance" },
+  { key: "concentration", name: "Concentration" },
+  { key: "weight", name: "Weight" },
+  { key: "pH", name: "pH" },
+  { key: "equation", name: "Chemical equation" },
+];
+const liveToggles = new Map<VesselId, LabelToggles>();
+const togglesOf = (id: VesselId) => {
+  let tg = liveToggles.get(id);
+  if (!tg) liveToggles.set(id, (tg = { ...NO_LABELS, temperature: true, volume: true, pH: true, equation: true }));
+  return tg;
+};
+const livePinned = new Set<VesselId>();
+const liveOpen = new Set<VesselId>(); // vessels whose toggle row is expanded
+const liveLayer = document.createElement("div");
+liveLayer.className = "live-layer";
+$("stage").appendChild(liveLayer);
+const liveSig = new Map<VesselId, string>();
+
+function liveHtml(id: VesselId, v: Vessel): string {
+  const tg = togglesOf(id);
+  const piece = { uid: id, defId: id, pos: { x: 0, y: 0 }, rotation: 0, z: 0, vessel: v, stoppered: v.sealed, labels: tg } as Piece;
+  const def = { id, name: vesselName(id), kind: "vessel", category: "vessel", w: 0, h: 0, capacityMl: v.capacityMl } as PieceDef;
+  const block = labelBlock(piece, def, data);
+  const lines = [...block.lines.map((l) => `<span>${esc(l)}</span>`), ...block.equations.map((e) => `<span class="eq">${esc(e)}</span>`)].join("");
+  const chips = liveOpen.has(id)
+    ? `<div class="live-chips">${LIVE_TOGGLES.map((x) => `<button data-live="${id}" data-tg="${x.key}" aria-pressed="${tg[x.key]}">${x.name}</button>`).join("")}</div>`
+    : "";
+  return `<div class="live-head"><b>${esc(vesselName(id))}</b>
+      <button data-live="${id}" data-act="chips" title="Choose what to show" aria-pressed="${liveOpen.has(id)}">⋯</button>
+      <button data-live="${id}" data-act="pin" title="${livePinned.has(id) ? "Stop showing when not working here" : "Keep showing this readout"}" aria-pressed="${livePinned.has(id)}">📌</button></div>
+    ${chips}<div class="live-lines">${lines || '<span class="dim">Nothing chosen to show.</span>'}</div>`;
+}
+
+/** Content: rebuilt a few times a second, and only when it actually changed (so clicks are never lost). */
+function liveUpdate() {
+  // A titration in Examination Mode hides hints, and a live pH would hand over the end point.
+  const exam = task.id === "tit" && titrationExperiment?.mode === "exam" && !titrationExperiment.complete;
+  liveLayer.hidden = exam;
+  if (exam) return;
+  const shown = new Set<VesselId>();
+  for (const [id, v] of liveVessels()) {
+    if (id !== activeId && !livePinned.has(id)) continue;
+    if (!(v.volumeMl > 0) && id !== activeId) continue;
+    shown.add(id);
+    let el = liveLayer.querySelector<HTMLElement>(`[data-vessel="${id}"]`);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "live-readout";
+      el.dataset.vessel = id;
+      liveLayer.appendChild(el);
+    }
+    const html = v.volumeMl > 0 || Object.keys(v.species).length ? liveHtml(id, v) : `<div class="live-head"><b>${esc(vesselName(id))}</b></div><div class="live-lines"><span class="dim">Empty.</span></div>`;
+    if (liveSig.get(id) !== html) {
+      liveSig.set(id, html);
+      el.innerHTML = html;
+    }
+  }
+  for (const el of [...liveLayer.querySelectorAll<HTMLElement>("[data-vessel]")]) {
+    if (!shown.has(el.dataset.vessel as VesselId)) {
+      liveSig.delete(el.dataset.vessel as VesselId);
+      el.remove();
+    }
+  }
+}
+
+/** Position: every frame, so the readout stays beside its vessel while the camera moves. */
+function livePlace() {
+  const r = $("stage").getBoundingClientRect();
+  for (const el of liveLayer.querySelectorAll<HTMLElement>("[data-vessel]")) {
+    const at = scene.vesselScreen(el.dataset.vessel as VesselId);
+    if (!at) {
+      el.style.visibility = "hidden";
+      continue;
+    }
+    el.style.visibility = "visible";
+    // Beside the vessel's mouth, but kept on screen: clear of the top bar and the hint strip at the bottom.
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let x = at.x - r.left + 26, y = at.y - r.top - 18;
+    if (x + w > r.width - 8) x = at.x - r.left - 26 - w; // no room on the right: sit to the left instead
+    x = Math.max(8, Math.min(x, r.width - w - 8));
+    y = Math.max(64, Math.min(y, r.height - h - 84));
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
+}
+
+liveLayer.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-live]");
+  if (!b) return;
+  const id = b.dataset.live as VesselId;
+  if (b.dataset.act === "pin") {
+    if (livePinned.has(id)) livePinned.delete(id);
+    else livePinned.add(id);
+  } else if (b.dataset.act === "chips") {
+    if (liveOpen.has(id)) liveOpen.delete(id);
+    else liveOpen.add(id);
+  } else if (b.dataset.tg) {
+    const tg = togglesOf(id);
+    const k = b.dataset.tg as keyof LabelToggles;
+    tg[k] = !tg[k];
+    recorder.log(t, "readout", { vessel: id, show: k, on: tg[k] });
+  }
+  liveUpdate();
+  livePlace();
+});
+
+/* Effects drawn over the 3D view: a stopper blowing out is a moment worth seeing. */
+const liveFx = new Effects($("stage"));
+const fxSeen = new WeakMap<Vessel, number>();
+/** Vessels whose stopper has just blown out, puffing gas from the mouth for a moment. */
+const puffs = new Map<VesselId, number>();
+
+function fxTick(dt: number) {
+  const r = $("stage").getBoundingClientRect();
+  for (const [id, v] of liveVessels()) {
+    const from = fxSeen.get(v) ?? v.observations.length;
+    fxSeen.set(v, v.observations.length);
+    for (const o of v.observations.slice(from)) {
+      if (o.type !== "pressure") continue;
+      scene.popStopper(id);
+      liveFx.flash(110);
+      puffs.set(id, 0.7);
+    }
+    // The bung sits in the mouth exactly while the engine says the vessel is sealed.
+    scene.setStoppered(id, v.sealed);
+  }
+  for (const [id, left] of puffs) {
+    const at = scene.vesselScreen(id);
+    if (at) liveFx.smoke({ x: at.x - r.left, y: at.y - r.top - 6 }, { rate: 26 });
+    if (left - dt <= 0) puffs.delete(id);
+    else puffs.set(id, left - dt);
+  }
+  liveFx.tick(dt);
+}
+
 /* ---------- compact workspace controls: selected-object strip and inventory drawer ---------- */
 contextBar = new ContextBar(() => {
   selected = null;
@@ -2221,7 +2405,11 @@ function loop(now: number) {
   const r = readings(vessel, data);
   const rb = activeId === "beaker" ? r : readings(vessels.beaker, data);
   const rf = activeId === "flask" ? r : readings(vessels.flask, data);
+  livePlace();
+  fxTick(dt);
   if (frameCount % 6 === 0) {
+    airTick();
+    liveUpdate();
     updateReadPop();
     const ppeOk = ppe.goggles && ppe.coat && ppe.gloves;
     ui.setReadout(

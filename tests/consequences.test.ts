@@ -195,7 +195,7 @@ describe("stoppered vessels", () => {
     expect(v.headGas).toEqual({});
     expect(pressureAtm(v)).toBeUndefined();
     expect(hasNote(v, "The stopper pops out")).toBe(true);
-    expect(hasNote(v, "far too much for a stoppered flask")).toBe(true);
+    expect(hasNote(v, "far too much for a stoppered vessel")).toBe(true);
   });
 });
 
