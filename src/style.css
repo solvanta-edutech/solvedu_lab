@@ -462,7 +462,7 @@ body.testing .guide-head { background: #fff2d6; border-radius: 14px; }
 .live-layer { position: absolute; inset: 0; pointer-events: none; z-index: 7; overflow: hidden; }
 .live-readout { position: absolute; left: 0; top: 0; max-width: 270px; padding: 6px 9px 7px; border-radius: 9px;
   background: rgba(14, 20, 26, .72); backdrop-filter: blur(4px); color: #e6edf3; font-size: 11.5px; line-height: 1.42;
-  box-shadow: 0 4px 14px rgba(0,0,0,.28); pointer-events: auto; will-change: transform;
+  box-shadow: 0 4px 14px rgba(0,0,0,.28); pointer-events: none; will-change: transform;
   max-height: calc(100% - 160px); overflow-y: auto; overscroll-behavior: contain; }
 .live-head { display: flex; align-items: center; gap: 4px; margin-bottom: 3px; }
 .live-head b { flex: 1; font-size: 11px; font-weight: 600; color: #a9bccd; text-transform: capitalize; }
@@ -476,3 +476,7 @@ body.testing .guide-head { background: #fff2d6; border-radius: 14px; }
 .live-chips button[aria-pressed="true"] { background: #2f7fe0; border-color: #2f7fe0; color: #fff; }
 /* Out of the way while walking, and hidden in a test (the amounts would give the answer away). */
 body.walking .live-layer, body.testing .live-layer { display: none; }
+
+/* Only the readout's buttons take the pointer: its text must not stop a press on the glass beneath. */
+.live-readout .live-head, .live-readout .live-chips { pointer-events: auto; }
+body.holding .live-layer { display: none; }

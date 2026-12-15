@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.19: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.20: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,20 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.20: pick up glassware and pour it by hand
+
+Stage 1 of the features taken from the reference recording.
+
+- **Pick it up.** Press on the beaker, the conical flask or any test tube in the rack and drag it. It lifts off the bench (a tube comes out of the rack) and follows your hand.
+- **Tip to pour.** Bring it over another vessel and it is held with its lip just above that vessel's mouth, tipped to just short of pouring. Slide up to tip further (or scroll the mouse wheel); slide down to stop. Let go and it is set back where it came from.
+- **Real pouring physics** (`src/live/tilt.ts`):
+  - The liquid stays level while the glass tips. Its surface is found from the vessel's real shape (stacked discs, circular-segment areas, bisection), and the drawn liquid is clipped at that level.
+  - Nothing runs until the surface reaches the lip, so a nearly empty vessel has to be tipped further than a full one. A beaker with 40 cm³ starts to pour at about 77°.
+  - The flow over the lip follows the weir law, Q = Cd·(2/3)·√(2g)·b·h^1.5, so tipping further gives a faster stream: about 1–5 cm³/s from a beaker into a test tube, more when tipped hard.
+- **The engine's pouring rules all apply.** Too fast into a narrow vessel splashes, a full receiver overflows onto the bench, hot glass can't be held by hand, a stoppered vessel must be opened first, and an empty one has nothing to pour. One held pour is one step: one undo, one log entry (`separate` / `pour`, `by: "hand"`, with the volume and peak rate), and each kind of note once, with its total ("18.2 cm³ poured in.", "0.8 cm³ splashed out").
+- **Undo fixed for every two-vessel step.** Undo used to restore only the working vessel, so undoing a pour, filtration, decanting, draining or distillation left the liquid in the receiver as well. Each snapshot now holds both vessels.
+- Readout panels let presses through to the glass beneath (only their buttons take the pointer) and hide while you hold a vessel.
 
 ## v0.19: hands-on bench, live readouts and a stopper you can see
 

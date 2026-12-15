@@ -1,6 +1,7 @@
 import "./style.css";
 import "./lab-shell.css";
 import itemsJson from "./data/items.json";
+import instJson from "./data/instruments.json";
 import dataJson from "./data/reactions.json";
 import { addItem, addVolume, createVessel, gasTest, readings, seal, step, unseal } from "./engine/chemistry";
 import { EventLog } from "./engine/events";
@@ -66,12 +67,14 @@ const ppe: Record<PPEKey, boolean> = { goggles: false, coat: false, gloves: fals
 let safetySlips = 0;
 let burnerOn = false;
 const green: GreenTally = { liquidMl: 0, portions: 0, drops: 0, wasteMl: 0, wasteSolids: 0 };
-const undoStack: { id: VesselId; vessel: Vessel; green: GreenTally }[] = [];
+const undoStack: { id: VesselId; vessel: Vessel; green: GreenTally; others: { id: VesselId; vessel: Vessel }[] }[] = [];
 
 const hasSolids = (v: Vessel) => Object.keys(v.species).some((k) => k.endsWith("(s)") && v.species[k] > 1e-6);
 
-function snapshot() {
-  undoStack.push({ id: activeId, vessel: structuredClone(vessel), green: { ...green } });
+/** Save the working vessel, and any other vessels this step will change (a pour's receiver), for undo. */
+function snapshot(also: (VesselId | null | undefined)[] = []) {
+  const others = [...new Set(also)].filter((id): id is VesselId => !!id && id !== activeId).map((id) => ({ id, vessel: structuredClone(vessels[id]) }));
+  undoStack.push({ id: activeId, vessel: structuredClone(vessel), green: { ...green }, others });
   if (undoStack.length > 30) undoStack.shift();
   renderUndo();
 }
@@ -79,6 +82,7 @@ function snapshot() {
 function undo() {
   if (scene.busy || !undoStack.length) return;
   const u = undoStack.pop()!;
+  for (const o of u.others) vessels[o.id] = o.vessel;
   vessels[u.id] = u.vessel;
   if (u.id !== activeId) setActive(u.id);
   vessel = u.vessel;
@@ -699,7 +703,7 @@ $("tube-pour").onclick = () => {
   const ml = Number($<HTMLInputElement>("tube-ml").value);
   const rate = Number($<HTMLSelectElement>("tube-rate").value); // cm³/s: careful, steady or quick
   if (!haveVessel(activeId) || !(vessel.volumeMl > 0)) return note("The working vessel is empty.", "warning");
-  snapshot();
+  snapshot([to]);
   const moved = transfer(vessel, vessels[to], ml, t, rate);
   note(moved > 0 ? `${moved.toFixed(1)} cm³ poured into ${vesselName(to)}.` : `${vesselName(to)} is full.`, moved > 0 ? "info" : "warning");
   sepDone("pour", to, { ml: moved });
@@ -719,7 +723,7 @@ $("sep-filter").onclick = () => {
   const into = receiver();
   if (!into) return note("Collect a second vessel to catch the filtrate.", "warning");
   if (!(vessel.volumeMl > 0)) return note("There is nothing to filter.", "warning");
-  snapshot();
+  snapshot([into]);
   lastResidue = filter(vessel, vessels[into], t);
   const solids = Object.keys(lastResidue.species).filter((s) => lastResidue!.species[s] > 1e-9);
   $("sep-residue").textContent = solids.length ? `Residue on the filter paper: ${solids.map(solidLabel).join(", ")}. The filtrate is in the ${vesselName(into)}.` : `No residue. The filtrate is in the ${vesselName(into)}.`;
@@ -734,14 +738,14 @@ $("sep-centrifuge").onclick = () => {
 $("sep-decant").onclick = () => {
   const into = receiver();
   if (!into) return;
-  snapshot();
+  snapshot([into]);
   decant(vessel, vessels[into], t);
   sepDone("decant", into);
 };
 $("sep-drain").onclick = () => {
   const into = receiver();
   if (!into) return;
-  snapshot();
+  snapshot([into]);
   const low = drainLowerLayer(vessel, vessels[into], t);
   sepDone("separating-funnel", into, { layer: low?.name ?? null });
 };
@@ -749,7 +753,7 @@ $("sep-distil").onclick = () => {
   const into = receiver();
   if (!into) return;
   const head = Number($<HTMLSelectElement>("sep-head").value);
-  snapshot();
+  snapshot([into]);
   const r = distil(vessel, vessels[into], head, t);
   note(r.fractions.length ? `Distilled up to ${head} °C at the still head: ${r.collectedMl.toFixed(1)} cm³ collected in the ${vesselName(into)}.` : `Nothing boils below ${head} °C here.`);
   sepDone("distil", into, { head, fractions: r.fractions });
@@ -1171,6 +1175,79 @@ scene.onDragPour = (itemId, into) => {
   void add();
   return scene.pouring; // add() starts the pour at once, or refused with a message
 };
+
+/* Picking up a beaker, the flask or a test tube and pouring it into another vessel by hand. The
+ * scene works out how fast it pours from the tilt (src/live/tilt.ts) and hands the liquid over in
+ * small amounts; the engine's own transfer rules apply to each (splashing, overflow, hot glass,
+ * unrinsed traces). One held pour is one action: one undo step, one log entry, and each kind of
+ * note said once, with its total. */
+const HOT_TOUCH_C = (instJson as unknown as { apparatus: { hot: { touchC: number } } }).apparatus.hot.touchC;
+const POUR_NOTES = new Set(["poured", "splash", "overflow", "hot", "shock"]);
+let pourSession: { from: VesselId; to: VesselId; fromStart: number; toStart: number; total: number; peak: number } | null = null;
+
+/** Keep one note of each pour kind made since `start`, with the session's running totals. */
+function collapsePourNotes(v: Vessel, start: number) {
+  const first = new Map<string, Vessel["observations"][number]>();
+  const kept: Vessel["observations"] = [];
+  for (const o of v.observations.slice(start)) {
+    const kind = o.type ?? "";
+    if (!POUR_NOTES.has(kind)) {
+      kept.push(o);
+      continue;
+    }
+    const f = first.get(kind);
+    if (!f) {
+      first.set(kind, o);
+      kept.push(o);
+      continue;
+    }
+    const key = kind === "poured" ? "volumeMl" : kind === "splash" || kind === "overflow" ? "lostMl" : null;
+    if (key && f.params && o.params) {
+      const sum = Math.round((Number(f.params[key]) + Number(o.params[key])) * 100) / 100;
+      f.params[key] = sum;
+      f.text = f.text.replace(/[\d.]+ cm³/, `${sum.toFixed(1)} cm³`);
+    }
+  }
+  v.observations.splice(start, v.observations.length - start, ...kept);
+}
+
+function endPourSession() {
+  const p = pourSession;
+  pourSession = null;
+  if (!p || !(p.total > 0)) return;
+  recorder.log(t, "separate", { what: "pour", from: p.from, into: p.to, ml: Math.round(p.total * 100) / 100, peakMlS: Math.round(p.peak * 10) / 10, by: "hand" });
+  updateLayers();
+  renderTubes();
+  renderSeparation();
+}
+
+scene.vesselVolume = (id) => (haveVessel(id) ? vessels[id].volumeMl : 0);
+scene.canLiftVessel = (id) => {
+  if (!haveVessel(id)) return "Collect it from the store first.";
+  const v = vessels[id];
+  if (v.sealed) return `The ${vesselName(id)} is stoppered: take the stopper out before you pour.`;
+  if (v.tempC >= HOT_TOUCH_C) return `The ${vesselName(id)} is at ${v.tempC.toFixed(0)} °C: too hot to hold in your hand. Let it cool first.`;
+  if (!(v.volumeMl > 0.05)) return `The ${vesselName(id)} is empty: nothing to pour.`;
+  return null;
+};
+scene.onLiftRefused = (msg) => note(msg, "warning");
+scene.onVesselPour = (from, to, ml, rate) => {
+  if (!pourSession || pourSession.from !== from || pourSession.to !== to) {
+    endPourSession();
+    snapshot([from, to]);
+    pourSession = { from, to, fromStart: vessels[from].observations.length, toStart: vessels[to].observations.length, total: 0, peak: 0 };
+  }
+  const before = vessels[from].volumeMl;
+  transfer(vessels[from], vessels[to], ml, t, rate);
+  const out = Math.max(0, before - vessels[from].volumeMl);
+  pourSession.total += out;
+  pourSession.peak = Math.max(pourSession.peak, rate);
+  collapsePourNotes(vessels[from], pourSession.fromStart);
+  collapsePourNotes(vessels[to], pourSession.toStart);
+  renderTubes();
+  return out;
+};
+scene.onVesselPourEnd = () => endPourSession();
 
 const liveVessels = (): [VesselId, Vessel][] => [
   ...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((id) => haveVessel(id)).map((id) => [id, vessels[id]] as [VesselId, Vessel]),
@@ -2405,6 +2482,7 @@ function loop(now: number) {
   const r = readings(vessel, data);
   const rb = activeId === "beaker" ? r : readings(vessels.beaker, data);
   const rf = activeId === "flask" ? r : readings(vessels.flask, data);
+  document.body.classList.toggle("holding", scene.holdingVessel);
   livePlace();
   fxTick(dt);
   if (frameCount % 6 === 0) {

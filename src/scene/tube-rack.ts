@@ -7,7 +7,7 @@ import * as THREE from "three";
 export const TUBES = 5;
 export const TUBE_H = 0.15;
 const TUBE_R = 0.008;
-const INNER_R = 0.0072;
+export const INNER_R = 0.0072;
 const SPACING = 0.04;
 /** Area of the bore (m²): 20 cm³ fills about 12 cm of the tube. */
 const AREA = Math.PI * INNER_R * INNER_R;
@@ -25,6 +25,10 @@ export class TubeRack {
   private liquids: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>[] = [];
   private pellets: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>[] = [];
   private shownH: number[] = [];
+  /** One group per tube (glass, hit box, liquid, pellet), so a tube can be lifted out and tipped. */
+  readonly slots: THREE.Group[] = [];
+  /** Index of the tube the learner is holding (its liquid runs to the brim, clipped at the level by the bench), or −1. */
+  held = -1;
 
   constructor() {
     const wood = new THREE.MeshStandardMaterial({ color: "#d7b98b", roughness: 0.8 });
@@ -43,26 +47,38 @@ export class TubeRack {
     const pts = [new THREE.Vector2(0, 0.012), new THREE.Vector2(TUBE_R * 0.9, 0.014), new THREE.Vector2(TUBE_R, 0.02), new THREE.Vector2(TUBE_R, TUBE_H), new THREE.Vector2(TUBE_R + 0.0012, TUBE_H + 0.002)];
     for (let k = 0; k < TUBES; k++) {
       const x = this.tubeX(k);
+      const slot = new THREE.Group();
+      slot.position.x = x;
       const tube = new THREE.Mesh(new THREE.LatheGeometry(pts, 16), glass);
-      tube.position.x = x;
       // Invisible hit box so a tube is easy to tap
       const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, TUBE_H, 8), new THREE.MeshBasicMaterial({ visible: false }));
-      hit.position.set(x, TUBE_H / 2, 0);
+      hit.position.set(0, TUBE_H / 2, 0);
       hit.userData.tube = k;
       const geo = new THREE.CylinderGeometry(INNER_R, INNER_R, 1, 12);
       geo.translate(0, 0.5, 0);
       const liquid = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: "#dff1ff", transparent: true, opacity: 0.6, depthWrite: false }));
-      liquid.position.set(x, 0.015, 0);
+      liquid.position.set(0, 0.015, 0);
       liquid.visible = false;
       const pellet = new THREE.Mesh(new THREE.SphereGeometry(INNER_R * 0.95, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#8ec5f0", roughness: 1 }));
-      pellet.position.set(x, 0.022, 0);
+      pellet.position.set(0, 0.022, 0);
       pellet.visible = false;
       this.liquids.push(liquid);
       this.pellets.push(pellet);
       this.shownH.push(0);
-      this.group.add(tube, hit, liquid, pellet);
+      slot.add(tube, hit, liquid, pellet);
+      this.slots.push(slot);
+      this.group.add(slot);
     }
     this.group.visible = false;
+  }
+
+  /** Height of tube k's liquid surface above the rack base, metres (as currently drawn). */
+  surfaceY(k: number) {
+    return 0.015 + this.shownH[k];
+  }
+
+  liquidMaterial(k: number) {
+    return this.liquids[k].material;
   }
 
   tubeX(k: number) {
@@ -76,11 +92,11 @@ export class TubeRack {
       this.shownH[k] += (want - this.shownH[k]) * Math.min(1, dt * 6);
       const m = this.liquids[k];
       m.visible = this.shownH[k] > 0.0005;
-      m.scale.y = Math.max(0.0005, this.shownH[k]);
+      m.scale.y = k === this.held ? TUBE_H - 0.015 : Math.max(0.0005, this.shownH[k]);
       if (l) {
         m.material.color.lerp(new THREE.Color(l.color), Math.min(1, dt * 3));
         m.material.opacity = Math.max(0.45, l.alpha);
-        this.pellets[k].visible = !!l.pellet;
+        this.pellets[k].visible = !!l.pellet && k !== this.held;
         if (l.pellet) this.pellets[k].material.color.set(l.pellet);
       }
     }

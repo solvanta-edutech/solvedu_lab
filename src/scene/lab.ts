@@ -8,7 +8,7 @@ import type { Item, Readings } from "../engine/types";
 import { assetUrl, recordFor } from "../data/inventory";
 import { World, type InfoKey } from "./world";
 import { Walker } from "./walk";
-import { FLASK_H, TitrationRig, type VesselLook } from "./titration-rig";
+import { FLASK_H, TitrationRig, type VesselLook, flaskR } from "./titration-rig";
 import { makeApparatus, setScreenText } from "./apparatus-models";
 import { InteractOverlay, type Focus } from "./interact";
 
@@ -26,7 +26,8 @@ const INFO_NAMES: Record<InfoKey, string> = {
 const REACH = 2.4;
 const BENCH_REACH = 3.2;
 const GLINT_RANGE = 6.5;
-import { TUBE_H, TubeRack, type TubeLook } from "./tube-rack";
+import { INNER_R, TUBE_H, TubeRack, type TubeLook } from "./tube-rack";
+import { cylinder, levelFor, lipLevel, onsetTilt, weirRateMlS, type Profile } from "../live/tilt";
 import { BENCH_ORIGIN, BENCH_SCALE, colliders, roomAt, SPOTS, type RoomId } from "./layout";
 
 export type { InfoKey };
@@ -394,6 +395,7 @@ export class LabScene {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
+    this.renderer.localClippingEnabled = true; // a held vessel's liquid is clipped at its level surface
     host.appendChild(this.renderer.domElement);
     this.ix = new InteractOverlay(host);
     for (const i of items) this.itemNames.set(i.id, i.name);
@@ -1310,9 +1312,329 @@ export class LabScene {
       const k = Number(id.slice(4));
       return { pos: RACK_POS.clone().add(new THREE.Vector3(this.rack.tubeX(k) / S, 0, 0)), top: TUBE_H / S };
     }
+    // A vessel in the learner's hand still has its place on the bench: the camera, the ring and
+    // its readout stay there rather than following the hand.
+    const held = this.vesselDrag?.moved && this.vesselDrag.id === id ? this.vesselDrag.homePos : null;
+    const bp = id === "beaker" ? held ?? this.beaker.position : held ?? this.rig.flask.position;
     return id === "beaker"
-      ? { pos: this.beaker.position.clone().setY(0), top: BEAKER_H + this.beaker.position.y }
-      : { pos: RIG_POS.clone().add(this.rig.flask.position.clone().setY(0).multiplyScalar(1 / S)), top: (this.rig.flask.position.y + FLASK_H) / S };
+      ? { pos: bp.clone().setY(0), top: BEAKER_H + bp.y }
+      : { pos: RIG_POS.clone().add(bp.clone().setY(0).multiplyScalar(1 / S)), top: (bp.y + FLASK_H) / S };
+  }
+
+  /* ---------- picking up glassware and pouring it into another vessel ---------- */
+
+  /** Why a vessel can't be picked up now (empty, stoppered, too hot…), or null if it can. */
+  canLiftVessel: (id: VesselId) => string | null = () => "Not available.";
+  /** The engine's volume in a vessel, cm³. */
+  vesselVolume: (id: VesselId) => number = () => 0;
+  /** Pour `ml` from one vessel into another at `rateMlS`; returns the volume that left the source. */
+  onVesselPour: (from: VesselId, to: VesselId, ml: number, rateMlS: number) => number = () => 0;
+  /** A held pour has ended (the vessel was set down). */
+  onVesselPourEnd: (from: VesselId, to: VesselId) => void = () => {};
+  onLiftRefused: (message: string) => void = () => {};
+
+  private vesselDrag: {
+    id: VesselId;
+    obj: THREE.Object3D;
+    homePos: THREE.Vector3;
+    downX: number;
+    downY: number;
+    moved: boolean;
+    target: VesselId | null;
+    tilt: number;
+    lastY: number;
+    carry: THREE.Vector3; // where it is carried (root units) when not over a vessel
+    pending: number; // cm³ poured since the last hand-over to the engine
+    since: number;
+    rate: number;
+    pouredInto: Set<VesselId>;
+    releasing: number; // > 0 while it is being set back down
+    releaseFrom?: { pos: THREE.Vector3; tilt: number };
+  } | null = null;
+  private clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+
+  /** The 3D object that moves when a vessel is picked up. */
+  private liftObject(id: VesselId): THREE.Object3D {
+    if (id === "beaker") return this.beaker;
+    if (id === "flask") return this.rig.flask;
+    return this.rack.slots[Number(id.slice(4))];
+  }
+
+  /** The inside of a vessel as it is drawn, in its own object's units. */
+  private drawnProfile(id: VesselId): Profile {
+    if (isTube(id)) return cylinder(INNER_R, 0.015, TUBE_H, INNER_R);
+    if (id === "flask") return { r: (y) => flaskR(y) - 0.0004, y0: 0.0012, y1: FLASK_H, mouthR: flaskR(FLASK_H) - 0.0004 };
+    return cylinder(BEAKER_R - 0.012, 0.006, BEAKER_H);
+  }
+
+  /** The drawn volume (object units³) of a vessel holding `ml`. */
+  private drawnVolume(id: VesselId, ml: number): number {
+    if (id === "beaker") return (ml / 250) * Math.PI * (BEAKER_R - 0.012) ** 2 * MAX_LIQUID_H;
+    return ml * 1e-6; // tubes and the flask are built in true metres
+  }
+
+  /** The vessel's real inside, in metres, for the pour physics (the drawn beaker is stylised). */
+  private realProfile(id: VesselId): Profile {
+    if (id === "beaker") return cylinder(0.034, 0, 0.095); // a 250 cm³ low-form beaker
+    return this.drawnProfile(id);
+  }
+
+  private liquidMaterial(id: VesselId): THREE.MeshStandardMaterial {
+    if (id === "beaker") return this.liquid.material;
+    if (id === "flask") return this.rig.flaskLiquidMaterial;
+    return this.rack.liquidMaterial(Number(id.slice(4)));
+  }
+
+  private setHeld(id: VesselId, on: boolean) {
+    if (id === "flask") this.rig.held = on;
+    if (isTube(id)) this.rack.held = on ? Number(id.slice(4)) : -1;
+    const m = this.liquidMaterial(id);
+    m.clippingPlanes = on ? [this.clipPlane] : [];
+    m.side = on ? THREE.DoubleSide : THREE.FrontSide;
+    m.needsUpdate = true;
+    const obj = this.liftObject(id);
+    if (!on) obj.rotation.z = 0;
+  }
+
+  private rootScaleOf(obj: THREE.Object3D): number {
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    obj.getWorldScale(a);
+    this.root.getWorldScale(b);
+    return a.x / b.x;
+  }
+
+  private placeInRoot(obj: THREE.Object3D, rootPos: THREE.Vector3) {
+    obj.position.copy(obj.parent!.worldToLocal(this.root.localToWorld(rootPos.clone())));
+  }
+
+  /** Height (root units) of a vessel's liquid surface, where a stream lands. */
+  private surfaceRootY(id: VesselId): number {
+    if (id === "beaker") return this.beaker.position.y + this.liquid.position.y + (this.vesselVolume("beaker") > 0 ? this.liquid.scale.y : 0);
+    if (id === "flask") return this.rig.flaskSurfaceY() / S + RIG_POS.y;
+    return RACK_POS.y + this.rack.surfaceY(Number(id.slice(4))) / S;
+  }
+
+  private vesselName(id: VesselId) {
+    return id === "beaker" ? "Beaker" : id === "flask" ? "Conical flask" : `Test tube ${Number(id.slice(4)) + 1}`;
+  }
+
+  private bindVesselDrag(el: HTMLCanvasElement) {
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hitPt = new THREE.Vector3();
+    el.addEventListener("pointerdown", (e) => {
+      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag || this.vesselDrag) return;
+      const hit = this.pick(e);
+      const t = hit && this.targetOf(hit);
+      if (!t || t.kind !== "vessel" || this.canHold(t)) return;
+      const obj = this.liftObject(t.id);
+      if (!obj || !shown(obj)) return;
+      this.vesselDrag = {
+        id: t.id, obj, homePos: obj.position.clone(), downX: e.clientX, downY: e.clientY, moved: false, target: null,
+        tilt: 0, lastY: e.clientY, carry: new THREE.Vector3(), pending: 0, since: 0, rate: 0, pouredInto: new Set(), releasing: 0,
+      };
+      this.controls.enabled = false;
+    });
+    el.addEventListener("pointermove", (e) => {
+      const d = this.vesselDrag;
+      if (!d || d.releasing) return;
+      if (!d.moved) {
+        if (Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 8) return;
+        const why = this.canLiftVessel(d.id);
+        if (why) {
+          this.vesselDrag = null;
+          if (this.mode === "bench") this.controls.enabled = true;
+          this.onLiftRefused(why);
+          return;
+        }
+        d.moved = true;
+        d.homePos = d.obj.position.clone();
+        this.setHeld(d.id, true);
+      }
+      // Is it over another vessel's mouth? Once over one, it stays there while you tip it
+      // (sliding up and down is the tipping); move well away sideways to leave.
+      let best: VesselId | null = null;
+      if (d.target) {
+        // Over a vessel already: sliding up and down tips, so follow whichever mouth is nearest
+        // sideways (the tubes in the rack stand close together); move well away to leave.
+        let bestDx = 170;
+        for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
+          if (id === d.id || !this.canPourInto(id)) continue;
+          const at = this.vesselScreen(id);
+          if (!at || at.y - e.clientY > 260 || e.clientY - at.y > 60) continue;
+          const dx = Math.abs(at.x - e.clientX) - (id === d.target ? 6 : 0); // a little stickiness
+          if (dx < bestDx) {
+            bestDx = dx;
+            best = id;
+          }
+        }
+      }
+      if (!best) {
+        let bestD = 120;
+        for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
+          if (id === d.id || !this.canPourInto(id)) continue;
+          const at = this.vesselScreen(id);
+          if (!at) continue;
+          const dist = Math.hypot(at.x - e.clientX, at.y - e.clientY);
+          if (dist < bestD) {
+            bestD = dist;
+            best = id;
+          }
+        }
+      }
+      if (best !== d.target) {
+        // Arriving over a vessel: tip it to just short of pouring, as a careful hand does.
+        d.tilt = best ? Math.max(0, onsetTilt(this.realProfile(d.id), this.vesselVolume(d.id) * 1e-6) - 0.07) : 0;
+        d.target = best;
+      } else if (best) {
+        d.tilt = Math.min(1.75, Math.max(0, d.tilt + (d.lastY - e.clientY) * 0.0025)); // slide up to tip further
+      }
+      d.lastY = e.clientY;
+      if (!best) {
+        // Carried at pouring height over the bench, under the pointer.
+        const benchWorld = this.root.localToWorld(new THREE.Vector3(0, this.beaker.position.y, 0));
+        plane.constant = -benchWorld.y;
+        this.ray(e);
+        if (this.raycaster.ray.intersectPlane(plane, hitPt)) {
+          const p = this.root.worldToLocal(hitPt.clone());
+          d.carry.set(p.x, this.beaker.position.y + 0.45, p.z);
+        }
+      }
+      this.hoverFocus = best
+        ? { id: `pour-${best}`, obj: this.vesselObject(best), key: "Tip", name: this.vesselName(best), verb: "Slide up to pour, down to stop. Let go to set down", run: () => {} }
+        : null;
+      el.style.cursor = "grabbing";
+    });
+    el.addEventListener(
+      "wheel",
+      (e) => {
+        const d = this.vesselDrag;
+        if (!d?.moved || !d.target || d.releasing) return;
+        e.preventDefault();
+        d.tilt = Math.min(1.75, Math.max(0, d.tilt - e.deltaY * 0.0012));
+      },
+      { passive: false },
+    );
+    const finish = (e: PointerEvent) => {
+      const d = this.vesselDrag;
+      if (!d || d.releasing) return;
+      this.hoverFocus = null;
+      if (this.mode === "bench") this.controls.enabled = true;
+      if (!d.moved) {
+        this.vesselDrag = null;
+        return; // a tap: leave it to the tap handler
+      }
+      e.stopImmediatePropagation();
+      this.flushVesselPour(d);
+      for (const to of d.pouredInto) this.onVesselPourEnd(d.id, to);
+      d.releasing = 0.0001;
+      d.releaseFrom = { pos: d.obj.position.clone(), tilt: d.tilt };
+      d.target = null;
+    };
+    el.addEventListener("pointerup", finish, { capture: true });
+    el.addEventListener("pointercancel", finish);
+  }
+
+  private flushVesselPour(d: NonNullable<typeof this.vesselDrag>) {
+    if (!d.target || !(d.pending > 0)) {
+      d.pending = 0;
+      return;
+    }
+    const out = this.onVesselPour(d.id, d.target, d.pending, d.rate);
+    if (out > 0) {
+      d.pouredInto.add(d.target);
+      if (d.target === "flask") this.rig.swirlFlask();
+    }
+    d.pending = 0;
+    d.since = 0;
+  }
+
+  private stepVesselDrag(dt: number) {
+    const d = this.vesselDrag;
+    if (!d || !d.moved) {
+      this.stream.visible = this.anim ? this.stream.visible : false;
+      return;
+    }
+    const k = this.rootScaleOf(d.obj); // object units → root units
+    const drawn = this.drawnProfile(d.id);
+    const vol = this.vesselVolume(d.id);
+
+    if (d.releasing) {
+      // Set it back down where it came from, levelling as it goes.
+      d.releasing += dt / 0.4;
+      const x = Math.min(1, d.releasing);
+      const e = x * x * (3 - 2 * x);
+      d.obj.position.lerpVectors(d.releaseFrom!.pos, d.homePos, e);
+      d.tilt = d.releaseFrom!.tilt * (1 - e);
+      d.obj.rotation.z = d.tilt;
+      if (d.releasing >= 1) {
+        d.obj.position.copy(d.homePos);
+        this.setHeld(d.id, false);
+        this.vesselDrag = null;
+        this.stream.visible = false;
+        return;
+      }
+    } else if (d.target) {
+      // Hold it so the lip sits just above the other vessel's mouth.
+      const t = this.vesselAt(d.target);
+      const th = d.tilt;
+      const lip = new THREE.Vector3(
+        (-drawn.mouthR * Math.cos(th) - drawn.y1 * Math.sin(th)) * k,
+        (-drawn.mouthR * Math.sin(th) + drawn.y1 * Math.cos(th)) * k,
+        0,
+      );
+      const gap = isTube(d.target) ? 0.08 : 0.12;
+      this.placeInRoot(d.obj, new THREE.Vector3(t.pos.x, t.top + gap, t.pos.z).sub(lip));
+      d.obj.rotation.z = th;
+    } else {
+      // carried: ease towards the pointer, upright
+      const cur = this.root.worldToLocal(d.obj.getWorldPosition(new THREE.Vector3()));
+      cur.lerp(d.carry.lengthSq() > 0 ? d.carry : cur, Math.min(1, dt * 14));
+      this.placeInRoot(d.obj, cur);
+      d.tilt *= Math.max(0, 1 - dt * 10);
+      d.obj.rotation.z = d.tilt;
+    }
+    d.obj.updateMatrixWorld(true);
+
+    // The pour: liquid runs over the lip at the weir rate for this tilt and volume.
+    d.rate = d.target && !d.releasing ? weirRateMlS(this.realProfile(d.id), d.tilt, vol) : 0;
+    if (d.rate > 0) {
+      d.pending += Math.min(d.rate * dt, Math.max(0, vol - d.pending));
+      d.since += dt;
+      if (d.pending >= 0.5 || d.since >= 0.15) this.flushVesselPour(d);
+    }
+
+    // Keep the liquid level: clip its brim-full body at the level surface. The drawn beaker is
+    // stylised, so its level is held on the right side of the lip to agree with the real pour.
+    const dv = this.drawnVolume(d.id, vol);
+    let c = levelFor(drawn, d.tilt, dv);
+    const lipC = lipLevel(drawn, d.tilt);
+    if (d.rate > 0) c = Math.max(c, lipC + (drawn.y1 - drawn.y0) * 0.004);
+    else c = Math.min(c, lipC - (drawn.y1 - drawn.y0) * 0.002);
+    const onPlane = new THREE.Vector3(Math.sin(d.tilt) * c, Math.cos(d.tilt) * c, 0);
+    this.clipPlane.constant = d.obj.localToWorld(onPlane).y;
+
+    // The beaker's solids and bubbles are drawn upright: keep them out of sight while it is tipped.
+    if (d.id === "beaker") {
+      this.liquid.scale.y = BEAKER_H - 0.006;
+      for (const o of [this.bubbles, this.precip, this.chips, this.ribbon, this.copper]) o.visible = false;
+    }
+
+    // The stream, from the lip down to the liquid (or the floor) of the vessel below.
+    const show = d.rate > 0.05 && !!d.target;
+    this.stream.visible = show;
+    if (show) {
+      const lipLocal = new THREE.Vector3(-drawn.mouthR - (drawn.y1 - drawn.y0) * 0.01, drawn.y1, 0);
+      const from = this.root.worldToLocal(d.obj.localToWorld(lipLocal));
+      const to = this.surfaceRootY(d.target!);
+      this.stream.position.copy(from);
+      this.stream.scale.set(
+        Math.min(2.6, Math.max(0.45, Math.sqrt(d.rate / 4))),
+        Math.max(0.04, from.y - to),
+        Math.min(2.6, Math.max(0.45, Math.sqrt(d.rate / 4))),
+      );
+      this.stream.material.color.copy(this.liquidMaterial(d.id).color);
+    }
   }
 
   /* ---------- rubber bungs: visible while a vessel is stoppered, and blown out by pressure ---------- */
@@ -1565,6 +1887,7 @@ export class LabScene {
   private bindPointer() {
     const el = this.renderer.domElement;
     this.bindBottleDrag(el);
+    this.bindVesselDrag(el);
     el.addEventListener("pointerdown", (e) => {
       this.downAt = { x: e.clientX, y: e.clientY };
       this.lastDrag = { x: e.clientX, y: e.clientY };
@@ -1631,7 +1954,7 @@ export class LabScene {
         this.walker.look(e.movementX, e.movementY);
         return;
       }
-      if (this.bottleDrag?.moved) return; // carrying a bottle: the drag owns the prompt and cursor
+      if (this.bottleDrag?.moved || this.vesselDrag?.moved) return; // carrying a bottle or vessel: the drag owns the prompt and cursor
       if (this.mode === "walk" && this.dragging) {
         this.walker.look(e.clientX - this.lastDrag.x, e.clientY - this.lastDrag.y);
         this.lastDrag = { x: e.clientX, y: e.clientY };
@@ -1796,7 +2119,12 @@ export class LabScene {
   private vesselObject(id: VesselId): THREE.Object3D {
     if (id === "beaker") return this.beaker;
     if (id === "flask") return this.rig.flask;
-    return this.rack.group;
+    return this.rack.slots[Number(id.slice(4))] ?? this.rack.group;
+  }
+
+  /** True while the learner is holding a vessel (picked up, pouring, or being set down). */
+  get holdingVessel(): boolean {
+    return !!this.vesselDrag?.moved;
   }
 
   /** True while a bottle is on its way into a vessel (the pour animation is playing). */
@@ -2237,7 +2565,7 @@ export class LabScene {
   frame(dt: number, r: Readings, flask?: VesselLook, bur?: { filled: boolean; scale: number; color: string }, tubes?: TubeLook[]) {
     if (flask && bur) this.rig.update(dt, flask, bur);
     if (tubes) this.rack.update(dt, tubes);
-    if (!this.anim) this.beaker.position.lerp(this.beakerTarget, Math.min(1, dt * 4));
+    if (!this.anim && this.vesselDrag?.id !== "beaker") this.beaker.position.lerp(this.beakerTarget, Math.min(1, dt * 4));
     if (this.probes.ph.visible || this.probes.cond.visible) this.placeProbes();
     if (this.activeRing.visible) {
       const at = this.vesselAt(this.activeVessel).pos;
@@ -2363,6 +2691,7 @@ export class LabScene {
     } else {
       this.controls.update();
     }
+    this.stepVesselDrag(dt);
     this.updateInteract();
     this.renderer.render(this.scene, this.camera);
   }

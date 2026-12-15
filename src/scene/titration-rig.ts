@@ -21,7 +21,7 @@ const WALL = 0.0015;
 export const FLASK_H = 0.14;
 
 /** Inner radius of the flask at height y. */
-function flaskR(y: number): number {
+export function flaskR(y: number): number {
   for (let i = 1; i < FLASK.length; i++) {
     const [r0, y0] = FLASK[i - 1];
     const [r1, y1] = FLASK[i];
@@ -105,6 +105,9 @@ export class TitrationRig {
   private flaskLiquid: THREE.Mesh<THREE.LatheGeometry, THREE.MeshStandardMaterial>;
   private flaskH = 0;
   private flaskShownH = -1;
+  /** True while the learner holds the flask: it leaves its stand, tips, and its liquid fills to the brim (clipped level by the bench). */
+  held = false;
+  private fullLathe = false;
   private drops: Drop[] = [];
   private dropGeo = new THREE.SphereGeometry(0.0022, 8, 6);
   private stream: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
@@ -261,6 +264,10 @@ export class TitrationRig {
   }
 
   /** Rig y of the flask liquid surface. */
+  get flaskLiquidMaterial() {
+    return this.flaskLiquid.material;
+  }
+
   flaskSurfaceY() {
     return this.flask.position.y + this.flaskH;
   }
@@ -314,7 +321,7 @@ export class TitrationRig {
 
   update(dt: number, flask: VesselLook, bur: { filled: boolean; scale: number; color: string }) {
     const k = Math.min(1, dt * 4);
-    this.flask.position.lerp(this.flaskTarget, k);
+    if (!this.held) this.flask.position.lerp(this.flaskTarget, k);
     this.raiseShown += (this.raise - this.raiseShown) * k;
     this.burette.position.y = BY + this.raiseShown;
     this.clamp.position.y = this.raiseShown;
@@ -334,7 +341,22 @@ export class TitrationRig {
     // Flask liquid follows the conical shape
     const want = flask.volumeMl > 0 ? flaskLevel(flask.volumeMl) : 0;
     this.flaskH += (want - this.flaskH) * Math.min(1, dt * 6);
-    if (Math.abs(this.flaskH - this.flaskShownH) > 0.0004) {
+    if (this.held && !this.fullLathe) {
+      // Held: the liquid body runs to the brim and the bench clips it at the level surface.
+      this.fullLathe = true;
+      const pts: THREE.Vector2[] = [new THREE.Vector2(0, 0.0012)];
+      for (let i = 0; i <= 24; i++) {
+        const y = 0.0012 + ((FLASK_H - 0.0012) * i) / 24;
+        pts.push(new THREE.Vector2(flaskR(y) - 0.0004, y));
+      }
+      pts.push(new THREE.Vector2(0, FLASK_H));
+      this.flaskLiquid.geometry.dispose();
+      this.flaskLiquid.geometry = new THREE.LatheGeometry(pts, SEG);
+    } else if (!this.held && this.fullLathe) {
+      this.fullLathe = false;
+      this.flaskShownH = -1; // rebuild the normal column below
+    }
+    if (!this.held && Math.abs(this.flaskH - this.flaskShownH) > 0.0004) {
       this.flaskShownH = this.flaskH;
       const h = Math.max(0.0015, this.flaskH);
       const pts: THREE.Vector2[] = [new THREE.Vector2(0, 0.0012)];
@@ -353,7 +375,9 @@ export class TitrationRig {
     this.flaskLiquid.material.opacity += (Math.max(0.45, flask.alpha) - this.flaskLiquid.material.opacity) * Math.min(1, dt * 3);
 
     // Swirl: a small circular wobble
-    if (this.swirl > 0) {
+    if (this.held) {
+      // the bench sets the tilt
+    } else if (this.swirl > 0) {
       this.swirl = Math.max(0, this.swirl - dt);
       const a = (0.8 - this.swirl) * 18;
       const k = 0.09 * this.swirl;
