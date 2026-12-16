@@ -705,7 +705,7 @@ export function readings(v: Vessel, data: ReactionData): Readings {
     liquidAlpha: alpha,
     colourLabel: label,
     bubbleRate,
-    solids: { mg: amount(v, "Mg(s)"), caco3: amount(v, "CaCO3(s)"), cu: amount(v, "Cu(s)"), precipitate },
+    solids: { mg: amount(v, "Mg(s)"), caco3: amount(v, "CaCO3(s)"), cu: amount(v, "Cu(s)"), precipitate, na: amount(v, "Na(s)") },
     precipitateColor: main?.color ?? "#8ec5f0",
     hasLiquid: v.volumeMl > 0,
     pressureAtm: pressureAtm(v),

@@ -2,8 +2,8 @@
 //
 // 1. Every species a reaction touches has a known composition (formula + charge).
 // 2. Stoichiometry conserves atoms and charge — modulo H2O, which the engine deliberately does
-//    not track as a species (it is the solvent, the water of crystallisation, and the
-//    condensation by-product of several entries).
+//    not track as a species (it is the solvent, the water of crystallisation, the
+//    condensation by-product of several entries, and what sodium reacts with).
 // 3. Every written equation balances chemically (the prose equation of Brady's test is skipped
 //    by id, and only that one).
 // 4. Driving any reaction in isolation for 400 ticks: no amount ever goes negative, progress is
@@ -180,7 +180,8 @@ describe("property: stoichiometry", () => {
       }
       const h = diff.els["H"] ?? 0;
       const o = diff.els["O"] ?? 0;
-      expect(`${r.id}: water O ${o}`).toBe(`${r.id}: water O ${Math.max(o, 0)}`); // not negative
+      // Water is the solvent: a reaction may make it (o > 0) or use it up (o < 0, e.g. sodium and
+      // water); either way the untracked difference must be whole H2O units.
       expect(`${r.id}: water H ${h}`).toBe(`${r.id}: water H ${2 * o}`);
     }
   });
@@ -207,7 +208,6 @@ describe("property: stoichiometry", () => {
       }
       const h = diff.els["H"] ?? 0;
       const o = diff.els["O"] ?? 0;
-      expect(`${r.id}: water O ${o}`).toBe(`${r.id}: water O ${Math.max(o, 0)}`);
       expect(`${r.id}: water H ${h}`).toBe(`${r.id}: water H ${2 * o}`);
     }
   });

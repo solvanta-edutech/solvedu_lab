@@ -652,5 +652,55 @@
     },
     "color": "#e8642a",
     "modelled": false
+  },
+  {
+    "id": "na",
+    "name": "Sodium (a small piece)",
+    "formula": "Na(s)",
+    "label": "Sodium",
+    "kind": "solid",
+    "form": "chips",
+    "dispense": {
+      "volumeMl": 0,
+      "adds": {
+        "Na(s)": 0.0022
+      }
+    },
+    "color": "#c9ced3",
+    "shelf": "stock",
+    "chemId": "CHEM-0040"
+  },
+  {
+    "id": "h2o2",
+    "name": "Hydrogen peroxide 6 % (20 volume)",
+    "formula": "H2O2(aq)",
+    "label": "H2O2 6 %",
+    "kind": "liquid",
+    "dispense": {
+      "volumeMl": 10,
+      "adds": {
+        "H2O2(aq)": 0.0176
+      }
+    },
+    "color": "#f4f8fb",
+    "shelf": "stock",
+    "chemId": "CHEM-0041"
+  },
+  {
+    "id": "mno2",
+    "name": "Manganese(IV) oxide (catalyst)",
+    "formula": "MnO2(s)",
+    "label": "MnO2",
+    "kind": "solid",
+    "form": "powder",
+    "dispense": {
+      "volumeMl": 0,
+      "adds": {
+        "MnO2(s)": 0.0023
+      }
+    },
+    "color": "#2b2623",
+    "shelf": "stock",
+    "chemId": "CHEM-0042"
   }
 ]

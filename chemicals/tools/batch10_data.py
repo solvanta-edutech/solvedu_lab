@@ -1,0 +1,261 @@
+"""EduLabs chemical inventory, Batch 10: reactive metals and gas preparation.
+
+Sodium (for the sodium-and-water demonstration), 6 % hydrogen peroxide and manganese(IV)
+oxide (the classic oxygen preparation: the oxide is a catalyst and is not used up).
+
+Same rules as batch1_data.py: every value is taken from a cited source, calculated
+(marked "calculated"), an EduLabs policy/design value (marked as such), or flagged
+"unverified". Where suppliers disagree, the basis says which one the label follows: as for
+the other batches, the EU (CLP) classification.
+"""
+
+H_ADD = {
+    "H260": "In contact with water releases flammable gases which may ignite spontaneously.",
+    "H332": "Harmful if inhaled.",
+    "EUH014": "Reacts violently with water.",
+}
+P_ADD = {
+    "P231+P232": "Handle and store contents under inert gas/… Protect from moisture.",
+    "P422": "Store contents under paraffin oil.",  # CLP: the supplier names the liquid; only sodium uses it here
+    "P301+P312+P330": "IF SWALLOWED: Call a POISON CENTER/doctor if you feel unwell. Rinse mouth.",
+    "P304+P340+P312": "IF INHALED: Remove person to fresh air and keep comfortable for breathing. Call a POISON CENTER/doctor if you feel unwell.",
+    "P410": "Protect from sunlight.",
+}
+
+SRC_ADD = {
+    "na_sigma": "https://www.weizmann.ac.il/safety/sites/safety/files/uploads/Sodium.pdf",
+    "na_sigma_us": "https://webdev.durhamtech.edu/sites/default/files/safety_data_sheets/Chemistry-and-Biology/Sodium%20under%20oil%20%7BNa%7D%20cas7440-23-5%20SDS.pdf",
+    "na_merck": "https://merckmillipore.com/CN/en/product/Sodium,MDA_CHEM-106260",
+    "na_merck_rods": "https://www.merckmillipore.com/INTL/en/product/Sodium,MDA_CHEM-822284",
+    "na_loba": "https://www.lobachemie.com/lab-chemical-msds/MSDS-SODIUM-METAL-CASNO-7440-23-05753-EN.aspx",
+    "h2o2_sigma_scl": "https://sigmaaldrich.com/FR/fr/sds/sial/95321",
+    "h2o2_aquaphoenix_6": "https://sds.aquaphoenixsci.com/SDS/Hydrogen%20Peroxide%206%20percent%20(HP1106)_GHS-US_en_2024-02-06.pdf",
+    "h2o2_alliance_6": "https://alliancechemical.com/cdn/shop/files/hydrogen-peroxide-6-technical-grade_7ce38372-78b6-4623-90cf-15f917a658cd.pdf",
+    "h2o2_flinn_6": "https://www.flinnsci.com/sds_398.5-hydrogen-peroxide-solution-2-6/sds_398.5/",
+    "mno2_sigma": "https://www.sigmaaldrich.com/sds/sigald/217646",
+    "mno2_merck": "https://merckmillipore.com/NO/en/product/ManganeseIV-oxide,MDA_CHEM-105957",
+    "mno2_roth": "https://www.wmi.badw.de/fileadmin/WMI/Intranet/Sicherheit/Sicherheitsdatenbaetter/Sicherheitsdatenblatt_Manganoxid_Roth_20160411.pdf",
+    "mno2_samaterials": "https://samaterials.com/tds/sc/1732757847-NN1582.pdf",
+}
+
+BATCH_10 = [
+    {
+        "chemical_id": "CHEM-0040", "batch": "10",
+        "chemical_name": "Sodium (metal, under oil)",
+        "label_name": "SODIUM", "label_band": "UNDER PARAFFIN OIL",
+        "common_names": ["sodium metal", "Na"],
+        "formula": "Na",
+        "solute": {"name": "sodium", "formula": "Na", "cas_number": "7440-23-5", "ec_number": "231-132-9", "molecular_weight": 22.99},
+        "category": "H Reducing agents", "physical_state": "Solid",
+        "appearance": "Soft silvery metal, quickly tarnishing grey in air; lumps kept under paraffin oil",
+        "concentration": "≥ 99 % Na, lumps under paraffin oil (Merck 822284 supplies rods under paraffin oil)",
+        "properties": {
+            "molar_mass_g_per_mol": {"value": "22.99", "basis": "Sigma-Aldrich SDS 483745"},
+            "melting_point_c": {"value": "≈98", "basis": "standard value; not re-verified in this batch"},
+            "density_g_per_cm3": {"value": "0.97 (floats on water)", "basis": "standard value; not re-verified in this batch"},
+            "solubility": "Reacts violently with water, giving sodium hydroxide and hydrogen",
+            "odour": "Odourless",
+        },
+        "ghs": {
+            "pictograms": ["GHS02", "GHS05"], "signal_word": "Danger",
+            "hazard_classes": ["Water-react. 1", "Skin Corr. 1B"],
+            "hazard_statements": ["H260", "H314", "EUH014"],
+            "precautionary_statements": ["P223", "P231+P232", "P280", "P305+P351+P338", "P370+P378", "P422"],
+            "basis": "Harmonised (index 011-001-00-0): Water-react. 1, Skin Corr. 1B, EUH014. Sigma-Aldrich 483745 (EU and US SDSs), Merck 106260 and Loba Chemie agree; P-statements as on the Sigma-Aldrich EU SDS. P422 on this label: store under paraffin oil.",
+        },
+        "container": {
+            "family": "CTR-CLEAR-WM-250", "container_type": "Wide-mouth round jar, lumps covered by oil",
+            "material": "Clear soda-lime glass", "capacity_ml": 250, "cap_type": "Polypropylene screw cap with PTFE liner",
+            "cap_color": "#c0392b", "color": "Clear", "transparency": "Transparent", "fill_fraction": 0.62,
+            "dims_mm": {"body_diameter": 70, "height_with_cap": 108, "neck_outer_diameter": 56, "cap_diameter": 62, "cap_height": 18},
+            "label_position": "Front of body, 340° wrap", "asset_id": "MODEL-CHEM-0040",
+            "content_color": "#b8bcbf", "content_opacity": 1.0, "content_shape": "lumps_oil", "oil_color": "#f3e7c2",
+            "pack_label": "25 g",
+            "why": "Glass, because the lumps must stay covered by oil and be visible; the red cap is EduLabs' shelf code for reactive and flammable solids (Merck supplies sodium in glass bottles).",
+        },
+        "storage": {
+            "temperature_requirements": "Room temperature, cool and dry",
+            "environment": "Lumps kept completely covered by paraffin oil (P422) in a tightly closed jar, in a dry cupboard away from water, acids and oxidisers (Sigma-Aldrich SDS 7.2).",
+            "special_requirements": ["Never let it touch water during storage", "Teacher-controlled: issued one rice-grain-sized piece at a time"],
+            "retest": "Inspect the oil level termly (EduLabs policy, SIM)",
+        },
+        "safety": {
+            "ppe": ["Safety goggles (face shield for the demonstrator)", "Lab coat", "Dry gloves", "Safety screen between the trough and the class"],
+            "handling_instructions": [
+                "Lift a lump out with forceps, never fingers; cut a rice-grain-sized piece on a dry tile with a scalpel",
+                "Blot the oil off with filter paper before use",
+                "Only into a large volume of water in a beaker or trough, never into a test tube or a closed vessel",
+                "Return unused pieces to the oil at once",
+            ],
+            "incompatibilities": ["Water and moist air (hydrogen, which can ignite)", "Acids", "Halogenated solvents", "Oxidisers"],
+            "first_aid": {
+                "skin": "Brush off any metal, then wash with plenty of water and soap; take off contaminated clothing at once. Get medical help (Sigma-Aldrich SDS 4).",
+                "eyes": "Rinse thoroughly with plenty of water for at least 15 minutes, then get medical help (Sigma-Aldrich SDS 4).",
+                "inhalation": "Move to fresh air if fumes from a burning piece cause discomfort.",
+                "ingestion": "Rinse mouth. Do not induce vomiting. Get medical help at once.",
+            },
+            "spill_response": "Cover with dry sand; never water or a carbon-dioxide extinguisher. Return clean pieces to the oil; small pieces are destroyed by the teacher with ethanol.",
+            "disposal": "Small scraps: react a few at a time with ethanol (propan-2-ol for larger ones) in a fume cupboard, then dilute and neutralise. Never into the sink or the bin.",
+        },
+        "educational_usage": {
+            "experiments": ["Sodium and water (teacher demonstration)", "Reactivity of group 1 metals"],
+            "chemical_equations": ["2Na(s) + 2H₂O(l) → 2NaOH(aq) + H₂(g)"],
+            "expected_observations": [
+                "Floats, melts into a shiny ball and darts about the surface with a hissing sound",
+                "Gets smaller and disappears",
+                "The water turns pink with phenolphthalein: the solution is alkaline",
+            ],
+            "common_mistakes": ["Using a piece that is too big", "Putting sodium into a test tube", "Touching sodium with wet fingers"],
+            "wassce_relevance": ["Reactivity series", "Alkali metals", "Preparation and test of hydrogen"],
+            "exam_questions": ["Why is sodium stored under oil?", "Explain why the sodium melts into a ball."],
+        },
+        "simulation": {
+            "engine_item_id": "na",
+            "interactions": [{"with": "CHEM-0007", "type": "metal + water", "kind": "surface-rate",
+                              "equation": "2Na + 2H₂O → 2Na⁺ + 2OH⁻ + H₂", "status": "validated (engine test)"}],
+            "observable_effects": ["Ball darting on the surface", "H₂ (pop test)", "Pink trails with phenolphthalein"],
+            "reaction_conditions": ["Room temperature, beaker of water only"],
+            "risk_level": "High (water-reactive, corrosive): teacher demonstration, one small piece",
+        },
+        "sources": ["na_sigma", "na_sigma_us", "na_merck", "na_merck_rods", "na_loba", "pictograms"],
+    },
+    {
+        "chemical_id": "CHEM-0041", "batch": "10",
+        "chemical_name": "Hydrogen peroxide solution 6 % (\"20 volume\")",
+        "label_name": "HYDROGEN PEROXIDE 6 %", "label_band": "20 VOLUME",
+        "common_names": ["hydrogen peroxide", "20 vol peroxide", "H2O2"],
+        "formula": "H₂O₂(aq)",
+        "solute": {"name": "hydrogen peroxide", "formula": "H₂O₂", "cas_number": "7722-84-1", "ec_number": "231-765-0", "molecular_weight": 34.01},
+        "category": "G Oxidisers", "physical_state": "Liquid",
+        "appearance": "Clear, colourless liquid",
+        "concentration": "6 % w/v (≈1.8 mol/L; gives about 20 times its volume of oxygen)",
+        "properties": {
+            "molarity_mol_per_l": {"value": "1.76", "basis": "calculated: 60 g/L ÷ 34.01 g/mol"},
+            "volume_strength": {"value": "≈20 vol", "basis": "calculated: 1.76 mol/L × ½ × 24.0 L/mol ≈ 21 L O₂ per L (room temperature)"},
+            "solubility": "Miscible with water",
+            "odour": "Slight, sharp",
+        },
+        "ghs": {
+            "pictograms": ["GHS07"], "signal_word": "Warning",
+            "hazard_classes": ["Eye Irrit. 2"],
+            "hazard_statements": ["H319"],
+            "precautionary_statements": ["P264", "P280", "P305+P351+P338", "P337+P313", "P410"],
+            "basis": "EU harmonised specific concentration limit for hydrogen peroxide (index 008-003-00-9): 5 % ≤ C < 8 % is Eye Irrit. 2, H319 (Sigma-Aldrich 95321 SDS, section 3). AquaPhoenix's 6 % SDS agrees. Flinn's and Alliance's US sheets for 2–6 % rate it Eye Dam. 1 (H318); the label follows the EU classification. P410 for storage: it decomposes in light and heat.",
+        },
+        "container": {
+            "family": "CTR-HDPE-NM-500", "container_type": "Narrow-mouth round bottle with vented cap",
+            "material": "HDPE (white, opaque)", "capacity_ml": 500, "cap_type": "28 mm vented polypropylene cap",
+            "cap_color": "#f9a825", "color": "Opaque white", "transparency": "Opaque", "fill_fraction": 0.7,
+            "dims_mm": {"body_diameter": 74, "height_with_cap": 175, "neck_outer_diameter": 28, "cap_diameter": 33, "cap_height": 20},
+            "label_position": "Front of body, 340° wrap", "asset_id": "MODEL-CHEM-0041",
+            "content_color": "#f4f8fb", "content_opacity": 0.12, "content_shape": "liquid",
+            "why": "Opaque HDPE keeps light out (light speeds decomposition) and a vented cap lets the slowly released oxygen escape instead of pressurising the bottle (Alliance SDS, section 7); yellow cap is EduLabs' shelf code for oxidisers.",
+        },
+        "storage": {
+            "temperature_requirements": "Cool, out of direct sunlight (P410)",
+            "environment": "Original vented container, upright, away from heat, combustibles, metals and reducing agents. Never return unused solution to the bottle (Alliance SDS, section 7).",
+            "special_requirements": ["Vented cap: never replace with an airtight one", "Date on opening; it slowly loses strength"],
+            "retest": "6 months after opening (EduLabs policy, SIM)",
+        },
+        "safety": {
+            "ppe": ["Safety goggles", "Lab coat", "Nitrile gloves"],
+            "handling_instructions": ["Measure out only what is needed", "Keep away from paper, wood and other combustibles"],
+            "incompatibilities": ["Metals and metal salts (iron, copper)", "Reducing agents", "Combustible materials", "Strong acids and bases (Alliance SDS, section 10)"],
+            "first_aid": {
+                "skin": "Wash with plenty of water.",
+                "eyes": "Rinse cautiously with water for several minutes; remove contact lenses if easy; continue rinsing (P305+P351+P338). If irritation persists, get medical advice (P337+P313).",
+                "inhalation": "Move to fresh air.",
+                "ingestion": "Rinse mouth; do not induce vomiting. Get medical advice.",
+            },
+            "spill_response": "Dilute with plenty of water and wipe up; keep away from paper and cloth that could dry out with peroxide in them.",
+            "disposal": "Small quantities of 6 % solution: dilute with plenty of water and run to the drain with running water, as local rules allow. Never into the waste container with organic waste.",
+        },
+        "educational_usage": {
+            "experiments": ["Preparation of oxygen with manganese(IV) oxide catalyst", "Catalysis and rates of reaction"],
+            "chemical_equations": ["2H₂O₂(aq) → 2H₂O(l) + O₂(g)  (MnO₂ catalyst)"],
+            "expected_observations": ["Rapid effervescence when manganese(IV) oxide is added", "The tube gets warm", "Gas relights a glowing splint"],
+            "common_mistakes": ["Calling MnO₂ a reactant", "Testing the gas with a lighted (not glowing) splint"],
+            "wassce_relevance": ["Preparation and test of oxygen", "Catalysts"],
+            "exam_questions": ["What is the role of manganese(IV) oxide?", "How would you show it is not used up?"],
+        },
+        "simulation": {
+            "engine_item_id": "h2o2",
+            "interactions": [{"with": "CHEM-0042", "type": "catalysed decomposition", "kind": "surface-rate (catalysed)",
+                              "equation": "2H₂O₂ → 2H₂O + O₂", "status": "validated (engine test)"}],
+            "observable_effects": ["O₂ effervescence; glowing splint relights", "Warming"],
+            "reaction_conditions": ["Room temperature, MnO₂ catalyst"],
+            "risk_level": "Low to moderate (eye irritant, oxidiser)",
+        },
+        "sources": ["h2o2_sigma_scl", "h2o2_aquaphoenix_6", "h2o2_alliance_6", "h2o2_flinn_6", "pictograms"],
+    },
+    {
+        "chemical_id": "CHEM-0042", "batch": "10",
+        "chemical_name": "Manganese(IV) oxide",
+        "label_name": "MANGANESE(IV) OXIDE", "label_band": "CATALYST",
+        "common_names": ["manganese dioxide", "MnO2"],
+        "formula": "MnO₂",
+        "solute": {"name": "manganese(IV) oxide", "formula": "MnO₂", "cas_number": "1313-13-9", "ec_number": "215-202-6", "molecular_weight": 86.94},
+        "category": "M Other", "physical_state": "Solid",
+        "appearance": "Black to dark brown powder",
+        "concentration": "≥ 90 % MnO₂ (reagent grade; Merck 805958 specification)",
+        "properties": {
+            "molar_mass_g_per_mol": {"value": "86.94", "basis": "Merck product page"},
+            "density_g_per_cm3": {"value": "5.28 (20 °C)", "basis": "Merck 805958 product page"},
+            "solubility": "Insoluble in water",
+            "odour": "Odourless",
+        },
+        "ghs": {
+            "pictograms": ["GHS07", "GHS08"], "signal_word": "Warning",
+            "hazard_classes": ["Acute Tox. 4 (oral)", "Acute Tox. 4 (inhalation)", "STOT RE 2 (brain, inhalation)"],
+            "hazard_statements": ["H302", "H332", "H373"],
+            "precautionary_statements": ["P260", "P264", "P270", "P271", "P301+P312+P330", "P304+P340+P312", "P314", "P501"],
+            "basis": "Harmonised (index 025-001-00-3): Acute Tox. 4 oral and inhalation (Sigma-Aldrich 217646, Merck 105957, SAM). Sigma-Aldrich and Roth add STOT RE 2 (brain, by inhalation, H373), which the label follows; P-statements as on the Sigma-Aldrich SDS.",
+        },
+        "container": {
+            "family": "CTR-HDPE-WM-250", "container_type": "Wide-mouth jar",
+            "material": "HDPE (natural, translucent)", "capacity_ml": 250, "cap_type": "53 mm polypropylene screw cap",
+            "cap_color": "#5d4037", "color": "Translucent", "transparency": "Translucent", "fill_fraction": 0.5,
+            "dims_mm": {"body_diameter": 72, "height_with_cap": 100, "neck_outer_diameter": 56, "cap_diameter": 62, "cap_height": 18},
+            "label_position": "Front of body, 340° wrap", "asset_id": "MODEL-CHEM-0042",
+            "content_color": "#2b2623", "content_opacity": 1.0, "content_shape": "powder",
+            "pack_label": "100 g",
+            "why": "A plastic jar as Merck supplies it; brown cap is EduLabs' shelf code for this black catalyst.",
+        },
+        "storage": {
+            "temperature_requirements": "Room temperature, dry",
+            "environment": "Tightly closed and dry (Sigma-Aldrich SDS section 7); storage class 13, non-combustible solids.",
+            "special_requirements": ["Keep away from concentrated hydrogen peroxide and reducing agents"],
+            "retest": "Not applicable (reusable catalyst: filter, wash and dry)",
+        },
+        "safety": {
+            "ppe": ["Safety goggles", "Lab coat"],
+            "handling_instructions": ["Use a spatula; avoid raising dust (P260)", "A small spatula tip is enough to catalyse"],
+            "incompatibilities": ["Concentrated hydrogen peroxide (violent)", "Reducing agents", "Concentrated hydrochloric acid (chlorine)"],
+            "first_aid": {
+                "skin": "Wash with water.",
+                "eyes": "Rinse with water for several minutes. Get medical advice if irritation persists.",
+                "inhalation": "Move to fresh air and keep comfortable for breathing; call a doctor if unwell (P304+P340+P312).",
+                "ingestion": "Rinse mouth; call a poison centre or doctor if unwell (P301+P312+P330).",
+            },
+            "spill_response": "Sweep up without raising dust; wipe the bench damp.",
+            "disposal": "A manganese compound: never down the sink. Filter it out of solutions, dry it and reuse it, or put it in the labelled waste container (P501).",
+        },
+        "educational_usage": {
+            "experiments": ["Preparation of oxygen from hydrogen peroxide", "Catalysis: show the mass is unchanged afterwards"],
+            "chemical_equations": ["2H₂O₂(aq) → 2H₂O(l) + O₂(g)  (MnO₂ catalyst)"],
+            "expected_observations": ["Vigorous effervescence; black solid remains unchanged"],
+            "common_mistakes": ["Writing MnO₂ in the equation as a reactant", "Pouring the black suspension down the sink"],
+            "wassce_relevance": ["Catalysts", "Laboratory preparation of oxygen"],
+            "exam_questions": ["State two properties of a catalyst shown by manganese(IV) oxide in this experiment."],
+        },
+        "simulation": {
+            "engine_item_id": "mno2",
+            "interactions": [{"with": "CHEM-0041", "type": "catalyst", "kind": "rate multiplier",
+                              "equation": "2H₂O₂ → 2H₂O + O₂ (MnO₂ not consumed)", "status": "validated (engine test)"}],
+            "observable_effects": ["Black powder stays", "Effervescence of the peroxide"],
+            "reaction_conditions": ["Room temperature"],
+            "risk_level": "Low (harmful if swallowed or inhaled as dust)",
+        },
+        "sources": ["mno2_sigma", "mno2_merck", "mno2_roth", "mno2_samaterials", "pictograms"],
+    },
+]

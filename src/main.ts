@@ -976,6 +976,23 @@ const add = async () => {
     renderPPE();
     return;
   }
+  if (item.id === "na") {
+    // Sodium only ever goes into plenty of water in an open beaker: in a test tube or flask the
+    // hydrogen and heat are confined, and molten sodium can spit out of the mouth.
+    const why =
+      activeId !== "beaker"
+        ? `Sodium goes into a beaker of water, never a ${activeId === "flask" ? "conical flask" : "test tube"}: confined, the hydrogen and heat can make molten sodium spit out of the mouth.`
+        : vessel.volumeMl < 50
+          ? "Put at least 50 cm³ of water in the beaker first: sodium needs plenty of water to float on and to take up the heat."
+          : null;
+    if (why) {
+      safetySlips++;
+      note(`Stopped: ${why}`, "warning");
+      ui.toast(why, "warning");
+      recorder.log(t, "pour", { item: item.id, volumeMl: 0, accepted: false, blocked: true, reason: why });
+      return;
+    }
+  }
   const blocked = guardChemical(item, "pour");
   if (blocked) {
     recorder.log(t, "pour", { item: item.id, volumeMl: item.dispense.volumeMl, accepted: false, blocked: true, reason: blocked });
@@ -2727,6 +2744,10 @@ function loop(now: number) {
   const rb = activeId === "beaker" ? r : readings(vessels.beaker, data);
   const rf = activeId === "flask" ? r : readings(vessels.flask, data);
   document.body.classList.toggle("holding", scene.holdingVessel);
+  // Sodium's trails take the colour the beaker's indicator turns in alkali (pink, violet…).
+  const ind = vessels.beaker.indicators?.[0];
+  const ranges = ind ? (data.indicators as Record<string, { color: string }[]>)[ind] : undefined;
+  scene.naTrailColor = ranges?.length ? ranges[ranges.length - 1].color : null;
   livePlace();
   fxTick(dt);
   if (frameCount % 6 === 0) {

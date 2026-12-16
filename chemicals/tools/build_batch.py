@@ -328,6 +328,18 @@ def build_model(c, label_img):
                 chip.visual = trimesh.visual.TextureVisuals(uv=np.zeros((len(chip.vertices), 2)), material=cmat)
                 scene.add_geometry(chip, geom_name=f"chip_{placed}"); placed += 1
         cont = None
+    elif shape == "lumps_oil":  # sodium: a few rounded grey lumps covered by paraffin oil
+        rng = np.random.default_rng(40)
+        cmat = mat(ctr["content_color"], 1.0, 0.45, metal=0.6, name="sodium_lump")
+        for k in range(7):
+            a = rng.uniform(0, 2 * math.pi); rr = rng.uniform(0, R - 16)
+            lump = trimesh.creation.icosphere(subdivisions=1, radius=rng.uniform(7, 10) / 1000)
+            lump.apply_scale([rng.uniform(0.9, 1.4), rng.uniform(0.6, 0.85), rng.uniform(0.9, 1.3)])
+            lump.apply_translation([rr * math.cos(a) / 1000, (8 + (k // 4) * 10) / 1000, rr * math.sin(a) / 1000])
+            lump.visual = trimesh.visual.TextureVisuals(uv=np.zeros((len(lump.vertices), 2)), material=cmat)
+            scene.add_geometry(lump, geom_name=f"lump_{k}")
+        cont, uv = mesh([(R - 1.6, 1.5), (R - 1.6, fill_top)], cap_top=True, cap_bottom=True)
+        cmat = mat(ctr.get("oil_color", "#f3e7c2"), 0.35, 0.05, name="paraffin_oil")
     elif c["physical_state"] == "Solid":
         cp = [(0, 2), (R - 2.5, 2), (R - 2.5, fill_top)] + [((R - 2.5) * (1 - k / 6), fill_top + 5 * math.sin(k / 6 * math.pi / 2)) for k in range(1, 7)]
         cont, uv = mesh(cp, cap_bottom=True)

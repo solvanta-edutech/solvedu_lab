@@ -349,6 +349,58 @@
       ],
       "level": 1,
       "verifiedBy": "pending"
+    },
+    {
+      "id": "rxn-na-water",
+      "name": "Sodium + water",
+      "equation": "2Na + 2H2O -> 2NaOH + H2",
+      "reactants": {
+        "Na(s)": 2
+      },
+      "products": {
+        "Na+": 2,
+        "OH-": 2,
+        "H2(g)": 1
+      },
+      "mode": "surface",
+      "rateK": 9e-05,
+      "deltaH_kJ": -368.6,
+      "_basis": "Water is the solvent, so it is not listed as a reactant. Rate: a 0.05 g piece is gone in about 12 s (EduLabs teaching value). dH calculated from standard enthalpies of formation: 2(-470.1, NaOH(aq)) - 2(-285.8, H2O(l)).",
+      "observations": [
+        "The sodium floats, melts into a shiny ball and darts about on the surface.",
+        "Fizzing and a hissing sound: hydrogen is given off.",
+        "The sodium gets smaller and disappears.",
+        "The solution left is alkaline (sodium hydroxide)."
+      ],
+      "level": 2,
+      "verifiedBy": "pending"
+    },
+    {
+      "id": "rxn-h2o2-mno2",
+      "name": "Catalysed decomposition of hydrogen peroxide",
+      "equation": "2H2O2 -> 2H2O + O2",
+      "reactants": {
+        "H2O2(aq)": 2
+      },
+      "products": {
+        "O2(g)": 1
+      },
+      "mode": "surface",
+      "rateK": 7e-10,
+      "Ea_kJ": 58,
+      "autocat": {
+        "species": "MnO2(s)",
+        "halfConc": 8e-07
+      },
+      "deltaH_kJ": -189.2,
+      "_basis": "Water forms but is not tracked as a species. Uncatalysed 6 % peroxide keeps for months (rateK); a spatula of MnO2 (0.2 g) in 10 cm3 gives a half-life of about 35 s through the catalyst term (EduLabs teaching values). Ea about 58 kJ/mol for the MnO2-catalysed reaction. dH calculated: 2(-285.8, H2O(l)) - 2(-191.2, H2O2(aq)).",
+      "observations": [
+        "Vigorous fizzing as soon as the black powder goes in: oxygen is given off.",
+        "The tube gets warm.",
+        "The black manganese(IV) oxide is still there at the end: it is a catalyst, not used up."
+      ],
+      "level": 1,
+      "verifiedBy": "pending"
     }
   ],
   "spectators": [
@@ -365,7 +417,8 @@
     "S(s)",
     "DNP-hydrazone(s)",
     "CO(NH2)2(aq)",
-    "SO2(aq)"
+    "SO2(aq)",
+    "MnO2(s)"
   ],
   "noReaction": [
     [
@@ -602,6 +655,11 @@
       "species": "DNP-hydrazone(s)",
       "color": "#f0a030",
       "label": "orange-yellow"
+    },
+    {
+      "species": "MnO2(s)",
+      "color": "#2b2623",
+      "label": "black"
     }
   ]
 }

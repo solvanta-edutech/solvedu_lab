@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.25: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.26: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,21 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.26: sodium in water, and oxygen from hydrogen peroxide
+
+Stage 6 of the features taken from the reference recording.
+
+- **Three new chemicals** in the inventory (Batch 10, `chemicals/tools/batch10_data.py`, CHEM-0040 to 0042). Each has cited safety data, a label and a 3D container, built by the usual pipeline and stocked in the stockroom.
+  - **Sodium**, lumps under paraffin oil in a glass jar. Water-react. 1, Skin Corr. 1B: H260, H314, EUH014 (harmonised; Sigma-Aldrich, Merck and Loba agree). It is kept in the stockroom cabinet now called "Flammables and reactive metals". The model builder gained a `lumps_oil` content shape for it.
+  - **Hydrogen peroxide 6 % ("20 volume")**, in an opaque HDPE bottle with a vented cap. Eye Irrit. 2, H319, from the EU harmonised specific concentration limit for 5–8 %. Two US sheets rate it Eye Dam. 1; the basis records the disagreement and the label follows the EU classification, as for the other batches.
+  - **Manganese(IV) oxide**, black powder in an HDPE jar. Acute Tox. 4 (oral and inhalation) and STOT RE 2: H302, H332, H373.
+- **Two new reactions** (`reactions.json`):
+  - **2Na + 2H₂O → 2NaOH + H₂.** A rice-grain piece (0.05 g) reacts away in about 20 s. It leaves about 0.044 M sodium hydroxide in 50 cm³ (pH ≈ 12.6), warms the water by about 2 °C, and gives off hydrogen.
+  - **2H₂O₂ → 2H₂O + O₂, catalysed by MnO₂.** The engine's existing catalyst term makes the rate proportional to the amount of oxide, and the oxide is never used up. On its own the peroxide keeps for months. With a spatula of MnO₂, 10 cm³ gives up its oxygen with a half-life of about half a minute, warming by tens of degrees and speeding up as it warms (Ea 58 kJ/mol). The tube fills with oxygen, and a **glowing splint relights** in it.
+- **Sodium on the bench.** The piece floats, melted into a shiny ball, and skates about in short darts, bouncing off the beaker wall, with fizz all round it. With an indicator in the water it leaves trails in the indicator's alkaline colour (pink with phenolphthalein) that spread and fade into the liquid, and it shrinks as it reacts. It is carried by forceps (Stage 2).
+- **Sodium safety rule.** Sodium only goes into a beaker holding at least 50 cm³ of water. A test tube or flask is refused, because confined, the hydrogen and heat can make molten sodium spit out of the mouth. A refusal counts as a safety slip.
+- The stoichiometry property test now lets a reaction use up water as well as make it (sodium does), as long as the difference is whole H₂O units. The web and Flutter tests that list the stockroom bottles now run to CHEM-0042.
 
 ## v0.25: glass that breaks
 

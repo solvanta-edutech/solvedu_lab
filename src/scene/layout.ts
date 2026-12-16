@@ -102,7 +102,8 @@ export interface StorageUnit {
 
 export const STOCK_UNITS: StorageUnit[] = [
   { id: "acids", name: "Acids (corrosives cabinet)", cx: -12.6, cz: -5.7, w: 1.6, d: 0.55, h: 1.8, face: "+z", color: "#3d6fb6", shelves: 3, categories: ["A Acids"] },
-  { id: "flammables", name: "Flammables cabinet", cx: -10.4, cz: -5.7, w: 1.6, d: 0.55, h: 1.8, face: "+z", color: "#f2c230", shelves: 3, categories: ["F Solvents"] },
+  // Reactive metals (sodium under oil) are kept dry with the flammables, away from acids, oxidisers and water.
+  { id: "flammables", name: "Flammables and reactive metals", cx: -10.4, cz: -5.7, w: 1.6, d: 0.55, h: 1.8, face: "+z", color: "#f2c230", shelves: 3, categories: ["F Solvents", "H Reducing agents"] },
   { id: "oxidisers", name: "Oxidisers", cx: -13.7, cz: -3.2, w: 0.55, d: 1.8, h: 1.9, face: "+x", color: "#c7792e", shelves: 3, categories: ["G Oxidisers"] },
   { id: "general", name: "Salts, bases and standards", cx: -13.7, cz: -0.6, w: 0.55, d: 2.4, h: 1.9, face: "+x", color: "#8b9aa6", shelves: 4, categories: ["B Bases and alkalis", "C Salts", "K Standards", "L Distilled and deionised water"] },
   { id: "indicators", name: "Indicators and test reagents", cx: -11.0, cz: -2.2, w: 0.55, d: 2.6, h: 1.6, face: "+x", color: "#7f8c99", shelves: 3, categories: ["D Indicators", "E Organic", "J Test reagents", "M Other"] },

@@ -179,9 +179,9 @@ void main() {
       }
     });
 
-    test('puts every bottle from Batch 2 onwards (CHEM-0014 to 0039) in the stockroom', () {
+    test('puts every bottle from Batch 2 onwards (CHEM-0014 to 0042) in the stockroom', () {
       expect([for (final i in labItems) if (i.stock) i.chemId],
-          [for (var k = 14; k <= 39; k++) 'CHEM-00$k']);
+          [for (var k = 14; k <= 42; k++) 'CHEM-00$k']);
     });
 
     test('withholds pH (NaN) once an unmodelled substance is in the beaker, and says why', () {

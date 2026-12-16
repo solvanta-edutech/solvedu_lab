@@ -234,7 +234,7 @@ export interface Readings {
   liquidAlpha: number;
   colourLabel: string;
   bubbleRate: number; // total gas mol/s
-  solids: { mg: number; caco3: number; cu: number; precipitate: number };
+  solids: { mg: number; caco3: number; cu: number; precipitate: number; na?: number };
   /** Colour of the main precipitate (for drawing the particles). */
   precipitateColor: string;
   hasLiquid: boolean;

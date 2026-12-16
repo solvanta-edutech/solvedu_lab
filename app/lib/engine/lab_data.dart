@@ -115,6 +115,7 @@ const labPrecipitates = <PrecipitateColour>[
   PrecipitateColour('Cu(OH)2(s)', 0xFF8EC5F0, 'pale blue'),
   PrecipitateColour('S(s)', 0xFFF2E6A0, 'pale yellow'),
   PrecipitateColour('DNP-hydrazone(s)', 0xFFF0A030, 'orange-yellow'),
+  PrecipitateColour('MnO2(s)', 0xFF2B2623, 'black'),
   // END GENERATED precipitates
 ];
 
@@ -679,6 +680,45 @@ const labItems = <LabItem>[
     stock: true,
     modelled: false,
   ),
+  LabItem(
+    id: 'na',
+    chemId: 'CHEM-0040',
+    name: 'Sodium (a small piece)',
+    formula: 'Na(s)',
+    label: 'Sodium',
+    kind: ItemKind.solid,
+    volumeMl: 0.0,
+    adds: {'Na(s)': 0.0022},
+    color: 0xFFC9CED3,
+    hazard: 'Danger: In contact with water releases flammable gases which may ignite spontaneously. Causes severe skin burns and eye damage. Reacts violently with water.',
+    stock: true,
+  ),
+  LabItem(
+    id: 'h2o2',
+    chemId: 'CHEM-0041',
+    name: 'Hydrogen peroxide 6 % (20 volume)',
+    formula: 'H2O2(aq)',
+    label: 'H2O2 6 %',
+    kind: ItemKind.liquid,
+    volumeMl: 10.0,
+    adds: {'H2O2(aq)': 0.0176},
+    color: 0xFFF4F8FB,
+    hazard: 'Warning: Causes serious eye irritation.',
+    stock: true,
+  ),
+  LabItem(
+    id: 'mno2',
+    chemId: 'CHEM-0042',
+    name: 'Manganese(IV) oxide (catalyst)',
+    formula: 'MnO2(s)',
+    label: 'MnO2',
+    kind: ItemKind.solid,
+    volumeMl: 0.0,
+    adds: {'MnO2(s)': 0.0023},
+    color: 0xFF2B2623,
+    hazard: 'Warning: Harmful if swallowed. Harmful if inhaled. May cause damage to organs through prolonged or repeated exposure.',
+    stock: true,
+  ),
   // END GENERATED stock-items
 ];
 
@@ -880,13 +920,40 @@ const labReactions = <LabReaction>[
     observations: ['An orange-yellow precipitate forms: a carbonyl compound (aldehyde or ketone) is present.'],
     verifiedBy: 'pending',
   ),
+  LabReaction(
+    id: 'rxn-na-water',
+    name: 'Sodium + water',
+    equation: '2Na + 2H2O -> 2NaOH + H2',
+    reactants: {'Na(s)': 2.0},
+    products: {'Na+': 2.0, 'OH-': 2.0, 'H2(g)': 1.0},
+    mode: ReactionMode.surface,
+    deltaHkJ: -368.6,
+    observations: ['The sodium floats, melts into a shiny ball and darts about on the surface.', 'Fizzing and a hissing sound: hydrogen is given off.', 'The sodium gets smaller and disappears.', 'The solution left is alkaline (sodium hydroxide).'],
+    rateK: 9e-05,
+    verifiedBy: 'pending',
+  ),
+  LabReaction(
+    id: 'rxn-h2o2-mno2',
+    name: 'Catalysed decomposition of hydrogen peroxide',
+    equation: '2H2O2 -> 2H2O + O2',
+    reactants: {'H2O2(aq)': 2.0},
+    products: {'O2(g)': 1.0},
+    mode: ReactionMode.surface,
+    deltaHkJ: -189.2,
+    observations: ['Vigorous fizzing as soon as the black powder goes in: oxygen is given off.', 'The tube gets warm.', 'The black manganese(IV) oxide is still there at the end: it is a catalyst, not used up.'],
+    rateK: 7e-10,
+    eaKJ: 58.0,
+    autocatSpecies: 'MnO2(s)',
+    autocatHalfConc: 8e-07,
+    verifiedBy: 'pending',
+  ),
   // END GENERATED reactions
 ];
 
 /// Ions that take no part in any listed reaction.
 const labSpectators = <String>{
   // BEGIN GENERATED spectators (chemicals/tools/gen_dart_data.py)
-  'Na+', 'K+', 'Cl-', 'SO4^2-', 'Ca2+', 'Mg2+', 'Cu(OH)2(s)', 'Cu(s)', 'starch(aq)', 'S4O6^2-', 'S(s)', 'DNP-hydrazone(s)', 'CO(NH2)2(aq)', 'SO2(aq)',
+  'Na+', 'K+', 'Cl-', 'SO4^2-', 'Ca2+', 'Mg2+', 'Cu(OH)2(s)', 'Cu(s)', 'starch(aq)', 'S4O6^2-', 'S(s)', 'DNP-hydrazone(s)', 'CO(NH2)2(aq)', 'SO2(aq)', 'MnO2(s)',
   // END GENERATED spectators
 };
 

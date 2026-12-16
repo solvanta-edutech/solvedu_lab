@@ -368,6 +368,16 @@ export class LabScene {
   readonly ix: InteractOverlay;
   private itemNames = new Map<string, string>();
   private itemInfo = new Map<string, Item>();
+  private naBall!: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
+  private naFizz!: THREE.InstancedMesh;
+  private naTrails!: THREE.InstancedMesh;
+  private naTrailState: { life: number; x: number; z: number }[] = [];
+  private naPos = new THREE.Vector3();
+  private naVel = new THREE.Vector3();
+  private naTurn = 0;
+  private naTrailAcc = 0;
+  /** The colour an indicator in the beaker turns where the sodium's alkali spreads, or null with none in it. */
+  naTrailColor: string | null = null;
   private hoverFocus: Focus | null = null;
   private locked = false;
   private swallowClick = false;
@@ -794,6 +804,24 @@ export class LabScene {
     );
     this.chips.count = 0;
     g.add(this.chips);
+
+    // Sodium on water: a molten silver ball that skates about, fizzing, leaving coloured trails
+    // where an indicator meets the alkali it makes.
+    this.naBall = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), new THREE.MeshStandardMaterial({ color: "#eef2f5", metalness: 0.9, roughness: 0.1, emissive: "#5b636b" }));
+    this.naBall.visible = false;
+    g.add(this.naBall);
+    this.naFizz = new THREE.InstancedMesh(new THREE.SphereGeometry(0.008, 6, 4), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.85 }), 24);
+    this.naFizz.count = 24;
+    g.add(this.naFizz);
+    this.naTrails = new THREE.InstancedMesh(new THREE.CircleGeometry(0.03, 14), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, depthWrite: false }), 70);
+    this.naTrails.count = 70;
+    this.naTrails.renderOrder = 2;
+    for (let i = 0; i < 70; i++) {
+      this.naTrails.setColorAt(i, new THREE.Color("#ffffff"));
+      this.naTrailState.push({ life: 0, x: 0, z: 0 });
+    }
+    g.add(this.naTrails);
+    this.hideNaExtras();
 
     this.bubbles = new THREE.InstancedMesh(
       new THREE.SphereGeometry(0.02, 8, 6),
@@ -2078,6 +2106,98 @@ export class LabScene {
     el.addEventListener("pointercancel", finish);
   }
 
+  /* ---------- sodium on water ---------- */
+
+  private hideNaExtras() {
+    this.dummy.position.set(0, -9, 0);
+    this.dummy.scale.setScalar(0);
+    this.dummy.updateMatrix();
+    for (let i = 0; i < 24; i++) this.naFizz.setMatrixAt(i, this.dummy.matrix);
+    for (let i = 0; i < 70; i++) this.naTrails.setMatrixAt(i, this.dummy.matrix);
+    this.naFizz.instanceMatrix.needsUpdate = true;
+    this.naTrails.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * A piece of sodium floats (density 0.97), melts in the heat of its own reaction into a shiny
+   * ball, and is pushed about by the hydrogen it gives off: short darts in new directions,
+   * bouncing off the wall. Fizzing surrounds it; with an indicator in the water it draws trails
+   * of colour that spread and fade into the liquid.
+   */
+  private stepSodium(dt: number, r: Readings, top: number) {
+    const na = r.solids.na ?? 0;
+    const on = na > 1e-6 && r.hasLiquid;
+    const wasOn = this.naBall.visible;
+    this.naBall.visible = on;
+    if (!on) {
+      if (wasOn) this.hideNaExtras();
+      return;
+    }
+    const s = Math.max(0.3, Math.cbrt(na / 0.0022)); // the ball shrinks with what is left
+    this.naBall.scale.set(s, s * 0.85, s);
+    this.naTurn -= dt;
+    if (this.naTurn <= 0) {
+      this.naTurn = 0.12 + Math.random() * 0.35;
+      const a = Math.random() * Math.PI * 2;
+      const sp = 0.45 + Math.random() * 0.75;
+      this.naVel.set(Math.cos(a) * sp, 0, Math.sin(a) * sp);
+    }
+    this.naPos.addScaledVector(this.naVel, dt);
+    const wall = BEAKER_R - 0.08 - 0.045 * s;
+    const d = Math.hypot(this.naPos.x, this.naPos.z);
+    if (d > wall) {
+      const nx = this.naPos.x / d;
+      const nz = this.naPos.z / d;
+      this.naPos.x = nx * wall;
+      this.naPos.z = nz * wall;
+      const dot = this.naVel.x * nx + this.naVel.z * nz;
+      this.naVel.x -= 2 * dot * nx;
+      this.naVel.z -= 2 * dot * nz;
+    }
+    const bob = Math.sin(performance.now() * 0.03) * 0.003;
+    this.naBall.position.set(this.naPos.x, top + 0.02 * s + bob, this.naPos.z);
+    this.naBall.rotation.y += dt * 9;
+
+    // Fizz: a ring of tiny bubbles bursting at the ball's edge.
+    for (let i = 0; i < 24; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = 0.045 * s * (0.9 + Math.random() * 0.7);
+      this.dummy.position.set(this.naPos.x + Math.cos(a) * rr, top + 0.004 + Math.random() * 0.03, this.naPos.z + Math.sin(a) * rr);
+      this.dummy.scale.setScalar(0.4 + Math.random() * 1.1);
+      this.dummy.updateMatrix();
+      this.naFizz.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.naFizz.instanceMatrix.needsUpdate = true;
+
+    // Trails: where the ball has been, the alkali it leaves colours the indicator; the colour
+    // spreads and fades into the rest of the liquid.
+    const liquidColor = this.liquid.material.color;
+    if (this.naTrailColor) {
+      this.naTrailAcc += dt;
+      while (this.naTrailAcc > 0.04) {
+        this.naTrailAcc -= 0.04;
+        const slot = this.naTrailState.findIndex((t) => t.life <= 0);
+        if (slot >= 0) this.naTrailState[slot] = { life: 2.4, x: this.naPos.x, z: this.naPos.z };
+      }
+    }
+    const tc = new THREE.Color(this.naTrailColor ?? "#ffffff");
+    const col = new THREE.Color();
+    this.naTrailState.forEach((t, i) => {
+      if (t.life > 0) t.life -= dt;
+      const live = t.life > 0;
+      const age = 1 - Math.max(0, t.life) / 2.4;
+      this.dummy.position.set(t.x, top + 0.002, t.z);
+      this.dummy.rotation.set(-Math.PI / 2, 0, 0);
+      this.dummy.scale.setScalar(live ? (0.6 + age * 2.2) * s : 0);
+      this.dummy.updateMatrix();
+      this.naTrails.setMatrixAt(i, this.dummy.matrix);
+      if (live) this.naTrails.setColorAt(i, col.copy(tc).lerp(liquidColor, age * 0.85));
+    });
+    this.naTrails.instanceMatrix.needsUpdate = true;
+    if (this.naTrails.instanceColor) this.naTrails.instanceColor.needsUpdate = true;
+    this.dummy.rotation.set(0, 0, 0);
+  }
+
   /* ---------- glass that breaks: dropped, or cracked by a sudden change of temperature ---------- */
 
   /** A vessel broke (the scene has already shown it); `at` is where, on screen. */
@@ -2583,7 +2703,7 @@ export class LabScene {
     // The beaker's solids and bubbles are drawn upright: keep them out of sight while it is tipped.
     if (d.id === "beaker") {
       this.liquid.scale.y = BEAKER_H - 0.006;
-      for (const o of [this.bubbles, this.precip, this.chips, this.ribbon, this.copper]) o.visible = false;
+      for (const o of [this.bubbles, this.precip, this.chips, this.ribbon, this.copper, this.naBall, this.naFizz, this.naTrails]) o.visible = false;
     }
 
     // The stream, from the lip down to the liquid (or the floor) of the vessel below.
@@ -3673,6 +3793,8 @@ export class LabScene {
       this.chips.setMatrixAt(i, this.dummy.matrix);
     }
     this.chips.instanceMatrix.needsUpdate = true;
+
+    this.stepSodium(dt, r, top);
 
     // Bubbles: spawn rate follows gas production from the engine
     this.bubbleAcc += r.hasLiquid ? Math.min(80, r.bubbleRate * 2.5e5) * dt : 0;
