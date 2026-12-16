@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.27: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.28: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,39 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.28: the building (lab redesign, Stage 2)
+
+Stage 2 of the laboratory redesign rebuilds the building shell: walls, glass, doors, windows, floors, ceilings and light fittings. It does not touch the benches, storage, apparatus, chemistry or interaction (later stages). It is all in `src/scene/architecture.ts`, driven by data in `layout.ts`.
+
+- **Walls** have real thickness. Outside walls are built outward from their plan lines, so every room keeps its exact size and collision boundaries. They have:
+  - painted panels with joints every 1.2 m;
+  - coved grey skirting, broken at doorways;
+  - rain-screen cladding outside;
+  - a navy feature wall around the new main entrance;
+  - grey chemical-resistant panels in the stockroom.
+- **Glass partition** between the main lab and the instrument room: floor to 3.0 m, with aluminium mullions on a 1.8 m grid, a transom at 2.4 m, a white bulkhead above, frosted teal safety bands at about 1.0 m and 1.5 m, and a pair of glass sliding doors parked open. The room name is in teal letters on the bulkhead.
+- **Doors** have navy frames, door signs, aluminium thresholds with a teal inlay, vision panels, kick plates and handles. The stockroom has steel fire doors and the store timber doors; both pairs are held open and swing into the main lab, the escape direction from a chemical store. They have their own colliders and do not narrow the doorways. The new main entrance and fire exit, on the left wall, is closed and solid, with push bars, a card reader and the EXIT sign.
+- **Windows** are real openings with aluminium frames, mullions and transoms, inside window boards and outside sills:
+  - the main lab has a 2.8 m east window and a clerestory band along the back wall;
+  - the store has a clerestory window, plus a vision panel onto the lab;
+  - the instrument room has high windows with blinds part-lowered;
+  - the stockroom has none, since chemicals are kept out of sunlight.
+  Outside there is paving, a path from the entrance, grass, trees, neighbouring campus buildings and a sky. Haze from 34 m hides the horizon.
+- **Floors** are seamless epoxy, one per room, with fine flecks, a darker 0.3 m perimeter band and restrained reflections. The stockroom floor is darker and anti-slip.
+- **Ceilings** are different in each room:
+  - **Main lab:** open to the roof slab at 3.6 m, with down-stand beams, two supply ducts, ladder cable trays, and a media-ceiling frame over each island (aluminium grid, LED panels and a white air beam with swirl diffusers). Linear pendants run along the back wall and the centre aisle. Extract ducts rise from the fume cupboards, there are return grilles and sprinkler heads, and a slatted timber raft with downlights hangs over the write-up desks.
+  - **Stockroom and store:** lay-in ceilings at 3.0 m with LED troffers, extract grilles or diffusers, and access panels.
+  - **Instrument room:** a lay-in ceiling at 3.2 m with 600 mm LED panels and swirl diffusers.
+- **Light fittings** are glowing geometry, not real-time lights. The existing four lights remain; their bounce from below is now cool grey instead of warm brown.
+- **The bench** no longer builds its own walls, low ceiling, lamps and windows. It stands against the building's real back wall, whose inside face is at z = −5.975 m, flush with the splashback. Everything on the bench and its wall (shelf, posters, periodic table, air conditioner, gauge) is unchanged.
+- **Fixed design flaws:**
+  - The EXIT sign hung over the instrument-room doorway; it now hangs over a real exit.
+  - A timber "door to the corridor" stood in the wall shared with the instrument room; it is removed.
+  - The bench's own back wall stood in front of the building's wall; the bench now uses the building's wall.
+- **Moved:** the whiteboard, from beside the new east window to the wall shared with the store; the periodic-table poster, 0.85 m along the entrance wall.
+- **Performance:** the building is 43 merged meshes (3 transparent), in place of about 100 separate ones. No new npm dependencies; geometry merging and `RoomEnvironment` ship with three.js.
+- **Tests:** `tests/architecture.test.ts` (8) covers walls and glass blocking movement, the closed entrance, windows that never open a gap, window heights under each room's ceiling, door leaves that leave every doorway clear and stand clear of furniture and spots, nothing inside the back wall, and routes to and from every room.
 
 ## v0.27: moving apparatus, and room conditions
 

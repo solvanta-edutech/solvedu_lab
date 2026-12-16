@@ -6,6 +6,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Item, Readings } from "../engine/types";
 import { assetUrl, recordFor } from "../data/inventory";
+import { decorateScene } from "./architecture";
 import { World, type InfoKey } from "./world";
 import { Walker } from "./walk";
 import { FLASK_H, TitrationRig, type VesselLook, flaskR } from "./titration-rig";
@@ -256,28 +257,6 @@ const tileTexture = canvasTexture(512, 512, (g) => {
 tileTexture.wrapS = tileTexture.wrapT = THREE.RepeatWrapping;
 tileTexture.repeat.set(5, 2);
 
-/** Very subtle plaster panel lines for the upper wall. */
-const wallTexture = canvasTexture(512, 512, (g) => {
-  g.fillStyle = "#eef3f7";
-  g.fillRect(0, 0, 512, 512);
-  g.strokeStyle = "rgba(120,145,163,.14)";
-  g.lineWidth = 2;
-  for (let x = 0; x <= 512; x += 128) {
-    g.beginPath();
-    g.moveTo(x, 0);
-    g.lineTo(x, 512);
-    g.stroke();
-  }
-  g.strokeStyle = "rgba(255,255,255,.7)";
-  for (let x = 2; x <= 512; x += 128) {
-    g.beginPath();
-    g.moveTo(x, 0);
-    g.lineTo(x, 512);
-    g.stroke();
-  }
-});
-wallTexture.wrapS = wallTexture.wrapT = THREE.RepeatWrapping;
-wallTexture.repeat.set(3, 1);
 
 const contactShadowMaterial = new THREE.MeshBasicMaterial({
   map: softShadowTexture,
@@ -466,6 +445,8 @@ export class LabScene {
     this.scene.add(this.root);
     this.world = new World(items);
     this.scene.add(this.world.group);
+    // Stage 2: sky, horizon haze and reflections for the building's glass, metal and floors.
+    decorateScene(this.scene, this.renderer, this.world.building);
     this.walker = new Walker(colliders());
 
     this.camera = new THREE.PerspectiveCamera(46, 1, 0.02, 80);
@@ -498,7 +479,9 @@ export class LabScene {
   }
 
   private buildRoom() {
-    this.scene.add(new THREE.HemisphereLight("#ffffff", "#b9a58e", 1.35));
+    // Stage 2: the bounce from below is cool grey to match the epoxy floors (it was warm brown,
+    // which tinted every ceiling and soffit brown once the building had real ceilings).
+    this.scene.add(new THREE.HemisphereLight("#ffffff", "#aab2b8", 1.35));
     const sun = new THREE.DirectionalLight("#ffffff", 1.55);
     sun.position.set(2.5, 5, 3.5);
     this.scene.add(sun);
@@ -511,32 +494,8 @@ export class LabScene {
     warm.position.set(BENCH_ORIGIN.x, BENCH_ORIGIN.y + 1.85, BENCH_ORIGIN.z + 0.45);
     this.scene.add(warm);
 
-    const wallMat = new THREE.MeshStandardMaterial({ map: wallTexture, color: "#f7fafc", roughness: 0.92 });
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 2.9), wallMat);
-    back.position.set(0, 1.45, -1.88);
-    this.root.add(back);
-
-    const sideMat = new THREE.MeshStandardMaterial({ color: "#e8eff4", roughness: 0.95, side: THREE.DoubleSide });
-    for (const side of [-1, 1]) {
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 2.9), sideMat);
-      panel.rotation.y = (side * Math.PI) / 2;
-      panel.position.set(side * 3.82, 1.45, -0.2);
-      this.root.add(panel);
-    }
-
-    const ceiling = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.6, 4.0),
-      new THREE.MeshStandardMaterial({ color: "#f4f7f9", roughness: 1, side: THREE.FrontSide }),
-    );
-    ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.set(0, 2.72, -0.2);
-    this.root.add(ceiling);
-    const lampMat = new THREE.MeshBasicMaterial({ color: "#fffdf2" });
-    for (const x of [-2.35, 0, 2.35]) {
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.022, 0.42), lampMat);
-      lamp.position.set(x, 2.7, -0.45);
-      this.root.add(lamp);
-    }
+    // Stage 2: the bench no longer builds its own walls, ceiling and lamps. It stands against
+    // the building's real back wall (architecture.ts), under the lab's real ceiling.
 
     const bench = new THREE.Mesh(
       new THREE.BoxGeometry(7.2, 0.3, 3.4),
@@ -564,53 +523,6 @@ export class LabScene {
     );
     trim.position.set(0, 1.355, -1.82);
     this.root.add(trim);
-
-    // A window breaks up the left wall and gives the room a daylight source.
-    const sky = canvasTexture(256, 256, (g) => {
-      const grad = g.createLinearGradient(0, 0, 0, 256);
-      grad.addColorStop(0, "#cfe6f7");
-      grad.addColorStop(0.55, "#e7f2fa");
-      grad.addColorStop(1, "#f8fbfd");
-      g.fillStyle = grad;
-      g.fillRect(0, 0, 256, 256);
-      g.fillStyle = "rgba(92,133,158,.22)";
-      g.fillRect(0, 190, 256, 66);
-      g.fillStyle = "rgba(52,100,128,.24)";
-      for (let i = 0; i < 9; i++) g.fillRect(12 + i * 30, 150 + (i % 3) * 12, 18, 66 - (i % 3) * 12);
-    });
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.02), new THREE.MeshBasicMaterial({ map: sky }));
-    win.position.set(-2.95, 1.78, -1.84);
-    this.root.add(win);
-    const frameMat = new THREE.MeshStandardMaterial({ color: "#d8e2e9", metalness: 0.25, roughness: 0.4 });
-    for (const [x, y, w, h] of [
-      [-2.95, 2.31, 1.62, 0.06],
-      [-2.95, 1.25, 1.62, 0.06],
-      [-3.75, 1.78, 0.06, 1.1],
-      [-2.15, 1.78, 0.06, 1.1],
-      [-2.95, 1.78, 0.035, 1.02],
-      [-2.95, 1.78, 1.5, 0.035],
-    ] as const) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.045), frameMat);
-      bar.position.set(x, y, -1.82);
-      this.root.add(bar);
-    }
-
-    // A second window on the left wall makes the room feel like a real teaching lab.
-    const sideWin = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.0), new THREE.MeshBasicMaterial({ map: sky }));
-    sideWin.rotation.y = Math.PI / 2;
-    sideWin.position.set(-3.795, 1.72, -0.15);
-    this.root.add(sideWin);
-    for (const [y, z, h, d] of [
-      [2.24, -0.15, 0.06, 1.62],
-      [1.2, -0.15, 0.06, 1.62],
-      [1.72, -0.92, 1.1, 0.06],
-      [1.72, 0.62, 1.1, 0.06],
-      [1.72, -0.15, 0.035, 1.5],
-    ] as const) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.045, h, d), frameMat);
-      bar.position.set(-3.78, y, z);
-      this.root.add(bar);
-    }
 
     // Safety board on the right-hand wall.
     const posterTex = canvasTexture(512, 360, (g) => {

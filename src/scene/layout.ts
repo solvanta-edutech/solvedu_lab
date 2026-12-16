@@ -44,12 +44,93 @@ export const ROOMS: Room[] = [
   { id: "instruments", name: "Instrument room", minX: -8, maxX: 8, minZ: 6, maxZ: 14, floor: "#d3dbe2", wallColor: "#f4f7f9" },
 ];
 
-/** Doors (gap in a wall). */
-export const DOORS = [
-  { id: "to-stockroom", axis: "z" as const, at: -8, from: -0.8, to: 0.6, sign: "STOCKROOM", open: true },
-  { id: "to-store", axis: "z" as const, at: 8, from: -0.8, to: 0.6, sign: "EQUIPMENT STORE", open: true },
-  { id: "to-instruments", axis: "x" as const, at: 6, from: -0.8, to: 0.8, sign: "CLINICAL & ANALYTICAL INSTRUMENTS", open: true },
+/* ---------------- Stage 2 building shell ---------------- */
+
+/** Underside of the roof slab: the main lab's open ceiling, and the top of every wall. */
+export const ROOF = 3.6;
+/** Outside walls are built outward from their plan line, so each room keeps its plan size. */
+export const EXT_WALL = 0.25;
+/** A wall between the main lab and a side room is built into the side room. */
+export const INT_WALL = 0.15;
+/** The back wall's inside face sits 2.5 cm in front of its plan line, flush with the bench splashback. */
+export const BACK_WALL_FACE = -5.975;
+/** Ceiling height in each room (the main lab is open to the roof slab, with services below it). */
+export const ROOM_CEILING: Record<RoomId, number> = { lab: ROOF, stockroom: 3.0, store: 3.0, instruments: 3.2 };
+/** Height of door openings (the glass doors are taller, to the partition's transom). */
+export const DOOR_HEAD = 2.2;
+
+export type DoorKind = "steel" | "timber" | "glass-sliding" | "entrance";
+
+/** Doors (gap in a wall). An open door is a gap the learner walks through; a closed one stays solid. */
+export const DOORS: { id: string; axis: "x" | "z"; at: number; from: number; to: number; sign: string; open: boolean; kind: DoorKind }[] = [
+  // Steel fire doors held open, swung into the stockroom.
+  { id: "to-stockroom", axis: "z", at: -8, from: -0.8, to: 0.6, sign: "STOCKROOM", open: true, kind: "steel" },
+  // Timber doors with vision panels, held open, swung into the store.
+  { id: "to-store", axis: "z", at: 8, from: -0.8, to: 0.6, sign: "EQUIPMENT STORE", open: true, kind: "timber" },
+  // Glass sliding doors in the glass partition, parked open.
+  { id: "to-instruments", axis: "x", at: 6, from: -0.8, to: 0.8, sign: "CLINICAL & ANALYTICAL INSTRUMENTS", open: true, kind: "glass-sliding" },
+  // The main entrance and fire exit, closed (the building beyond it is not part of the lab).
+  { id: "entrance", axis: "z", at: -8, from: 4.2, to: 5.8, sign: "EXIT", open: false, kind: "entrance" },
 ];
+
+/** Width of each leaf of a swing door, and how far it stands from the wall when held open. */
+const LEAF_T = 0.05;
+
+/**
+ * Colliders for the leaves of the held-open swing doors. Each leaf opens 90 degrees out of the
+ * side room into the main lab (the escape direction from a chemical store) and stands against
+ * the edge of its opening, so it flanks the doorway without narrowing it.
+ */
+export function doorLeaves(): Rect[] {
+  const out: Rect[] = [];
+  for (const d of DOORS) {
+    if (!d.open || d.axis !== "z" || (d.kind !== "steel" && d.kind !== "timber")) continue;
+    const toLab = d.at < 0 ? 1 : -1;
+    const face = d.at; // hinged on the main-lab face of the wall
+    const leaf = (d.to - d.from) / 2;
+    const x0 = Math.min(face, face + toLab * leaf);
+    const x1 = Math.max(face, face + toLab * leaf);
+    out.push({ minX: x0, maxX: x1, minZ: d.from - LEAF_T, maxZ: d.from });
+    out.push({ minX: x0, maxX: x1, minZ: d.to, maxZ: d.to + LEAF_T });
+  }
+  return out;
+}
+
+export interface WindowSpec {
+  id: string;
+  axis: "x" | "z";
+  at: number;
+  from: number;
+  to: number;
+  sill: number;
+  head: number;
+  /** Number of panes across. */
+  panes: number;
+  /** Height of a horizontal transom bar, if any. */
+  transom?: number;
+  /** Roller blind lowered this far from the head (metres). */
+  blind?: number;
+  /** A glazed panel between two rooms rather than an outside window. */
+  interior?: boolean;
+}
+
+/**
+ * Windows. The stockroom has none, as chemicals are kept out of sunlight. The instrument room's
+ * windows are high, above the instruments' name plates, with blinds part-lowered.
+ */
+export const WINDOWS: WindowSpec[] = [
+  { id: "lab-east", axis: "z", at: 8, from: 2.6, to: 5.4, sill: 0.9, head: 2.7, panes: 3, transom: 2.2 },
+  { id: "lab-clerestory", axis: "x", at: -6, from: -6.8, to: 2.8, sill: 2.35, head: 3.3, panes: 8 },
+  { id: "store-clerestory", axis: "x", at: -6, from: 8.6, to: 13.4, sill: 2.3, head: 2.85, panes: 4 },
+  { id: "store-vision", axis: "z", at: 8, from: -5.6, to: -4.2, sill: 0.9, head: 2.2, panes: 1, interior: true },
+  { id: "inst-west-1", axis: "z", at: -8, from: 7.0, to: 9.0, sill: 2.25, head: 3.0, panes: 2, blind: 0.3 },
+  { id: "inst-west-2", axis: "z", at: -8, from: 10.0, to: 12.0, sill: 2.25, head: 3.0, panes: 2, blind: 0.3 },
+  { id: "inst-east-1", axis: "z", at: 8, from: 7.0, to: 9.0, sill: 2.25, head: 3.0, panes: 2, blind: 0.3 },
+  { id: "inst-east-2", axis: "z", at: 8, from: 10.0, to: 12.0, sill: 2.25, head: 3.0, panes: 2, blind: 0.3 },
+];
+
+/** The glass partition between the main lab and the instrument room. */
+export const PARTITION = { axis: "x" as const, at: 6, from: -8, to: 8, head: 3.0, transom: 2.4, mullions: [-8, -6.2, -4.4, -2.6, -0.8, 0.8, 2.6, 4.4, 6.2, 8] };
 
 /** Your bench: the detailed bench scene sits on it (its origin is the bench-top centre). */
 export const MY_BENCH = { cx: 0, cz: -5.525, w: 1.8, d: 0.85 };
@@ -81,7 +162,8 @@ export const SAFETY = {
   extinguisher: { x: -5.6, z: -5.85 },
   blanket: { x: -5.0, z: -5.95 },
   firstaid: { x: -4.2, z: -5.95 },
-  exit: { x: -2.4, z: 5.94 },
+  // Above the main entrance on the left wall (it used to hang over the instrument-room doorway).
+  exit: { x: -7.98, z: 5.0 },
 };
 
 /** Stockroom storage units: segregated as in a real chemical store. */
@@ -209,6 +291,8 @@ export function colliders(): Rect[] {
   for (const b of [...ISLANDS, ...FUME_CUPBOARDS, ...DESKS]) out.push(rect(b.cx, b.cz, b.w, b.d));
   for (const u of [...STOCK_UNITS, ...STORE_UNITS]) out.push(rect(u.cx, u.cz, u.w, u.d));
   out.push(rect(SAFETY.shower.x, SAFETY.shower.z, 0.9, 0.9));
+  // Held-open door leaves
+  out.push(...doorLeaves());
   return out;
 }
 

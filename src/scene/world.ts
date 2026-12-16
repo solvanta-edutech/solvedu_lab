@@ -10,12 +10,11 @@ import apparatusJson from "../data/apparatus.json";
 import { assetUrl, recordFor } from "../data/inventory";
 import { makeApparatus, setScreenText } from "./apparatus-models";
 import { makeInstrument } from "./instrument-models";
+import { buildBuilding } from "./architecture";
 import { ANALYSERS } from "../features/analysers";
 import {
   BENCH_TOP,
-  CEILING,
   DESKS,
-  DOORS,
   FUME_CUPBOARDS,
   ISLANDS,
   MY_BENCH,
@@ -117,92 +116,12 @@ export class World {
   }
 
   // ------------------------------------------------------------------ rooms
-  private buildShell() {
-    const ceilMat = new THREE.MeshBasicMaterial({ color: "#eef1f3" });
-    const lightMat = new THREE.MeshBasicMaterial({ color: "#fffdf3" });
-    for (const r of ROOMS) {
-      const w = r.maxX - r.minX;
-      const d = r.maxZ - r.minZ;
-      const f = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat(r.floor, { roughness: 0.9 }));
-      f.rotation.x = -Math.PI / 2;
-      f.position.set((r.minX + r.maxX) / 2, 0, (r.minZ + r.maxZ) / 2);
-      f.userData.floor = r.id;
-      this.floor.push(f);
-      const c = new THREE.Mesh(new THREE.PlaneGeometry(w, d), ceilMat);
-      c.rotation.x = Math.PI / 2;
-      c.position.set(f.position.x, CEILING, f.position.z);
-      this.group.add(f, c);
-      // Ceiling light panels on a 2.4 m grid
-      for (let x = r.minX + 1.6; x < r.maxX - 0.5; x += 2.4) {
-        for (let z = r.minZ + 1.6; z < r.maxZ - 0.5; z += 2.4) {
-          const p = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.6), lightMat);
-          p.rotation.x = Math.PI / 2;
-          p.position.set(x, CEILING - 0.01, z);
-          this.group.add(p);
-        }
-      }
-    }
-    // Walls: built as solid slabs from the same plan as the colliders, with lintels over doors.
-    const wallMat = (c: string) => mat(c, { roughness: 0.95, emissive: c, emissiveIntensity: 0.25 });
-    const W = (axis: "x" | "z", at: number, from: number, to: number, color: string) => {
-      const gaps = DOORS.filter((d) => d.axis === axis && d.at === at).map((d) => [d.from, d.to] as [number, number]);
-      let start = from;
-      const pieces: [number, number][] = [];
-      for (const [g0, g1] of [...gaps.sort((a, b) => a[0] - b[0]), [to, to] as [number, number]]) {
-        if (g0 > start) pieces.push([start, g0]);
-        start = Math.max(start, g1);
-      }
-      for (const [a, b] of pieces) {
-        const len = b - a;
-        const m = axis === "x" ? box(len, CEILING, 0.12, wallMat(color), (a + b) / 2, CEILING / 2, at) : box(0.12, CEILING, len, wallMat(color), at, CEILING / 2, (a + b) / 2);
-        this.group.add(m);
-      }
-      for (const [g0, g1] of gaps) {
-        const len = g1 - g0;
-        const lintel = axis === "x" ? box(len, CEILING - 2.1, 0.12, wallMat(color), (g0 + g1) / 2, (CEILING + 2.1) / 2, at) : box(0.12, CEILING - 2.1, len, wallMat(color), at, (CEILING + 2.1) / 2, (g0 + g1) / 2);
-        this.group.add(lintel);
-      }
-    };
-    W("x", -6, -14, 14, "#f2f4f6");
-    W("x", 6, -8, 8, "#f2f4f6");
-    W("x", 2, -14, -8, "#eef0ea");
-    W("x", 2, 8, 14, "#eef2f6");
-    W("z", -14, -6, 2, "#eef0ea");
-    W("z", 14, -6, 2, "#eef2f6");
-    W("z", -8, -6, 6, "#f2f4f6");
-    W("z", 8, -6, 6, "#f2f4f6");
-    // Instrument room (Phase 3)
-    W("x", 14, -8, 8, "#f4f7f9");
-    W("z", -8, 6, 14, "#f4f7f9");
-    W("z", 8, 6, 14, "#f4f7f9");
-    // Floor strip of the main-lab outer walls between z 2 and 6 (outside the side rooms): windows
-    for (const x of [-8.07, 8.07]) {
-      const win = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.4), new THREE.MeshBasicMaterial({ color: "#bfe1ff" }));
-      win.position.set(x, 1.7, 4);
-      win.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2;
-      win.position.x = x < 0 ? -7.93 : 7.93;
-      this.group.add(win);
-    }
+  /** The Stage 2 building shell: walls, glass, doors, windows, floors, ceilings, outside. */
+  readonly building = buildBuilding();
 
-    // Door signs and frames
-    for (const d of DOORS) {
-      const mid = (d.from + d.to) / 2;
-      const s = sign(d.sign, d.open ? 1.6 : 2.6, 0.32, d.open ? "#1f3b57" : "#6b7680");
-      if (d.axis === "z") {
-        s.position.set(d.at + (d.at < 0 ? 0.07 : -0.07), 2.35, mid);
-        s.rotation.y = d.at < 0 ? Math.PI / 2 : -Math.PI / 2;
-      } else {
-        s.position.set(mid, 2.35, d.at - 0.07);
-        s.rotation.y = Math.PI;
-      }
-      this.group.add(s);
-      if (!d.open) {
-        // Closed double door (Phase 3)
-        const door = box(d.to - d.from, 2.1, 0.06, mat("#9fb2c2"), mid, 1.05, d.at);
-        const line = box(0.02, 2.1, 0.07, mat("#5d6d7a"), mid, 1.05, d.at);
-        this.group.add(door, line);
-      }
-    }
+  private buildShell() {
+    this.group.add(this.building.group);
+    this.floor.push(...this.building.floors);
   }
 
   // ------------------------------------------------------------------ instrument room (Phase 3)
@@ -351,10 +270,12 @@ export class World {
     wz.rotation.y = Math.PI;
     this.group.add(wz);
 
-    // A whiteboard and a periodic-table poster on the side walls
-    const wb = box(0.04, 1.1, 2.4, mat("#ffffff", { roughness: 0.3 }), 7.92, 1.6, 3.6);
+    // A whiteboard and a periodic-table poster on the side walls. Stage 2 moved the whiteboard
+    // from beside the new east window to the wall shared with the store, and the poster along
+    // the entrance wall to clear the main entrance.
+    const wb = box(0.04, 1.1, 2.4, mat("#ffffff", { roughness: 0.3 }), 7.92, 1.6, -2.7);
     const pt = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.0), new THREE.MeshBasicMaterial({ map: textTexture("Periodic Table of the Elements", "#e9f2fb", "#1f3b57", 512, 256, 0.12) }));
-    pt.position.set(-7.93, 1.7, 3.8);
+    pt.position.set(-7.93, 1.7, 2.95);
     pt.rotation.y = Math.PI / 2;
     this.group.add(wb, pt);
   }
@@ -415,13 +336,12 @@ export class World {
     fa.add(box(0.06, 0.18, 0.01, mat("#ffffff"), 0, 1.45, 0.065), box(0.18, 0.06, 0.01, mat("#ffffff"), 0, 1.45, 0.065), faSign);
     fa.position.set(SAFETY.firstaid.x, 0, SAFETY.firstaid.z + 0.06);
     add(fa, "firstaid");
-    // Exit sign over the main-lab front wall
+    // Exit sign above the main entrance (Stage 2: it used to hang over the instrument-room
+    // doorway, and a door "to the corridor" opened into the instrument room; both are gone)
     const ex = sign("🏃 EXIT", 0.6, 0.2, "#1e8a3c");
-    ex.position.set(SAFETY.exit.x + 2.2, 2.6, SAFETY.exit.z - 0.01);
-    ex.rotation.y = Math.PI;
+    ex.position.set(SAFETY.exit.x, 2.55, SAFETY.exit.z);
+    ex.rotation.y = Math.PI / 2;
     add(ex, "exit");
-    // Main door (to the corridor), beside the closed instrument-room door
-    this.group.add(box(1.0, 2.1, 0.06, mat("#c9a272"), 2.2, 1.05, 5.97));
   }
 
   // ------------------------------------------------------------------ stockroom
