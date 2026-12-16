@@ -252,7 +252,11 @@ export class Effects {
   }
 
   /** Glass shatters at a point: radial shards, flying debris, lingering crack lines. */
-  shatter(at: Vec, opts: { shards?: number; radius?: number } = {}): void {
+  /**
+   * `lingering: false` leaves out the settling crumbs and the crack lines that stay on screen:
+   * for a moving 3D view, where the broken pieces are drawn in the scene itself.
+   */
+  shatter(at: Vec, opts: { shards?: number; radius?: number; lingering?: boolean } = {}): void {
     if (this.destroyed) return;
     const reduced = this.reduced;
     const radius = opts.radius ?? 34;
@@ -316,6 +320,7 @@ export class Effects {
 
     // Small debris that scatters and *settles*: long-lived, heavy, and left lying on the bench
     // once it stops. These are the particles makeRoom recycles first.
+    if (opts.lingering === false) return;
     const crumbs = reduced ? 5 : 16;
     for (let i = 0; i < crumbs; i++) {
       const a = Math.random() * Math.PI * 2;

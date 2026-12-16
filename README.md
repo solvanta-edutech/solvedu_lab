@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.24: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.25: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,24 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.25: glass that breaks
+
+Stage 5 of the features taken from the reference recording. It is all in the bench layer (`main.ts` and the scene), so the engine and the fixtures it shares with the Flutter app are unchanged.
+
+- **Glass has a temperature.** Wet glass is at its liquid's temperature. Empty glass on a heat source keeps heating towards the source's own temperature (hot plate low/medium/high 180/260/350 °C, Bunsen and gauze 550 °C), about half the power going into roughly 100 g of glass. It then cools back to room temperature in still air.
+  - A beaker heated dry gets a warning in its notes once the glass passes 100 °C.
+  - Its readout shows "Dry glass 260 °C: let it cool before adding liquid".
+- **Thermal shock cracks it.** When liquid meets glass, a sudden jump bigger than the glass stands cracks it.
+  - School test tubes are soda glass (about 70 °C); beakers and flasks are borosilicate (about 150 °C).
+  - So boiling liquid poured into a cold test tube cracks the tube, and water added to a beaker heated dry cracks the beaker. Warm liquids never crack borosilicate.
+  - A crack runs across the glass, and a moment later it falls apart where it stands. Its contents are lost onto the bench, with a corrosive-spill warning when they are.
+  - The note says what happened and what to do next time.
+- **Dropped glass smashes.** Carry a vessel past the edge of the bench and the prompt warns "let go here and it falls". You can only reach an arm's length out. Let go and it tumbles to the floor and shatters.
+- **Broken glass stays until it is swept up.** Bright glass pieces lie where they fell, under a yellow "⚠ Broken glass" tag (for glass on the floor, the tag shows just inside the bench edge, so it can be seen from the bench view). Tap the pieces or the tag to sweep them into the broken-glass bin with the dustpan and brush. A fresh vessel then takes the broken one's place (its label wiped).
+- **Until then the vessel can't be used.** Each breakage is logged (`glass-broken`, with how, the spill and the glass temperature; `cleanup`) and counts as a safety slip.
+- A hot vessel still can't be picked up by hand (over 50 °C): pouring hot liquid goes through the Pour panel, as with tongs.
+- The 2D shatter effect gained `lingering: false`, so the 3D lab doesn't leave screen-fixed crack lines behind when the camera moves.
 
 ## v0.24: marker-pen labels, and emptying glassware into the sink or the waste
 

@@ -25,6 +25,7 @@ const INFO_NAMES: Record<InfoKey, string> = {
   forceps: "Forceps",
   splints: "Wooden splints",
   marker: "Marker pen",
+  shards: "Broken glass",
   waste: "Chemical waste container",
 };
 /** How far you can reach while walking (metres from the eye). */
@@ -132,7 +133,10 @@ export type PourTarget = VesselId | Drain;
 const isDrain = (t: PourTarget | null): t is Drain => t === "sink" || t === "waste";
 /** The sink basin (bench units) and the waste container beside it, at the back of the bench. */
 const SINK_POS = new THREE.Vector3(-3.0, 0, 0.25);
-const WASTE_POS = new THREE.Vector3(-2.72, 0, -0.45); // behind the sink's right-hand side, clear of the tap and the jars
+const WASTE_POS = new THREE.Vector3(-2.72, 0, -0.45);
+/** The bench top's footprint (bench units): carried past it, a vessel let go falls to the floor. */
+const BENCH_MIN = new THREE.Vector3(-3.6, 0, -1.8);
+const BENCH_MAX = new THREE.Vector3(3.6, 0, 1.62); // behind the sink's right-hand side, clear of the tap and the jars
 /** Forceps for pieces (ribbon, chips); a spatula for powders, granules and crystals. */
 export const toolFor = (item: Pick<Item, "form">): SolidTool => (item.form === "ribbon" || item.form === "chips" ? "forceps" : "spatula");
 /** The white tile at the front of the bench where the spatula and forceps rest (bench units). */
@@ -2074,6 +2078,162 @@ export class LabScene {
     el.addEventListener("pointercancel", finish);
   }
 
+  /* ---------- glass that breaks: dropped, or cracked by a sudden change of temperature ---------- */
+
+  /** A vessel broke (the scene has already shown it); `at` is where, on screen. */
+  onVesselBroken: (id: VesselId, how: "dropped" | "shock", at: { x: number; y: number } | null) => void = () => {};
+  /** The learner tapped broken glass: sweep it up. */
+  onShardsTap: (id: VesselId) => void = () => {};
+
+  private shards = new Map<VesselId, THREE.Group>();
+  private cracks = new Map<VesselId, THREE.Mesh>();
+
+  /** Take a vessel out of the scene (or put a fresh one back): off the camera's layer and the pointer's. */
+  setVesselGone(id: VesselId, gone: boolean) {
+    this.liftObject(id).traverse((o) => (gone ? o.layers.set(31) : o.layers.set(0)));
+    if (!gone) {
+      const c = this.cracks.get(id);
+      if (c) {
+        c.parent?.remove(c);
+        this.cracks.delete(id);
+      }
+    }
+  }
+
+  /** Pieces of broken glass, scattered round a point (bench units); tap them to sweep up. */
+  private spawnShards(id: VesselId, at: THREE.Vector3, spread: number) {
+    this.clearShards(id);
+    const g = new THREE.Group();
+    // Broken glass catches the light: a bright edge-lit blue that shows on a pale floor or a dark bench.
+    const glass = new THREE.MeshStandardMaterial({ color: "#a9d8ea", emissive: "#3d7d96", emissiveIntensity: 0.35, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
+    const n = isTube(id) ? 10 : 18;
+    for (let i = 0; i < n; i++) {
+      const sz = (isTube(id) ? 0.045 : 0.09) * (0.5 + Math.random()) * Math.max(1, spread * 0.8);
+      const tri = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(sz, 0, sz * (Math.random() - 0.5)),
+        new THREE.Vector3(sz * Math.random(), 0, sz * (0.6 + Math.random() * 0.6)),
+      ]);
+      tri.computeVertexNormals();
+      const m = new THREE.Mesh(tri, glass);
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 0.25 * spread;
+      m.position.set(Math.cos(a) * r, 0.005 + Math.random() * 0.01, Math.sin(a) * r);
+      m.rotation.set((Math.random() - 0.5) * 0.4, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.4);
+      g.add(m);
+    }
+    // A wider invisible pad, so the pieces are easy to tap.
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.3 * spread, 0.3 * spread, 0.03, 16), new THREE.MeshBasicMaterial({ visible: false }));
+    g.add(pad);
+    // A small warning tag above the pieces, so nobody walks into them and they're easy to find.
+    const c = document.createElement("canvas");
+    c.width = 320;
+    c.height = 96;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#ffd84a";
+    x.beginPath();
+    x.roundRect(4, 4, 312, 88, 18);
+    x.fill();
+    x.fillStyle = "#1d1d1d";
+    x.font = "bold 40px system-ui, sans-serif";
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.fillText(at.y < -0.5 ? "⚠ Glass on floor" : "⚠ Broken glass", 160, 50);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    tag.scale.set(0.5 * Math.max(1, spread * 0.8), 0.15 * Math.max(1, spread * 0.8), 1);
+    if (at.y < -0.5) {
+      // On the floor, out of the bench view: show the tag just inside the bench edge above where
+      // the glass fell, so it can be seen (and tapped) without turning the camera.
+      const over = new THREE.Vector3(
+        Math.min(BENCH_MAX.x - 0.15, Math.max(BENCH_MIN.x + 0.15, at.x)),
+        0.55,
+        Math.min(BENCH_MAX.z - 0.1, Math.max(BENCH_MIN.z + 0.1, at.z)),
+      );
+      tag.position.copy(over.sub(at));
+    } else tag.position.y = 0.35 * Math.max(1, spread);
+    tag.renderOrder = 6;
+    g.add(tag);
+    g.position.copy(at);
+    g.traverse((o) => {
+      o.userData.shards = id;
+      o.userData.info = "shards";
+    });
+    this.root.add(g);
+    this.shards.set(id, g);
+  }
+
+  clearShards(id: VesselId) {
+    const g = this.shards.get(id);
+    if (!g) return;
+    this.root.remove(g);
+    this.shards.delete(id);
+  }
+
+  /**
+   * A sudden change of temperature cracks the glass: a crack runs across it, the contents run
+   * out, and a moment later it falls apart where it stands.
+   */
+  crackVessel(id: VesselId) {
+    const obj = this.liftObject(id);
+    const spot = this.labelSpot(id);
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 256;
+    const x = c.getContext("2d")!;
+    x.strokeStyle = "rgba(255,255,255,0.95)";
+    x.lineWidth = 3;
+    const branch = (px: number, py: number, ang: number, len: number, depth: number) => {
+      if (depth <= 0 || len < 8) return;
+      const nx = px + Math.cos(ang) * len;
+      const ny = py + Math.sin(ang) * len;
+      x.beginPath();
+      x.moveTo(px, py);
+      x.lineTo(nx, ny);
+      x.stroke();
+      branch(nx, ny, ang + (Math.random() - 0.5) * 1.1, len * 0.7, depth - 1);
+      if (Math.random() < 0.6) branch(nx, ny, ang + (Math.random() < 0.5 ? 1 : -1) * (0.6 + Math.random() * 0.6), len * 0.55, depth - 2);
+    };
+    for (let i = 0; i < 4; i++) branch(128, 128, (i / 4) * Math.PI * 2 + Math.random(), 46, 5);
+    const tex = new THREE.CanvasTexture(c);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(spot.w * 1.6, spot.w * 1.6), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    m.position.copy(spot.at).add(new THREE.Vector3(0, 0, spot.w * 0.02));
+    m.renderOrder = 4;
+    obj.add(m);
+    this.cracks.set(id, m);
+    const scrAt = () => {
+      const w = obj.localToWorld(spot.at.clone());
+      return this.rootScreen(this.root.worldToLocal(w));
+    };
+    const first = scrAt();
+    setTimeout(() => {
+      const at = this.root.worldToLocal(obj.localToWorld(new THREE.Vector3(0, 0, 0)));
+      this.setVesselGone(id, true);
+      this.spawnShards(id, new THREE.Vector3(at.x, Math.max(at.y, 0) + 0.005, at.z), 0.9);
+      this.onVesselBroken(id, "shock", scrAt() ?? first);
+    }, 900);
+    return first;
+  }
+
+  private bindShards(el: HTMLCanvasElement) {
+    let down: { id: VesselId; x: number; y: number } | null = null;
+    el.addEventListener("pointerdown", (e) => {
+      if (this.mode !== "bench" || this.vesselDrag || this.bottleDrag || this.splintDrag || this.markerDrag) return;
+      this.ray(e);
+      const hits = this.raycaster.intersectObjects([...this.shards.values()], true);
+      down = hits[0] ? { id: hits[0].object.userData.shards as VesselId, x: e.clientX, y: e.clientY } : null;
+      if (down) e.stopImmediatePropagation();
+    }, { capture: true });
+    el.addEventListener("pointerup", (e) => {
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8) {
+        e.stopImmediatePropagation();
+        this.onShardsTap(down.id);
+      }
+      down = null;
+    }, { capture: true });
+  }
+
   /* ---------- picking up glassware and pouring it into another vessel ---------- */
 
   /** Why a vessel can't be picked up now (empty, stoppered, too hot…), or null if it can. */
@@ -2106,6 +2266,8 @@ export class LabScene {
     pouredInto: Set<PourTarget>;
     releasing: number; // > 0 while it is being set back down
     releaseFrom?: { pos: THREE.Vector3; tilt: number };
+    offBench?: boolean; // carried out past the bench's edge: let go and it falls
+    falling?: { vel: THREE.Vector3; spin: THREE.Vector3 };
   } | null = null;
   private clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
 
@@ -2252,10 +2414,17 @@ export class LabScene {
         this.ray(e);
         if (this.raycaster.ray.intersectPlane(plane, hitPt)) {
           const p = this.root.worldToLocal(hitPt.clone());
+          d.offBench = p.x < BENCH_MIN.x || p.x > BENCH_MAX.x || p.z < BENCH_MIN.z || p.z > BENCH_MAX.z;
+          // Past the edge you can only reach so far: an arm's length out from the bench.
+          const reach = 0.7;
+          p.x = Math.min(BENCH_MAX.x + reach, Math.max(BENCH_MIN.x - reach, p.x));
+          p.z = Math.min(BENCH_MAX.z + reach, Math.max(BENCH_MIN.z - reach, p.z));
           d.carry.set(p.x, this.beaker.position.y + 0.45, p.z);
         }
-      }
-      this.hoverFocus = best
+      } else d.offBench = false;
+      this.hoverFocus = !best && d.offBench
+        ? { id: `drop-${d.id}`, obj: d.obj, key: "Careful", name: this.vesselName(d.id), verb: "Past the edge of the bench: let go here and it falls", run: () => {} }
+        : best
         ? {
             id: `pour-${best}`,
             obj: isDrain(best) ? (best === "sink" ? this.sinkBasin : this.wasteCan) : this.vesselObject(best),
@@ -2291,6 +2460,10 @@ export class LabScene {
       for (const to of d.pouredInto) this.onVesselPourEnd(d.id, to);
       d.releasing = 0.0001;
       d.releaseFrom = { pos: d.obj.position.clone(), tilt: d.tilt };
+      if (!d.target && d.offBench) {
+        // Let go of in mid-air past the bench: it falls.
+        d.falling = { vel: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.4, 0.5), spin: new THREE.Vector3(3 + Math.random() * 3, Math.random() * 2, 2 + Math.random() * 3) };
+      }
       d.target = null;
     };
     el.addEventListener("pointerup", finish, { capture: true });
@@ -2321,6 +2494,31 @@ export class LabScene {
     const drawn = this.drawnProfile(d.id);
     const vol = this.vesselVolume(d.id);
 
+    if (d.releasing && d.falling) {
+      const f = d.falling;
+      const cur = this.root.worldToLocal(d.obj.getWorldPosition(new THREE.Vector3()));
+      f.vel.y -= 16 * dt; // bench units: about a metre's fall in half a second
+      cur.addScaledVector(f.vel, dt);
+      this.placeInRoot(d.obj, cur);
+      d.obj.rotation.x += f.spin.x * dt;
+      d.obj.rotation.z += f.spin.z * dt;
+      const floor = this.root.worldToLocal(new THREE.Vector3(0, 0, 0)).y + 0.04;
+      if (cur.y <= floor) {
+        // Smash: the vessel is gone, its pieces lie on the floor where it landed.
+        const at = new THREE.Vector3(cur.x, floor, cur.z);
+        const scr = this.rootScreen(at);
+        d.obj.rotation.set(0, 0, 0);
+        d.obj.position.copy(d.homePos);
+        this.setHeld(d.id, false);
+        this.setVesselGone(d.id, true);
+        this.spawnShards(d.id, at, 1.4);
+        this.stream.visible = false;
+        const id = d.id;
+        this.vesselDrag = null;
+        this.onVesselBroken(id, "dropped", scr);
+      }
+      return;
+    }
     if (d.releasing) {
       // Set it back down where it came from, levelling as it goes.
       d.releasing += dt / 0.4;
@@ -2660,6 +2858,7 @@ export class LabScene {
     this.bindVesselDrag(el);
     this.bindSplintDrag(el);
     this.bindMarkerDrag(el);
+    this.bindShards(el);
     el.addEventListener("pointerdown", (e) => {
       this.downAt = { x: e.clientX, y: e.clientY };
       this.lastDrag = { x: e.clientX, y: e.clientY };

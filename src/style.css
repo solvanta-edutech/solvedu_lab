@@ -490,3 +490,4 @@ body.holding .live-layer { display: none; }
 .label-box input { font: 600 18px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive; padding: 6px 8px; border-radius: 8px; border: 0; background: #fbfbf7; color: #121417; }
 .label-box small { display: block; margin-top: 6px; opacity: .7; }
 .live-head .live-tag { margin-left: 6px; padding: 0 6px; border-radius: 4px; background: #fbfbf7; color: #121417; font: 600 12px "Segoe Print", "Comic Sans MS", cursive; }
+.live-lines .warn { color: #ffb4a8; font-weight: 600; }

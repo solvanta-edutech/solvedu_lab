@@ -207,7 +207,96 @@ const TOOL_INDEX: Record<string, number> = { pipette25: 0, pipette20: 1, cyl10: 
 
 /** Switch the working vessel (pours, pipettes, readings and observations follow it). */
 /** Is this vessel on your bench? */
-const haveVessel = (id: VesselId) => collected.has(id === "beaker" ? "beaker250" : id === "flask" ? "conical" : "testtubes");
+/* ---------- glass that breaks ----------
+ * Glass follows the temperature of the liquid in it; empty glass on a heat source keeps heating,
+ * towards the source's own temperature, far past anything a liquid reaches. A sudden change
+ * cracks it: school test tubes are soda glass and crack at about a 70 °C jump, beakers and flasks
+ * are borosilicate (Pyrex) and stand about 150 °C. So pouring a boiling liquid into a cold test
+ * tube cracks it, and so does adding water to a beaker heated dry. Dropped glass smashes.
+ * Broken glass stays where it fell until it is swept up. This is bench-level behaviour, outside
+ * the shared engine. */
+const broken = new Set<VesselId>();
+const glassC = new Map<VesselId, number>();
+const dryWarned = new Set<VesselId>();
+const GLASS_J_PER_K = (id: VesselId) => (id === "beaker" ? 85 : id === "flask" ? 110 : 14); // ~100 g, ~130 g, ~17 g of glass
+const shockLimitC = (id: VesselId) => (isTube(id) ? 70 : 150);
+const glassKind = (id: VesselId) => (isTube(id) ? "soda glass" : "borosilicate glass");
+
+/** The hottest the glass can get where it stands: the hot plate's surface, or the Bunsen flame under a gauze. */
+function sourceMaxC(id: VesselId): number {
+  if (id !== "beaker" && id !== "flask") return ROOM_C;
+  const p = placeOf[id];
+  if (p === "hotplate") return ({ off: ROOM_C, low: 180, medium: 260, high: 350 } as const)[hotplateLevel];
+  if (p === "tripod" && burnerOn) return 550;
+  return ROOM_C;
+}
+const ROOM_C = 25;
+
+function glassTick(id: VesselId, v: Vessel, dt: number) {
+  let g = glassC.get(id) ?? ROOM_C;
+  if (v.volumeMl > 0.5) {
+    g += (v.tempC - g) * (1 - Math.exp(-dt / 2)); // wet glass is at the liquid's temperature
+  } else {
+    const W = v.heatW ?? 0;
+    if (W > 0) g = Math.min(sourceMaxC(id), g + (0.5 * W * dt) / GLASS_J_PER_K(id)); // about half the heat goes into the glass
+    g += (ROOM_C - g) * (1 - Math.exp(-dt / 150));
+    if (W > 0 && g > 110 && !dryWarned.has(id) && haveVessel(id)) {
+      dryWarned.add(id);
+      noteIn(v, t, `The ${vesselName(id)} is being heated dry: the empty glass is already over 100 °C and climbing. Take it off the heat and let it cool before any liquid goes in, or it will crack.`, "warning", {
+        type: "hot",
+        ruleId: "glass.dry-heating",
+      });
+      ui.toast(`Heating an empty ${vesselName(id)}: the glass is getting very hot.`, "warning");
+    }
+    if (g < 60) dryWarned.delete(id);
+  }
+  glassC.set(id, g);
+}
+
+/**
+ * Liquid at `incomingC` meets the glass of `id`. If the jump is more than this glass stands, it
+ * cracks and the vessel is lost (the liquid with it). Returns true if the vessel is broken.
+ */
+function shockCheck(id: VesselId, incomingC: number): boolean {
+  if (broken.has(id)) return true;
+  const g = glassC.get(id) ?? ROOM_C;
+  const jump = Math.abs(g - incomingC);
+  if (jump < shockLimitC(id)) return false;
+  const hot = g > incomingC;
+  breakGlass(
+    id,
+    "shock",
+    `The ${vesselName(id)} cracked: ${hot ? `liquid at ${incomingC.toFixed(0)} °C went into glass at ${g.toFixed(0)} °C` : `liquid at ${incomingC.toFixed(0)} °C went into cold glass`}, a sudden jump of ${jump.toFixed(0)} °C. ${glassKind(id)[0].toUpperCase() + glassKind(id).slice(1)} cracks above about ${shockLimitC(id)} °C of sudden change.${hot ? " Let heated glass cool before adding liquid." : " Warm the glass with a little warm water first."}`,
+  );
+  return true;
+}
+
+/** Record a broken vessel: its contents are lost onto the bench or floor. The scene shows it. */
+function breakGlass(id: VesselId, how: "dropped" | "shock", why: string, at?: { x: number; y: number } | null) {
+  if (broken.has(id) && how === "shock") return;
+  const v = vessels[id];
+  const spilled = Math.round(v.volumeMl * 10) / 10;
+  const corrosive = (v.species["H+"] ?? 0) / Math.max(v.volumeMl / 1000, 1e-9) > 0.5 || (v.species["OH-"] ?? 0) / Math.max(v.volumeMl / 1000, 1e-9) > 0.5;
+  broken.add(id);
+  safetySlips++;
+  recorder.log(t, "glass-broken", { vessel: id, how, spilledMl: spilled, glassC: Math.round(glassC.get(id) ?? ROOM_C) });
+  const spill = spilled > 0 ? ` ${spilled} cm³ spilled${how === "dropped" ? " on the floor" : " on the bench"}${corrosive ? ": it is corrosive, so wipe it up with plenty of water and tell the teacher" : ""}.` : "";
+  note(`${why}${spill} Don't touch the pieces: tap the broken glass to sweep it up with the dustpan and brush.`, "warning");
+  ui.toast(how === "dropped" ? `Crash! The ${vesselName(id)} smashed on the floor.` : `Crack! The ${vesselName(id)} broke.`, "warning");
+  hud.flash("Broken glass");
+  vessels[id] = freshVessel(id); // what was in it is gone
+  if (id === activeId) vessel = vessels[id];
+  glassC.set(id, ROOM_C);
+  if (how === "shock") scene.crackVessel(id);
+  else if (at) {
+    const r = $("stage").getBoundingClientRect();
+    liveFx.shatter({ x: at.x - r.left, y: at.y - r.top }, { shards: 18, radius: 70, lingering: false });
+    liveFx.flash(80);
+  }
+  renderTubes();
+}
+
+const haveVessel = (id: VesselId) => collected.has(id === "beaker" ? "beaker250" : id === "flask" ? "conical" : "testtubes") && !broken.has(id);
 
 function setActive(id: VesselId) {
   if (!haveVessel(id)) {
@@ -716,6 +805,7 @@ $("tube-pour").onclick = () => {
   const ml = Number($<HTMLInputElement>("tube-ml").value);
   const rate = Number($<HTMLSelectElement>("tube-rate").value); // cm³/s: careful, steady or quick
   if (!haveVessel(activeId) || !(vessel.volumeMl > 0)) return note("The working vessel is empty.", "warning");
+  if (shockCheck(to, vessel.tempC)) return;
   snapshot([to]);
   const moved = transfer(vessel, vessels[to], ml, t, rate);
   note(moved > 0 ? `${moved.toFixed(1)} cm³ poured into ${vesselName(to)}.` : `${vesselName(to)} is full.`, moved > 0 ? "info" : "warning");
@@ -897,6 +987,7 @@ const add = async () => {
   await scene.pour(item, () => {
     const mass = hasInstrument("balance") ? portionMassG(item) : null;
     // Distilled water into an emptied, unrinsed vessel is a rinse: say so rather than warn.
+    if (item.kind !== "solid" && shockCheck(activeId, ROOM_C)) return; // the liquid hit hot glass and cracked it
     const rinse = item.id === "water" && !(vessel.volumeMl > 0) && Object.keys(vessel.unrinsed ?? {}).length > 0;
     const ok = addItem(vessel, item, data, t, { ...(mass !== null ? { shown: `${set.balance.reading(mass)!.toFixed(2)} g on the balance` } : {}), rinse });
     recorder.log(t, ok ? "pour" : "warning", {
@@ -1279,8 +1370,9 @@ function pourSessionFor(from: VesselId, to: PourTarget) {
 }
 
 scene.onVesselPour = (from, to, ml, rate) => {
-  const p = pourSessionFor(from, to);
   const drain = to === "sink" || to === "waste";
+  if (!drain && shockCheck(to as VesselId, vessels[from].tempC)) return 0; // the receiving glass cracked
+  const p = pourSessionFor(from, to);
   const into = drain ? Object.assign(drainVessel, createVessel(1e6)) : vessels[to];
   const before = vessels[from].volumeMl;
   transfer(vessels[from], into, ml, t, rate);
@@ -1396,7 +1488,9 @@ function liveHtml(id: VesselId, v: Vessel): string {
   const piece = { uid: id, defId: id, pos: { x: 0, y: 0 }, rotation: 0, z: 0, vessel: v, stoppered: v.sealed, labels: tg } as Piece;
   const def = { id, name: vesselName(id), kind: "vessel", category: "vessel", w: 0, h: 0, capacityMl: v.capacityMl } as PieceDef;
   const block = labelBlock(piece, def, data);
-  const lines = [...block.lines.map((l) => `<span>${esc(l)}</span>`), ...block.equations.map((e) => `<span class="eq">${esc(e)}</span>`)].join("");
+  const g = glassC.get(id) ?? ROOM_C;
+  const dry = v.volumeMl <= 0.5 && g > 50 ? [`<span class="warn">Dry glass ${g.toFixed(0)} °C: let it cool before adding liquid</span>`] : [];
+  const lines = [...dry, ...block.lines.map((l) => `<span>${esc(l)}</span>`), ...block.equations.map((e) => `<span class="eq">${esc(e)}</span>`)].join("");
   const chips = liveOpen.has(id)
     ? `<div class="live-chips">${LIVE_TOGGLES.map((x) => `<button data-live="${id}" data-tg="${x.key}" aria-pressed="${tg[x.key]}">${x.name}</button>`).join("")}</div>`
     : "";
@@ -1425,7 +1519,11 @@ function liveUpdate() {
       el.dataset.vessel = id;
       liveLayer.appendChild(el);
     }
-    const html = v.volumeMl > 0 || Object.keys(v.species).length ? liveHtml(id, v) : `<div class="live-head"><b>${esc(vesselName(id))}</b></div><div class="live-lines"><span class="dim">Empty.</span></div>`;
+    const g = glassC.get(id) ?? ROOM_C;
+    const html =
+      v.volumeMl > 0 || Object.keys(v.species).length
+        ? liveHtml(id, v)
+        : `<div class="live-head"><b>${esc(vesselName(id))}</b></div><div class="live-lines">${g > 50 ? `<span class="warn">Dry glass ${g.toFixed(0)} °C: let it cool before adding liquid</span>` : '<span class="dim">Empty.</span>'}</div>`;
     if (liveSig.get(id) !== html) {
       liveSig.set(id, html);
       el.innerHTML = html;
@@ -1530,6 +1628,27 @@ scene.onSplintTest = (id, splint, depth) => {
   ui.toast(r.text);
   return r;
 };
+scene.onVesselBroken = (id, how, at) => {
+  if (how === "dropped") breakGlass(id, "dropped", `The ${vesselName(id)} was let go of past the edge of the bench and smashed on the floor. Always set glassware down on the bench, away from the edge.`, at);
+  else if (at) {
+    const r = $("stage").getBoundingClientRect();
+    liveFx.shatter({ x: at.x - r.left, y: at.y - r.top }, { shards: 10, radius: 40, lingering: false });
+  }
+};
+
+scene.onShardsTap = (id) => {
+  scene.clearShards(id);
+  broken.delete(id);
+  vessels[id] = freshVessel(id);
+  if (id === activeId) vessel = vessels[id];
+  glassC.set(id, ROOM_C);
+  wipeLabel(id);
+  scene.setVesselGone(id, false);
+  recorder.log(t, "cleanup", { vessel: id });
+  note(`Broken glass swept up with the dustpan and brush into the broken-glass bin. A new ${vesselName(id)} from the store is in its place.`);
+  renderTubes();
+};
+
 scene.onSplintFx = (kind, x, y) => {
   const r = $("stage").getBoundingClientRect();
   const at = { x: x - r.left, y: y - r.top };
@@ -2332,7 +2451,7 @@ scene.onPlace = (room, mode) => {
 renderTray();
 // Test hook (headless checks only): ?debug exposes the scene.
 if (new URLSearchParams(location.search).has("debug"))
-  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, volVessel, set, recorder } });
+  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, volVessel, set, recorder, glassC, broken } });
 
 const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -2598,6 +2717,7 @@ function loop(now: number) {
     for (const id of Object.keys(vessels) as VesselId[]) {
       const v = vessels[id];
       step(v, data, SIM_DT, t);
+      glassTick(id, v, SIM_DT);
       eventLogs.get(id)!.capture(v, Math.round(t / SIM_DT));
     }
     step(volVessel, data, SIM_DT, t);
