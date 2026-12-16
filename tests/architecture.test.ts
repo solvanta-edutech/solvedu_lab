@@ -10,6 +10,7 @@ import {
   ISLANDS,
   MY_BENCH,
   PARTITION,
+  PERIMETER,
   PLAYER_R,
   ROOF,
   ROOM_CEILING,
@@ -80,6 +81,7 @@ describe("Stage 2 building shell", () => {
     const furniture: Rect[] = [];
     const r = (c: { cx: number; cz: number; w: number; d: number }) => ({ minX: c.cx - c.w / 2, maxX: c.cx + c.w / 2, minZ: c.cz - c.d / 2, maxZ: c.cz + c.d / 2 });
     for (const f of [MY_BENCH, ...ISLANDS, ...FUME_CUPBOARDS, ...DESKS, ...STOCK_UNITS, ...STORE_UNITS, ...STATIONS]) furniture.push(r(f));
+    for (const p of PERIMETER) furniture.push({ minX: p.x0, maxX: p.x1, minZ: p.z0, maxZ: p.z1 });
     for (const leaf of doorLeaves()) {
       for (const f of furniture) expect(overlaps(leaf, f)).toBe(false);
       for (const s of SPOTS) expect(hits(s.x, s.z, PLAYER_R, leaf), s.id).toBe(false);
@@ -89,6 +91,16 @@ describe("Stage 2 building shell", () => {
   it("nothing in the main lab or the side rooms stands inside the back wall", () => {
     for (const f of [MY_BENCH, ...FUME_CUPBOARDS, ...STOCK_UNITS, ...STORE_UNITS]) {
       expect(f.cz - f.d / 2, JSON.stringify(f)).toBeGreaterThanOrEqual(BACK_WALL_FACE - 1e-9);
+    }
+  });
+
+  it("perimeter benches sit against a wall, inside the main lab, and leave every standing spot clear", () => {
+    for (const p of PERIMETER) {
+      expect(p.x0 < p.x1 && p.z0 < p.z1, p.id).toBe(true);
+      const touchesWall = Math.abs(p.z0 - BACK_WALL_FACE) < 1e-9 || p.x0 === -8 || p.x1 === 8;
+      expect(touchesWall, p.id).toBe(true);
+      expect(p.x0 >= -8 && p.x1 <= 8 && p.z0 >= BACK_WALL_FACE - 1e-9 && p.z1 <= 6, p.id).toBe(true);
+      for (const s of SPOTS) expect(hits(s.x, s.z, PLAYER_R, { minX: p.x0, maxX: p.x1, minZ: p.z0, maxZ: p.z1 }), `${p.id} vs ${s.id}`).toBe(false);
     }
   });
 

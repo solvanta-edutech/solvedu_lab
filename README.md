@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.28: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.29: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,17 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.29: main-lab furniture (lab redesign, Stage 3)
+
+Stage 3 replaces the main lab's timber furniture with laboratory casework. It is all in `src/scene/furniture.ts`; footprints come from `layout.ts` and are unchanged, so collisions, tap targets, the bench scene and every interaction work as before.
+
+- **Islands.** Double-sided white base cabinets (drawer stacks, doors with a drawer over, a sink cabinet) with steel bar handles and recessed graphite plinths; two open knee spaces a side; a 32 mm charcoal epoxy worktop with a recessed epoxy sink, marine lip and drain; a gooseneck tap with wrist-blade levers; a slim service spine carrying sockets, gas (yellow), vacuum (grey) and air (blue) outlets at each working position, all labelled; one low reagent shelf; a teal BENCH n plate on the aisle end.
+- **Stools.** Lab stools with seat, gas-lift column, chrome foot ring and five-star base, two each side of every island (instanced).
+- **Perimeter.** Base cabinets, worktops and upstands along the back-right wall joining the side bench and the fume cupboards, with an aluminium socket rail and a wall cabinet with an under-light in the corner; a wash-up counter with sink on the left wall (`PERIMETER` in `layout.ts`, added to the colliders); white base units under your bench with a navy end panel.
+- **Fume cupboards.** Vented storage under (flammables, corrosives), white posts, liner with slotted baffles, lit interior, part-raised glass sash with pull rail, airfoil sill, labelled gas/vacuum/air/water outlets and a socket on the posts, name plate and airflow monitor. The tap target is unchanged (`userData.info = "fume"`).
+- **Write-up desks.** Light laminate tops on graphite sled frames with modesty panels.
+- **Performance.** Everything static is merged per material (about 30 meshes, one transparent); one texture atlas holds every label. Draw calls walking the main lab fell from 618 to 549.
 
 ## v0.28: the building (lab redesign, Stage 2)
 

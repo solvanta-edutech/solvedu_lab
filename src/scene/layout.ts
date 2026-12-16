@@ -129,6 +129,18 @@ export const WINDOWS: WindowSpec[] = [
   { id: "inst-east-2", axis: "z", at: 8, from: 10.0, to: 12.0, sill: 2.25, head: 3.0, panes: 2, blind: 0.3 },
 ];
 
+/**
+ * Stage 3 perimeter benches, as plan rectangles. The side bench (world.ts SIDE_BENCH) had no
+ * collider before; it is listed here so it blocks walking like every other bench.
+ */
+export const PERIMETER: { id: string; x0: number; x1: number; z0: number; z1: number }[] = [
+  { id: "side-bench", x0: 0.95, x1: 2.45, z0: BACK_WALL_FACE, z1: -5.1 },
+  { id: "back-filler-a", x0: 2.45, x1: 3.2, z0: BACK_WALL_FACE, z1: -5.1 },
+  { id: "back-filler-b", x0: 4.7, x1: 5.2, z0: BACK_WALL_FACE, z1: -5.1 },
+  { id: "back-corner", x0: 6.7, x1: 8, z0: BACK_WALL_FACE, z1: -5.1 },
+  { id: "west-washup", x0: -8, x1: -7.225, z0: 0.9, z1: 3.7 },
+];
+
 /** The glass partition between the main lab and the instrument room. */
 export const PARTITION = { axis: "x" as const, at: 6, from: -8, to: 8, head: 3.0, transom: 2.4, mullions: [-8, -6.2, -4.4, -2.6, -0.8, 0.8, 2.6, 4.4, 6.2, 8] };
 
@@ -289,6 +301,7 @@ export function colliders(): Rect[] {
   // Furniture
   out.push(rect(MY_BENCH.cx, MY_BENCH.cz, MY_BENCH.w, MY_BENCH.d));
   for (const b of [...ISLANDS, ...FUME_CUPBOARDS, ...DESKS]) out.push(rect(b.cx, b.cz, b.w, b.d));
+  for (const p of PERIMETER) out.push({ minX: p.x0, maxX: p.x1, minZ: p.z0, maxZ: p.z1 });
   for (const u of [...STOCK_UNITS, ...STORE_UNITS]) out.push(rect(u.cx, u.cz, u.w, u.d));
   out.push(rect(SAFETY.shower.x, SAFETY.shower.z, 0.9, 0.9));
   // Held-open door leaves

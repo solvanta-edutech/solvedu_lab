@@ -11,6 +11,7 @@ import { assetUrl, recordFor } from "../data/inventory";
 import { makeApparatus, setScreenText } from "./apparatus-models";
 import { makeInstrument } from "./instrument-models";
 import { buildBuilding } from "./architecture";
+import { buildFurniture } from "./furniture";
 import { ANALYSERS } from "../features/analysers";
 import {
   BENCH_TOP,
@@ -174,18 +175,12 @@ export class World {
   }
 
   // ------------------------------------------------------------------ main lab
+  /** Stage 3 main-lab furniture: islands, perimeter benches, fume cupboards, stools, desks. */
+  readonly furniture = buildFurniture();
+
   private buildMainLab() {
-    const top = mat("#2f3b44", { roughness: 0.5 });
-    const timber = mat("#b98a5a", { roughness: 0.85 });
-    const cabinetBody = (cx: number, cz: number, w: number, d: number) => {
-      this.group.add(box(w - 0.04, BENCH_TOP - 0.08, d - 0.06, timber, cx, (BENCH_TOP - 0.08) / 2, cz));
-      for (let k = 1; k < Math.round(w / 0.6); k++) {
-        const x = cx - w / 2 + (k * w) / Math.round(w / 0.6);
-        this.group.add(box(0.01, BENCH_TOP - 0.2, 0.01, mat("#8c6238"), x, (BENCH_TOP - 0.08) / 2, cz + d / 2 - 0.025));
-      }
-    };
-    // Your bench: the detailed bench scene sits on this body (its own top slab is part of the bench scene).
-    cabinetBody(MY_BENCH.cx, MY_BENCH.cz, MY_BENCH.w, MY_BENCH.d);
+    this.group.add(this.furniture.group);
+    this.building.reflective.push(...this.furniture.reflective);
     const mine = sign("YOUR BENCH", 0.9, 0.18, "#2f7fe0");
     mine.position.set(MY_BENCH.cx, 2.0, -5.93);
     this.group.add(mine);
@@ -195,68 +190,18 @@ export class World {
     this.targets.push(benchHit);
     this.group.add(benchHit);
 
-    // Side bench for collected apparatus
-    cabinetBody(SIDE_BENCH.cx, SIDE_BENCH.cz, SIDE_BENCH.w, SIDE_BENCH.d);
-    this.group.add(box(SIDE_BENCH.w, 0.04, SIDE_BENCH.d, top, SIDE_BENCH.cx, BENCH_TOP - 0.02, SIDE_BENCH.cz));
+    // Side bench for collected apparatus (its cabinets and worktop are part of the perimeter run)
     const sideSign = sign("APPARATUS", 0.7, 0.14, "#5b6b78");
     sideSign.position.set(SIDE_BENCH.cx, 1.6, -5.93);
     this.group.add(sideSign);
 
-    // Student island benches with sinks, gas taps and reagent shelves
-    for (const b of ISLANDS) {
-      cabinetBody(b.cx, b.cz, b.w, b.d);
-      this.group.add(box(b.w, 0.04, b.d, top, b.cx, BENCH_TOP - 0.02, b.cz));
-      const sink = box(0.45, 0.02, 0.35, mat("#c9d1d8", { metalness: 0.5, roughness: 0.3 }), b.cx, BENCH_TOP + 0.005, b.cz);
-      const tap = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 6, 12, Math.PI), mat("#b4bcc3", { metalness: 0.7, roughness: 0.3 }));
-      tap.position.set(b.cx, BENCH_TOP + 0.02, b.cz - 0.12);
-      const rack = box(b.w - 0.2, 0.03, 0.22, mat("#c8a77e"), b.cx, BENCH_TOP + 0.38, b.cz);
-      this.group.add(sink, tap, rack);
-      for (const x of [-1.2, 1.2]) {
-        this.group.add(box(0.03, 0.38, 0.03, mat("#8a9aa8"), b.cx + x, BENCH_TOP + 0.19, b.cz));
-        // gas tap (orange handle)
-        this.group.add(box(0.05, 0.06, 0.05, mat("#e67e22"), b.cx + x * 0.7, BENCH_TOP + 0.03, b.cz + 0.15));
-        // a few bottles on the reagent rack
-        for (let k = 0; k < 3; k++) {
-          const bt = box(0.06, 0.14, 0.06, mat(["#cde4f7", "#f7e2c8", "#e6f2d8"][k], { transparent: true, opacity: 0.85 }), b.cx + x * 0.6 + (k - 1) * 0.12, BENCH_TOP + 0.47, b.cz);
-          this.group.add(bt);
-        }
-      }
-      // stools
-      for (const dx of [-1, 0, 1]) {
-        for (const side of [-1, 1]) {
-          const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 14), mat("#4a5a68"));
-          stool.position.set(b.cx + dx * 0.95, 0.65, b.cz + side * (b.d / 2 + 0.35));
-          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.63, 8), mat("#8a9aa8", { metalness: 0.5 }));
-          leg.position.set(stool.position.x, 0.315, stool.position.z);
-          this.group.add(stool, leg);
-        }
-      }
-    }
-
-    // Fume cupboards along the back wall
-    for (const f of FUME_CUPBOARDS) {
-      const g = new THREE.Group();
-      g.position.set(f.cx, 0, f.cz);
-      g.add(box(f.w, BENCH_TOP, f.d, mat("#dfe3e6"), 0, BENCH_TOP / 2, 0));
-      g.add(box(f.w, 1.4, 0.05, mat("#e8ecef"), 0, BENCH_TOP + 0.7, -f.d / 2 + 0.03));
-      for (const sx of [-1, 1]) g.add(box(0.05, 1.4, f.d, mat("#e8ecef"), sx * (f.w / 2 - 0.025), BENCH_TOP + 0.7, 0));
-      g.add(box(f.w, 0.35, f.d, mat("#dfe3e6"), 0, BENCH_TOP + 1.57, 0));
-      const sash = box(f.w - 0.1, 0.7, 0.02, new THREE.MeshStandardMaterial({ color: "#cfe8ff", transparent: true, opacity: 0.25, depthWrite: false }), 0, BENCH_TOP + 0.85, f.d / 2 - 0.03);
-      g.add(sash);
-      const s = sign("FUME CUPBOARD", 0.9, 0.16, "#2d3e4c");
-      s.position.set(0, BENCH_TOP + 1.57, f.d / 2 + 0.01);
-      g.add(s);
-      g.userData.info = "fume";
+    // Fume cupboards: the furniture builds them; their tap targets keep userData.info = "fume"
+    for (const g of this.furniture.fumeTargets) {
       this.infoObjs.push(g);
       this.targets.push(g);
-      this.group.add(g);
     }
 
-    // Write-up desks along the front wall
-    for (const d of DESKS) {
-      this.group.add(box(d.w, 0.04, d.d, mat("#c9a272"), d.cx, 0.74, d.cz));
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) this.group.add(box(0.04, 0.72, 0.04, mat("#6b7680"), d.cx + sx * (d.w / 2 - 0.05), 0.36, d.cz + sz * (d.d / 2 - 0.05)));
-    }
+    // Write-up desks along the front wall (built by the furniture module)
     const nb = new THREE.Group();
     nb.add(box(0.42, 0.012, 0.3, mat("#f8f6ef"), 0, 0.766, 0));
     nb.add(box(0.02, 0.014, 0.3, mat("#2f7fe0"), 0, 0.768, 0));

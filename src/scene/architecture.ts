@@ -438,17 +438,17 @@ function worldUV(g: THREE.BufferGeometry, scale: number) {
 }
 
 /** Collects geometry by material, then merges each material's pieces into one mesh. */
-class Batch {
-  private parts = new Map<ArchKey, THREE.BufferGeometry[]>();
+export class Batch<K extends string = ArchKey> {
+  private parts = new Map<K, THREE.BufferGeometry[]>();
 
-  add(key: ArchKey, g: THREE.BufferGeometry) {
+  add(key: K, g: THREE.BufferGeometry) {
     const list = this.parts.get(key) ?? [];
     list.push(g);
     this.parts.set(key, list);
   }
 
   /** An axis-aligned box from its two corners. */
-  box(key: ArchKey, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) {
+  box(key: K, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) {
     const w = Math.abs(x1 - x0);
     const h = Math.abs(y1 - y0);
     const d = Math.abs(z1 - z0);
@@ -459,7 +459,7 @@ class Batch {
   }
 
   /** A flat rectangle facing down (a ceiling element), centred at (x, y, z). */
-  down(key: ArchKey, x: number, y: number, z: number, w: number, d: number, rotY = 0) {
+  down(key: K, x: number, y: number, z: number, w: number, d: number, rotY = 0) {
     const g = new THREE.PlaneGeometry(w, d);
     g.rotateX(Math.PI / 2);
     if (rotY) g.rotateY(rotY);
@@ -468,7 +468,7 @@ class Batch {
   }
 
   /** A flat rectangle on a wall, facing along +x, −x, +z or −z. */
-  onWall(key: ArchKey, face: "+x" | "-x" | "+z" | "-z", x: number, y: number, z: number, w: number, h: number) {
+  onWall(key: K, face: "+x" | "-x" | "+z" | "-z", x: number, y: number, z: number, w: number, h: number) {
     const g = new THREE.PlaneGeometry(w, h);
     g.rotateY({ "+z": 0, "-z": Math.PI, "+x": Math.PI / 2, "-x": -Math.PI / 2 }[face]);
     g.translate(x, y, z);
@@ -476,13 +476,13 @@ class Batch {
   }
 
   /** A vertical cylinder (rods, pipes, sprinkler heads). */
-  cyl(key: ArchKey, x: number, z: number, y0: number, y1: number, r: number, seg = 8) {
+  cyl(key: K, x: number, z: number, y0: number, y1: number, r: number, seg = 8) {
     const g = new THREE.CylinderGeometry(r, r, y1 - y0, seg);
     g.translate(x, (y0 + y1) / 2, z);
     this.add(key, g);
   }
 
-  build(mats: Record<ArchKey, THREE.Material>, into: THREE.Group, name: string) {
+  build(mats: Record<K, THREE.Material>, into: THREE.Group, name: string) {
     for (const [key, list] of this.parts) {
       const scale = UV_SCALE[key];
       if (scale) for (const g of list) worldUV(g, scale);
@@ -1185,6 +1185,8 @@ export function buildBuilding(): Building {
  * Sky, horizon haze and reflections for the building. Glass, metal and the epoxy floors reflect
  * a small studio-like environment; the rest of the scene (the bench, the apparatus) is unchanged.
  */
+export { canvasTex, rng };
+
 export function decorateScene(scene: THREE.Scene, renderer: THREE.WebGLRenderer, building: Building) {
   scene.background = skyTexture();
   // The fog starts beyond the far end of the building, so it only softens the horizon outside.
