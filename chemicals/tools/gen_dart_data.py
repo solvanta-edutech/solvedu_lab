@@ -54,6 +54,7 @@ def stock_items() -> str:
         kind = {"liquid": "ItemKind.liquid", "solid": "ItemKind.solid", "indicator": "ItemKind.indicator"}[i["kind"]]
         lines = ["  LabItem(", f"    id: {s(i['id'])},", f"    chemId: {s(i['chemId'])},", f"    name: {s(i['name'])},",
                  f"    formula: {s(i['formula'])},", f"    label: {s(i['label'])},", f"    kind: {kind},",
+                 *([f"    form: {s(i['form'])},"] if i.get("form") else []),  # particle form (sodium pieces, MnO2 powder)
                  f"    volumeMl: {num(i['dispense']['volumeMl'])},", f"    adds: {smap(i['dispense']['adds'])},",
                  f"    color: {colour(i['color'])},"]
         h = hazard_line(INV[i["chemId"]])
