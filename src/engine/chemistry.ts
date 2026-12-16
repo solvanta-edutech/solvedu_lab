@@ -7,8 +7,8 @@ import type { EventMeta, Item, Observation, ParticleForm, Reaction, ReactionData
 import { classifyPair } from "./rules";
 import sepJson from "../data/separation.json";
 import instJson from "../data/instruments.json";
+import { boilingPointC, roomKPa, roomTempC, STANDARD_KPA } from "./room";
 
-const ROOM_TEMP_C = 25;
 const WATER_HEAT_CAPACITY = 4.18; // J / (g K)
 const EPS = 1e-9;
 
@@ -22,7 +22,7 @@ export function createVessel(capacityMl = 250): Vessel {
   return {
     capacityMl,
     volumeMl: 0,
-    tempC: ROOM_TEMP_C,
+    tempC: roomTempC(),
     species: {},
     indicators: [],
     gasRate: {},
@@ -106,7 +106,7 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, op
   // Mix temperatures (added liquid is at room temperature).
   if (addVol > 0) {
     const total = v.volumeMl + addVol;
-    v.tempC = v.volumeMl > 0 ? (v.tempC * v.volumeMl + ROOM_TEMP_C * addVol) / total : ROOM_TEMP_C;
+    v.tempC = v.volumeMl > 0 ? (v.tempC * v.volumeMl + roomTempC() * addVol) / total : roomTempC();
     v.volumeMl = total;
   }
 
@@ -268,7 +268,7 @@ export function pressureAtm(v: Vessel): number | undefined {
   const n = Object.values(v.headGas).reduce((a, b) => a + b, 0);
   const headMl = Math.max(v.capacityMl - v.volumeMl, 1); // never divide by a full vessel
   const pPa = (n * GAS_R * (v.tempC + 273.15)) / (headMl * 1e-6);
-  return 1 + pPa / ATM_PA;
+  return roomKPa() / STANDARD_KPA + pPa / ATM_PA; // the room air sealed in, plus the trapped gas
 }
 
 /** Stopper the vessel: gases given off can no longer escape. */
@@ -325,7 +325,6 @@ function aqueousConcProduct(v: Vessel, r: Reaction) {
 
 const GAS_R = 8.314; // J/(mol K)
 const ATM_PA = 101325; // Pa in one atmosphere
-const BOIL_C = 100;
 const LATENT_J_PER_G = 2260; // water, at 100 °C
 
 /** Arrhenius factor from 25 °C: exp(−Ea/R · (1/T − 1/298.15)). */
@@ -384,8 +383,9 @@ export function heatStep(v: Vessel, dt: number, t: number) {
     v.tempC += (v.bathC - v.tempC) * (1 - Math.exp(-dt / tau));
   } else {
     // Newton cooling back towards room temperature (a water bath sets the temperature instead).
-    v.tempC += (ROOM_TEMP_C - v.tempC) * (1 - Math.exp(-dt / 180));
+    v.tempC += (roomTempC() - v.tempC) * (1 - Math.exp(-dt / 180));
   }
+  const BOIL_C = boilingPointC(); // 100 °C at sea level, lower where the air pressure is lower
   if (v.tempC > BOIL_C) {
     const excessJ = (v.tempC - BOIL_C) * heatCap;
     v.volumeMl = Math.max(0, v.volumeMl - excessJ / LATENT_J_PER_G);
@@ -519,7 +519,7 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
   } else v.eqPH = undefined;
 
   if (hasLiquid) heatStep(v, dt, t);
-  else v.tempC += (ROOM_TEMP_C - v.tempC) * (1 - Math.exp(-dt / 180));
+  else v.tempC += (roomTempC() - v.tempC) * (1 - Math.exp(-dt / 180));
 
   // Stage 4: a stoppered vessel traps the gas given off this tick and may pop its stopper.
   if (v.sealed) pressureStep(v, dt, t);

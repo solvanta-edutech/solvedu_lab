@@ -12,6 +12,7 @@ import instJson from "../data/instruments.json";
 import reactionsJson from "../data/reactions.json";
 import { settleTau } from "./chemistry";
 import { ruleBasis } from "./rules";
+import { boilingPointC, roomKPa } from "./room";
 import type { Observation, ReactionData, Vessel } from "./types";
 
 /** Stage 4 bench limits (burst pressure, pour splash, hot handling) — same data the engine uses. */
@@ -110,7 +111,9 @@ export function explain(o: Observation, data: ReactionData = dataDefault): strin
       return "Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies.";
     case "observation":
       if (o.ruleId === "law.boiling")
-        return "At 100 °C water's vapour pressure equals the air pressure; extra heat boils water away and leaves the dissolved substances behind.";
+        return boilingPointC() === 100
+          ? "At 100 °C water's vapour pressure equals the air pressure; extra heat boils water away and leaves the dissolved substances behind."
+          : `At ${boilingPointC().toFixed(1)} °C water's vapour pressure equals the room's air pressure (${roomKPa().toFixed(1)} kPa, lower than at sea level, where water boils at 100 °C); extra heat boils water away and leaves the dissolved substances behind.`;
       if (o.ruleId === "law.carbonate-equilibrium")
         return "Dissolved carbon dioxide is in equilibrium with the carbonate system; once the solution is saturated the excess escapes as gas.";
       return o.text;

@@ -19,9 +19,9 @@
  * joins this one and the excess rushes out.
  */
 import type { Species, Vessel } from "./types";
+import { roomKPa } from "./room";
 
 const R = 8.314; // J/(mol K)
-const P0 = 101325; // Pa
 /** Mole fraction of oxygen in dry air. */
 export const AIR_O2 = 0.2095;
 /** Below this many moles a gas has mixed away. */
@@ -45,7 +45,7 @@ export function headspaceMl(v: Vessel): number {
 
 /** Moles of gas that fill the space above the liquid at room pressure. */
 export function fullMol(v: Vessel): number {
-  return (P0 * headspaceMl(v) * 1e-6) / (R * (v.tempC + 273.15));
+  return (roomKPa() * 1000 * headspaceMl(v) * 1e-6) / (R * (v.tempC + 273.15)); // the room's air pressure
 }
 
 /** If more gas is above the liquid than the space holds at room pressure, the excess goes out of the mouth. */

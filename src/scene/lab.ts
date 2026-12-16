@@ -27,6 +27,8 @@ const INFO_NAMES: Record<InfoKey, string> = {
   marker: "Marker pen",
   shards: "Broken glass",
   waste: "Chemical waste container",
+  aircon: "Air conditioner",
+  weather: "Room thermometer and barometer",
 };
 /** How far you can reach while walking (metres from the eye). */
 const REACH = 2.4;
@@ -126,6 +128,8 @@ interface PourAnim {
 }
 
 export type SolidTool = "spatula" | "forceps";
+/** Apparatus that can be slid to a new place on the bench. */
+export type MovableKit = "hotplate" | "burner" | "bath";
 /** Where a held vessel can be emptied: down the sink, or into the chemical-waste container. */
 export type Drain = "sink" | "waste";
 /** Anything a held vessel can be poured into. */
@@ -384,6 +388,10 @@ export class LabScene {
   private ixTick = 0;
   private readonly finePointer = window.matchMedia("(pointer: fine)").matches;
   private beakerTarget = BEAKER_POS.clone();
+  /** Where the beaker stands when it is on the bench: wherever it was last set down. */
+  private beakerHome = BEAKER_POS.clone();
+  /** Where the hot plate stands when nothing is clamped over it: wherever it was last slid to. */
+  private hotplateHome = HOTPLATE_PARK.clone();
   /** pH and conductivity probes dipped into the working vessel. */
   private probes: { ph: THREE.Group; cond: THREE.Group } = { ph: new THREE.Group(), cond: new THREE.Group() };
   onBuretteTap: () => void = () => {};
@@ -414,6 +422,15 @@ export class LabScene {
   private downAt = { x: 0, y: 0 };
   private ring!: THREE.Mesh;
   private infoObjs: THREE.Object3D[] = [];
+  /** Stage 7: the wall air conditioner and the room thermometer/barometer beside it. */
+  private aircon!: THREE.Group;
+  private acScreen!: { tex: THREE.CanvasTexture; g: CanvasRenderingContext2D };
+  private acLamp!: THREE.MeshBasicMaterial;
+  private acVanes!: THREE.Mesh;
+  private acOn = false;
+  private weather!: THREE.Group;
+  private weatherScreen!: { tex: THREE.CanvasTexture; g: CanvasRenderingContext2D };
+  private weatherKey = "";
   private burner = new THREE.Group();
   /** Camera move in progress (label close-up or back to the bench view). */
   private camTween: { from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3]; t: number } | null = null;
@@ -620,6 +637,7 @@ export class LabScene {
     const poster = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.92), new THREE.MeshBasicMaterial({ map: posterTex }));
     poster.position.set(2.95, 1.67, -1.84);
     this.root.add(poster);
+    this.buildRoomKit();
 
     const firstAid = new THREE.Mesh(
       new THREE.BoxGeometry(0.42, 0.42, 0.12),
@@ -1108,8 +1126,8 @@ export class LabScene {
         target = this.toWorld(0, 0.9, -0.7);
         break;
       case "glassware":
-        pos = this.toWorld(BEAKER_POS.x - 0.35, 1.75, BEAKER_POS.z + 3.15);
-        target = this.toWorld(BEAKER_POS.x, 0.52, BEAKER_POS.z + 0.1);
+        pos = this.toWorld(this.beakerTarget.x - 0.35, 1.75, this.beakerTarget.z + 3.15);
+        target = this.toWorld(this.beakerTarget.x, 0.52, this.beakerTarget.z + 0.1);
         break;
       case "overhead":
         pos = this.toWorld(0.05, 5.2, 0.45);
@@ -1290,32 +1308,36 @@ export class LabScene {
     this.hotplate.visible = k.hotplate;
     this.tripod.visible = k.tripod;
     this.bath.visible = k.bath;
-    if (!this.hotplate.userData.placed) this.hotplate.position.copy(HOTPLATE_PARK); // parked, front-left of the beaker
+    if (!this.hotplate.userData.placed) this.hotplate.position.copy(this.hotplateHome); // where it was last slid to
   }
 
   /** Stand a vessel on the bench, the hot plate, the tripod (beaker only) or in the water bath. */
   setPlace(id: "beaker" | "flask", place: Place) {
     this.placeOf[id] = place;
     const lift = HOTPLATE_H / S;
-    if (place === "hotplate") {
-      const at = id === "beaker" ? BEAKER_POS : RIG_POS;
-      this.hotplate.position.set(at.x, 0, at.z);
+    // The flask stays clamped under the burette, so the hot plate is slid under the clamp for it.
+    // The beaker is carried to the hot plate wherever the hot plate stands.
+    if (this.placeOf.flask === "hotplate") {
+      this.hotplate.position.set(RIG_POS.x, 0, RIG_POS.z);
       this.hotplate.userData.placed = true;
-    } else if (this.placeOf.beaker !== "hotplate" && this.placeOf.flask !== "hotplate") {
+    } else {
       this.hotplate.userData.placed = false;
-      this.hotplate.position.copy(HOTPLATE_PARK);
+      this.hotplate.position.copy(this.hotplateHome);
     }
     if (id === "beaker") {
+      const hp = this.hotplateHome;
+      const bu = this.burner.position;
+      const ba = this.bath.position;
       this.beakerTarget =
         place === "hotplate"
-          ? new THREE.Vector3(BEAKER_POS.x, lift, BEAKER_POS.z)
+          ? new THREE.Vector3(hp.x, lift, hp.z)
           : place === "tripod"
-            ? new THREE.Vector3(this.burner.position.x, 0.215 * 1.05 / S, this.burner.position.z)
+            ? new THREE.Vector3(bu.x, 0.215 * 1.05 / S, bu.z)
             : place === "bath"
-              ? new THREE.Vector3(BATH_POS.x, BATH_FLOOR / S, BATH_POS.z)
-              : BEAKER_POS.clone();
+              ? new THREE.Vector3(ba.x, BATH_FLOOR / S, ba.z)
+              : this.beakerHome.clone();
     } else {
-      if (place === "bath") this.rig.place("away", 0, BATH_POS.clone().sub(RIG_POS).multiplyScalar(S).setY(BATH_FLOOR));
+      if (place === "bath") this.rig.place("away", 0, this.bath.position.clone().sub(RIG_POS).multiplyScalar(S).setY(BATH_FLOOR));
       else this.rig.place("rig", place === "hotplate" ? HOTPLATE_H : 0);
     }
     // Keep the working vessel in view
@@ -1822,7 +1844,7 @@ export class LabScene {
         this.splintDrag = null;
         return; // a tap: the pot tells you what it is
       }
-      e.stopImmediatePropagation();
+      this.endDragUp(e);
       if (d.target && (this.splintState === "lit" || this.splintState === "glowing")) {
         const r = this.onSplintTest(d.target, this.splintState, d.depth);
         if (r) {
@@ -2096,7 +2118,7 @@ export class LabScene {
       this.hoverFocus = null;
       if (this.mode === "bench") this.controls.enabled = true;
       if (!d.moved) return; // a tap: the marker says what it is
-      e.stopImmediatePropagation();
+      this.endDragUp(e);
       const target = d.target;
       this.marker.position.copy(this.markerRest());
       this.marker.rotation.set(0, 0, 0);
@@ -2347,7 +2369,7 @@ export class LabScene {
     }, { capture: true });
     el.addEventListener("pointerup", (e) => {
       if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8) {
-        e.stopImmediatePropagation();
+        this.endDragUp(e);
         this.onShardsTap(down.id);
       }
       down = null;
@@ -2387,6 +2409,9 @@ export class LabScene {
     releasing: number; // > 0 while it is being set back down
     releaseFrom?: { pos: THREE.Vector3; tilt: number };
     offBench?: boolean; // carried out past the bench's edge: let go and it falls
+    /** Over a place it can be stood (a heater, a clear spot on the bench), or a reason it can't. */
+    setDown?: { place: Place; at: THREE.Vector3 } | { blocked: string } | null;
+    obstacles?: THREE.Box3[];
     falling?: { vel: THREE.Vector3; spin: THREE.Vector3 };
   } | null = null;
   private clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
@@ -2461,9 +2486,12 @@ export class LabScene {
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hitPt = new THREE.Vector3();
     el.addEventListener("pointerdown", (e) => {
-      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag || this.vesselDrag) return;
+      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag || this.vesselDrag || this.kitDrag) return;
       const hit = this.pick(e);
-      const t = hit && this.targetOf(hit);
+      let t = hit && this.targetOf(hit);
+      // A press on a heater with a vessel standing on it picks up the vessel, as a hand would.
+      const standing = hit && this.vesselStandingOn(hit);
+      if (standing) t = { kind: "vessel", id: standing };
       if (!t || t.kind !== "vessel" || this.canHold(t)) return;
       const obj = this.liftObject(t.id);
       if (!obj || !shown(obj)) return;
@@ -2492,7 +2520,14 @@ export class LabScene {
       // Is it over another vessel's mouth? Once over one, it stays there while you tip it
       // (sliding up and down is the tipping); move well away sideways to leave.
       let best: PourTarget | null = null;
-      const candidates: PourTarget[] = [...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((id) => id !== d.id && this.canPourInto(id)), "sink", "waste"];
+      // Where on the bench the pointer is: a heater right under it wins over a vessel's mouth
+      // nearby, so the beaker can be stood on a hot plate parked beside the test-tube rack.
+      const ground = this.groundPoint(e, plane, hitPt);
+      const overHeater = !d.target && ground ? this.setDownAt(d, ground) : null;
+      const heaterUnder = !!overHeater && "place" in overHeater && overHeater.place !== "bench";
+      // An empty vessel is being moved, not poured: no pour targets for it.
+      const empty = !(this.vesselVolume(d.id) > 0.05) && !this.vesselHasSolids(d.id);
+      const candidates: PourTarget[] = empty ? [] : [...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((id) => id !== d.id && this.canPourInto(id)), "sink", "waste"];
       if (d.target) {
         // Over a vessel already: sliding up and down tips, so follow whichever mouth is nearest
         // sideways (the tubes in the rack stand close together); move well away to leave.
@@ -2508,7 +2543,7 @@ export class LabScene {
         }
       }
       if (!best) {
-        let bestD = 120;
+        let bestD = heaterUnder ? 45 : 120;
         for (const id of candidates) {
           const at = this.targetScreen(id);
           if (!at) continue;
@@ -2529,21 +2564,35 @@ export class LabScene {
       d.lastY = e.clientY;
       if (!best) {
         // Carried at pouring height over the bench, under the pointer.
-        const benchWorld = this.root.localToWorld(new THREE.Vector3(0, this.beaker.position.y, 0));
-        plane.constant = -benchWorld.y;
-        this.ray(e);
-        if (this.raycaster.ray.intersectPlane(plane, hitPt)) {
-          const p = this.root.worldToLocal(hitPt.clone());
+        if (ground) {
+          const p = ground.clone();
           d.offBench = p.x < BENCH_MIN.x || p.x > BENCH_MAX.x || p.z < BENCH_MIN.z || p.z > BENCH_MAX.z;
           // Past the edge you can only reach so far: an arm's length out from the bench.
           const reach = 0.7;
           p.x = Math.min(BENCH_MAX.x + reach, Math.max(BENCH_MIN.x - reach, p.x));
           p.z = Math.min(BENCH_MAX.z + reach, Math.max(BENCH_MIN.z - reach, p.z));
-          d.carry.set(p.x, this.beaker.position.y + 0.45, p.z);
+          // Held a hand's height above where it rested (not above where it is now, or it would climb).
+          d.carry.set(p.x, (d.id === "beaker" ? d.homePos.y : 0) + 0.45, p.z);
+          d.setDown = d.offBench ? null : this.setDownAt(d, p);
         }
-      } else d.offBench = false;
+      } else {
+        d.offBench = false;
+        d.setDown = null;
+      }
+      const sd = d.setDown;
       this.hoverFocus = !best && d.offBench
         ? { id: `drop-${d.id}`, obj: d.obj, key: "Careful", name: this.vesselName(d.id), verb: "Past the edge of the bench: let go here and it falls", run: () => {} }
+        : !best && sd && "place" in sd
+        ? {
+            id: `set-${d.id}-${sd.place}`,
+            obj: sd.place === "hotplate" ? this.hotplate : sd.place === "tripod" ? this.tripod : sd.place === "bath" ? this.bath : d.obj,
+            key: "Set down",
+            name: sd.place === "hotplate" ? "Hot plate" : sd.place === "tripod" ? "Tripod and gauze" : sd.place === "bath" ? "Water bath" : d.id === "flask" ? "Under the burette" : "Bench",
+            verb: `Let go to stand the ${this.vesselName(d.id).toLowerCase()} here`,
+            run: () => {},
+          }
+        : !best && sd && "blocked" in sd
+        ? { id: `noroom-${d.id}`, obj: d.obj, key: "No room", name: this.vesselName(d.id), verb: sd.blocked, run: () => {} }
         : best
         ? {
             id: `pour-${best}`,
@@ -2575,11 +2624,13 @@ export class LabScene {
         this.vesselDrag = null;
         return; // a tap: leave it to the tap handler
       }
-      e.stopImmediatePropagation();
+      this.endDragUp(e);
       this.flushVesselPour(d);
       for (const to of d.pouredInto) this.onVesselPourEnd(d.id, to);
       d.releasing = 0.0001;
       d.releaseFrom = { pos: d.obj.position.clone(), tilt: d.tilt };
+      const sd = d.setDown;
+      if (!d.target && !d.offBench && sd && "place" in sd && (d.id === "beaker" || d.id === "flask") && this.trySetDown(d, sd)) return;
       if (!d.target && d.offBench) {
         // Let go of in mid-air past the bench: it falls.
         d.falling = { vel: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.4, 0.5), spin: new THREE.Vector3(3 + Math.random() * 3, Math.random() * 2, 2 + Math.random() * 3) };
@@ -2588,6 +2639,302 @@ export class LabScene {
     };
     el.addEventListener("pointerup", finish, { capture: true });
     el.addEventListener("pointercancel", finish);
+  }
+
+  /* ---------- Stage 7: carrying glassware to a new place, sliding the heaters along the bench ---------- */
+
+  /** A carried beaker or flask can be stood here: where it would go, or why there is no room. */
+  onVesselSetDown: (id: "beaker" | "flask", place: Place) => boolean = () => false;
+  /** Main says whether a vessel holds any solid (an empty-looking vessel with solids can still be tipped out). */
+  vesselHasSolids: (id: VesselId) => boolean = () => false;
+  /** Main says whether a heater may be moved now (null) or why not. */
+  canMoveKit: (kit: MovableKit) => string | null = () => null;
+  onKitMoved: (kit: MovableKit, at: { x: number; z: number }) => void = () => {};
+  onKitRefused: (message: string) => void = () => {};
+  private kitDrag: { kit: MovableKit; obj: THREE.Object3D; from: THREE.Vector3; downX: number; downY: number; moved: boolean; ok: boolean; obstacles: THREE.Box3[] } | null = null;
+  private kitReturn: { obj: THREE.Object3D; to: THREE.Vector3; t: number; from: THREE.Vector3 } | null = null;
+
+  private kitObject(kit: MovableKit): THREE.Object3D {
+    return kit === "hotplate" ? this.hotplate : kit === "burner" ? this.burner : this.bath;
+  }
+
+  /** Footprint radius (bench units) of a vessel or a piece of kit standing on the bench. */
+  private footprint(what: VesselId | MovableKit): number {
+    if (what === "hotplate") return 0.52;
+    if (what === "burner") return this.tripod.visible ? 0.5 : 0.24;
+    if (what === "bath") return 0.78;
+    return what === "beaker" ? BEAKER_R + 0.05 : 0.3;
+  }
+
+  /**
+   * Everything standing on the bench top, as boxes in bench units: bottles, apparatus, the rack,
+   * the sink and so on. Walls, the bench itself and flat markings are left out.
+   */
+  private benchObstacles(ignore: THREE.Object3D[]): THREE.Box3[] {
+    const skip = new Set<THREE.Object3D>([...ignore, this.activeRing, this.ring, this.stream, this.probes.ph, this.probes.cond]);
+    if (this.tripod.visible && ignore.includes(this.burner)) skip.add(this.tripod);
+    const out: THREE.Box3[] = [];
+    const inv = this.root.matrixWorld.clone().invert();
+    for (const o of this.root.children) {
+      if (skip.has(o) || !o.visible || !(o.layers.mask & 1)) continue;
+      const box = new THREE.Box3().setFromObject(o);
+      if (box.isEmpty()) continue;
+      box.applyMatrix4(inv);
+      const size = box.getSize(new THREE.Vector3());
+      if (box.min.y < -0.08 || box.min.y > 0.35 || size.y < 0.03 || size.x > 3 || size.z > 3) continue;
+      out.push(box);
+    }
+    return out;
+  }
+
+  /** Is a circle of radius r at p clear of the obstacles and inside the bench top? */
+  private clearSpot(p: THREE.Vector3, r: number, obstacles: THREE.Box3[]): string | null {
+    if (p.x - r < BENCH_MIN.x || p.x + r > BENCH_MAX.x || p.z - r < BENCH_MIN.z || p.z + r > BENCH_MAX.z - 0.02) return "Too close to the edge of the bench: let go and it goes back";
+    for (const b of obstacles) {
+      const cx = Math.max(b.min.x, Math.min(p.x, b.max.x));
+      const cz = Math.max(b.min.z, Math.min(p.z, b.max.z));
+      if (Math.hypot(p.x - cx, p.z - cz) < r) return "No room here: something is in the way. Let go and it goes back";
+    }
+    return null;
+  }
+
+  /** The point on the bench top (bench units) under the pointer, or null. */
+  private groundPoint(e: PointerEvent, plane: THREE.Plane, hitPt: THREE.Vector3): THREE.Vector3 | null {
+    plane.normal.set(0, 1, 0);
+    plane.constant = -this.root.localToWorld(new THREE.Vector3(0, 0, 0)).y;
+    this.ray(e);
+    if (!this.raycaster.ray.intersectPlane(plane, hitPt)) return null;
+    return this.root.worldToLocal(hitPt.clone()).setY(0);
+  }
+
+  /** The vessel standing on (or in) a heater, if the object is one. */
+  private vesselStandingOn(o: THREE.Object3D): "beaker" | "flask" | null {
+    const place: Place | null = o === this.hotplate ? "hotplate" : o === this.tripod ? "tripod" : o === this.bath ? "bath" : null;
+    if (!place) return null;
+    return this.placeOf.beaker === place ? "beaker" : this.placeOf.flask === place ? "flask" : null;
+  }
+
+  /** Where a carried beaker or flask would go if it were let go of at p (bench units). */
+  private setDownAt(d: NonNullable<typeof this.vesselDrag>, p: THREE.Vector3): { place: Place; at: THREE.Vector3 } | { blocked: string } | null {
+    if (d.id !== "beaker" && d.id !== "flask") return null;
+    const near = (o: THREE.Object3D, r: number) => o.visible && Math.hypot(p.x - o.position.x, p.z - o.position.z) < r;
+    const flaskOnHot = this.placeOf.flask === "hotplate";
+    if (near(this.hotplate, 0.6) && !(d.id === "beaker" && flaskOnHot)) return { place: "hotplate", at: this.hotplate.position.clone() };
+    if (d.id === "beaker" && near(this.tripod, 0.55)) return { place: "tripod", at: this.burner.position.clone() };
+    if (near(this.bath, 0.75)) return { place: "bath", at: this.bath.position.clone() };
+    if (d.id === "flask") {
+      // The flask belongs in the clamp under the burette.
+      return Math.hypot(p.x - RIG_POS.x, p.z - RIG_POS.z) < 0.7 ? { place: "bench", at: RIG_POS.clone() } : null;
+    }
+    d.obstacles ??= this.benchObstacles([this.beaker]);
+    const at = new THREE.Vector3(p.x, 0, p.z);
+    const why = this.clearSpot(at, this.footprint("beaker"), d.obstacles);
+    return why ? { blocked: why } : { place: "bench", at };
+  }
+
+  /** Stand the carried vessel where it was let go of; false if main refused (it then goes back). */
+  private trySetDown(d: NonNullable<typeof this.vesselDrag>, sd: { place: Place; at: THREE.Vector3 }): boolean {
+    const id = d.id as "beaker" | "flask";
+    const prevHome = this.beakerHome.clone();
+    if (id === "beaker" && sd.place === "bench") this.beakerHome.set(sd.at.x, 0, sd.at.z);
+    if (!this.onVesselSetDown(id, sd.place)) {
+      this.beakerHome.copy(prevHome);
+      return false;
+    }
+    // Let go: it settles onto its new place from where the hand held it.
+    this.setHeld(id, false);
+    this.vesselDrag = null;
+    this.stream.visible = false;
+    return true;
+  }
+
+  /** Slide the hot plate, the Bunsen burner (with its tripod) or the water bath along the bench. */
+  private bindKitDrag(el: HTMLCanvasElement) {
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hitPt = new THREE.Vector3();
+    el.addEventListener("pointerdown", (e) => {
+      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag || this.vesselDrag || this.kitDrag) return;
+      const hit = this.pick(e);
+      if (!hit) return;
+      let o: THREE.Object3D | null = hit;
+      while (o && o !== this.hotplate && o !== this.burner && o !== this.bath && o !== this.tripod) o = o.parent;
+      if (!o) return;
+      const kit: MovableKit = o === this.hotplate ? "hotplate" : o === this.bath ? "bath" : "burner";
+      const obj = this.kitObject(kit);
+      this.kitDrag = { kit, obj, from: obj.position.clone(), downX: e.clientX, downY: e.clientY, moved: false, ok: true, obstacles: [] };
+      this.controls.enabled = false;
+    });
+    el.addEventListener("pointermove", (e) => {
+      const d = this.kitDrag;
+      if (!d) return;
+      if (!d.moved) {
+        if (Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 10) return;
+        const why = this.canMoveKit(d.kit);
+        if (why) {
+          this.kitDrag = null;
+          if (this.mode === "bench") this.controls.enabled = true;
+          this.onKitRefused(why);
+          return;
+        }
+        d.moved = true;
+        d.obstacles = this.benchObstacles([d.obj, ...(d.kit === "burner" ? [this.tripod] : [])]);
+      }
+      plane.constant = -this.root.localToWorld(new THREE.Vector3()).y;
+      this.ray(e);
+      if (!this.raycaster.ray.intersectPlane(plane, hitPt)) return;
+      const p = this.root.worldToLocal(hitPt.clone()).setY(0);
+      const r = this.footprint(d.kit);
+      p.x = Math.min(BENCH_MAX.x - r, Math.max(BENCH_MIN.x + r, p.x));
+      p.z = Math.min(BENCH_MAX.z - r - 0.02, Math.max(BENCH_MIN.z + r, p.z));
+      d.obj.position.set(p.x, 0, p.z);
+      if (d.kit === "burner") this.tripod.position.copy(this.burner.position);
+      const why = this.clearSpot(p, r, d.obstacles);
+      d.ok = !why;
+      const name = d.kit === "hotplate" ? "Hot plate" : d.kit === "burner" ? "Bunsen burner" : "Water bath";
+      this.hoverFocus = why
+        ? { id: `kit-no-${d.kit}`, obj: d.obj, key: "No room", name, verb: why, run: () => {} }
+        : { id: `kit-${d.kit}`, obj: d.obj, key: "Move", name, verb: "Let go to put it down here", run: () => {} };
+      el.style.cursor = "grabbing";
+    });
+    const finish = (e: PointerEvent) => {
+      const d = this.kitDrag;
+      if (!d) return;
+      this.kitDrag = null;
+      if (this.mode === "bench") this.controls.enabled = true;
+      if (!d.moved) return; // a tap: leave it to the tap handler
+      this.endDragUp(e);
+      this.hoverFocus = null;
+      if (this.mode === "bench") this.controls.enabled = true;
+      if (!d.ok) {
+        this.kitReturn = { obj: d.obj, from: d.obj.position.clone(), to: d.from, t: 0 };
+        return;
+      }
+      if (d.kit === "hotplate") this.hotplateHome.copy(d.obj.position);
+      this.onKitMoved(d.kit, { x: d.obj.position.x, z: d.obj.position.z });
+    };
+    el.addEventListener("pointerup", finish, { capture: true });
+    el.addEventListener("pointercancel", finish);
+  }
+
+  /** A heater let go of where there is no room slides back to where it was. */
+  private stepKitReturn(dt: number) {
+    const k = this.kitReturn;
+    if (!k) return;
+    k.t = Math.min(1, k.t + dt / 0.35);
+    const e = k.t * k.t * (3 - 2 * k.t);
+    k.obj.position.lerpVectors(k.from, k.to, e);
+    if (k.obj === this.burner) this.tripod.position.copy(this.burner.position);
+    if (k.t >= 1) this.kitReturn = null;
+  }
+
+  /** A wall-mounted split air conditioner, high on the back wall, and a room thermometer/barometer. */
+  private buildRoomKit() {
+    const screen = (w: number, h: number) => {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return { tex, g: c.getContext("2d")! };
+    };
+    // Air conditioner: a white casing with a louvre and a small display.
+    const ac = new THREE.Group();
+    const white = new THREE.MeshStandardMaterial({ color: "#f4f6f7", roughness: 0.45 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.27, 0.2), white);
+    const lip = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.92, 24, 1, false, Math.PI, Math.PI / 2), white);
+    lip.rotation.z = Math.PI / 2;
+    lip.position.set(0, -0.035, 0.0);
+    this.acVanes = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.012, 0.07), new THREE.MeshStandardMaterial({ color: "#d9dee2", roughness: 0.5 }));
+    this.acVanes.position.set(0, -0.125, 0.085);
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.04, 0.01), new THREE.MeshStandardMaterial({ color: "#59636b", roughness: 0.7 }));
+    slot.position.set(0, -0.112, 0.1);
+    this.acScreen = screen(128, 64);
+    const disp = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.06), new THREE.MeshBasicMaterial({ map: this.acScreen.tex }));
+    disp.position.set(0.3, 0.035, 0.101);
+    this.acLamp = new THREE.MeshBasicMaterial({ color: "#7a8288" });
+    const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.009, 12), this.acLamp);
+    lamp.position.set(0.39, 0.035, 0.102);
+    const brand = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.025), new THREE.MeshBasicMaterial({ map: canvasTexture(256, 40, (g) => {
+      g.fillStyle = "#f4f6f7";
+      g.fillRect(0, 0, 256, 40);
+      g.fillStyle = "#8d979e";
+      g.font = "600 26px system-ui, sans-serif";
+      g.textAlign = "center";
+      g.fillText("COOLAIR", 128, 29);
+    }) }));
+    brand.position.set(-0.3, 0.04, 0.101);
+    ac.add(body, lip, this.acVanes, slot, disp, lamp, brand);
+    ac.position.set(-1.62, 2.38, -1.76);
+    ac.traverse((o) => (o.userData.info = "aircon"));
+    this.root.add(ac);
+    this.aircon = ac;
+    // Room thermometer and barometer: a small wall display with three lines.
+    const wx = new THREE.Group();
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.48, 0.04), new THREE.MeshStandardMaterial({ color: "#2f3a43", roughness: 0.5 }));
+    this.weatherScreen = screen(512, 372);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.42), new THREE.MeshBasicMaterial({ map: this.weatherScreen.tex }));
+    face.position.z = 0.021;
+    wx.add(frame, face);
+    wx.position.set(1.66, 2.25, -1.715); // beside the periodic table, above the shelf
+    wx.traverse((o) => (o.userData.info = "weather"));
+    this.root.add(wx);
+    this.weather = wx;
+    this.setRoomDisplay({ tempC: 25, kPa: 101.325, boilC: 100, acSetC: null, place: "Sea level" });
+  }
+
+  /** Show the room's conditions on the wall display and the air conditioner. */
+  setRoomDisplay(r: { tempC: number; kPa: number; boilC: number; acSetC: number | null; place: string }) {
+    const key = `${r.tempC.toFixed(1)}|${r.kPa.toFixed(1)}|${r.boilC.toFixed(1)}|${r.acSetC}|${r.place}`;
+    if (key === this.weatherKey) return;
+    this.weatherKey = key;
+    const g = this.weatherScreen.g;
+    g.fillStyle = "#0f1a14";
+    g.fillRect(0, 0, 512, 372);
+    g.fillStyle = "#8fb59c";
+    g.font = "600 30px system-ui, sans-serif";
+    g.fillText("ROOM", 28, 52);
+    g.textAlign = "right";
+    g.font = "26px system-ui, sans-serif";
+    g.fillText(r.place, 484, 52);
+    g.textAlign = "left";
+    g.fillStyle = "#c8ffd9";
+    g.font = "700 92px ui-monospace, monospace";
+    g.fillText(`${r.tempC.toFixed(1)}°C`, 28, 156);
+    g.font = "700 58px ui-monospace, monospace";
+    g.fillText(`${r.kPa.toFixed(1)} kPa`, 28, 246);
+    g.fillStyle = "#8fb59c";
+    g.font = "28px system-ui, sans-serif";
+    g.fillText(`Water boils at ${r.boilC.toFixed(1)} °C`, 28, 320);
+    this.weatherScreen.tex.needsUpdate = true;
+    const on = r.acSetC !== null;
+    this.acOn = on;
+    const a = this.acScreen.g;
+    a.fillStyle = "#e9eef1";
+    a.fillRect(0, 0, 128, 64);
+    a.fillStyle = on ? "#1c7fd6" : "#b7c0c6";
+    a.font = "700 40px ui-monospace, monospace";
+    a.textAlign = "center";
+    a.fillText(on ? `${r.acSetC}°` : "--", 64, 48);
+    this.acScreen.tex.needsUpdate = true;
+    this.acLamp.color.set(on ? "#3fd07a" : "#7a8288");
+  }
+
+  /** The louvre swings open while the air conditioner runs. */
+  private stepAircon(dt: number) {
+    const target = this.acOn ? -0.55 : 0;
+    this.acVanes.rotation.x += (target - this.acVanes.rotation.x) * Math.min(1, dt * 3);
+  }
+
+  /** Put the movable apparatus back where it started (a fresh bench). */
+  resetLayout() {
+    this.beakerHome.copy(BEAKER_POS);
+    this.hotplateHome.copy(HOTPLATE_PARK);
+    this.burner.position.set(1.2, 0, 0.55);
+    this.tripod.position.copy(this.burner.position);
+    this.bath.position.copy(BATH_POS);
+    this.setPlace("beaker", this.placeOf.beaker);
+    this.setPlace("flask", this.placeOf.flask);
   }
 
   private flushVesselPour(d: NonNullable<typeof this.vesselDrag>) {
@@ -2972,10 +3319,21 @@ export class LabScene {
     );
   }
 
+  /**
+   * End a drag's pointer-up here so a tap handler does not also act on it, while still letting the
+   * camera controls see it. Without that they keep the button "held", and later mouse movement
+   * turns the camera, or a second press reads as a two-finger pinch.
+   */
+  private endDragUp(e: PointerEvent) {
+    (this.controls as unknown as { _onPointerUp?: (ev: PointerEvent) => void })._onPointerUp?.(e);
+    e.stopImmediatePropagation();
+  }
+
   private bindPointer() {
     const el = this.renderer.domElement;
     this.bindBottleDrag(el);
     this.bindVesselDrag(el);
+    this.bindKitDrag(el);
     this.bindSplintDrag(el);
     this.bindMarkerDrag(el);
     this.bindShards(el);
@@ -3036,7 +3394,7 @@ export class LabScene {
       return p.held;
     };
     el.addEventListener("pointerup", (e) => {
-      if (endPress()) e.stopImmediatePropagation();
+      if (endPress()) this.endDragUp(e);
     }, { capture: true });
     el.addEventListener("pointercancel", endPress);
     el.addEventListener("pointerleave", () => void endPress());
@@ -3045,7 +3403,7 @@ export class LabScene {
         this.walker.look(e.movementX, e.movementY);
         return;
       }
-      if (this.bottleDrag?.moved || this.vesselDrag?.moved || this.splintDrag?.moved || this.markerDrag?.moved) return; // carrying a bottle or vessel: the drag owns the prompt and cursor
+      if (this.bottleDrag?.moved || this.vesselDrag?.moved || this.kitDrag?.moved || this.splintDrag?.moved || this.markerDrag?.moved) return; // carrying a bottle or vessel: the drag owns the prompt and cursor
       if (this.mode === "walk" && this.dragging) {
         this.walker.look(e.clientX - this.lastDrag.x, e.clientY - this.lastDrag.y);
         this.lastDrag = { x: e.clientX, y: e.clientY };
@@ -3169,7 +3527,7 @@ export class LabScene {
       this.hoverFocus = null;
       if (this.mode === "bench") this.controls.enabled = true;
       if (!d.moved) return; // a tap: leave it to the tap handler
-      e.stopImmediatePropagation();
+      this.endDragUp(e);
       const back = () => {
         if (d.tool) return this.restTool(d.tool);
         d.g.position.copy(this.homes.get(d.itemId)!);
@@ -3563,7 +3921,7 @@ export class LabScene {
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
     const kit = [this.hotplate, this.tripod, this.bath, this.probes.ph, this.probes.cond].filter((g) => g.visible);
     const tools = [...this.toolRest.values(), ...this.stations.values()].filter((g) => g.visible);
-    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps, this.splintPot, this.marker, this.wasteCan];
+    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps, this.splintPot, this.marker, this.wasteCan, this.aircon, this.weather];
     const hits = this.raycaster.intersectObjects(targets, true);
     // A meter probe stands inside the glass: let a tap on it win over the vessel wall in front.
     for (const h of hits) {
@@ -3735,6 +4093,8 @@ export class LabScene {
     if (flask && bur) this.rig.update(dt, flask, bur);
     if (tubes) this.rack.update(dt, tubes);
     if (!this.anim && this.vesselDrag?.id !== "beaker") this.beaker.position.lerp(this.beakerTarget, Math.min(1, dt * 4));
+    this.stepKitReturn(dt);
+    this.stepAircon(dt);
     if (this.probes.ph.visible || this.probes.cond.visible) this.placeProbes();
     if (this.activeRing.visible) {
       const at = this.vesselAt(this.activeVessel).pos;

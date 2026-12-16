@@ -29,7 +29,7 @@ import {
   type StorageUnit,
 } from "./layout";
 
-export type InfoKey = "eyewash" | "extinguisher" | "blanket" | "firstaid" | "exit" | "fume" | "notebook" | "shower" | "spatula" | "forceps" | "splints" | "marker" | "waste" | "shards";
+export type InfoKey = "eyewash" | "extinguisher" | "blanket" | "firstaid" | "exit" | "fume" | "notebook" | "shower" | "spatula" | "forceps" | "splints" | "marker" | "waste" | "shards" | "aircon" | "weather";
 
 export interface Apparatus {
   id: string;

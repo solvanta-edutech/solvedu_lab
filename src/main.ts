@@ -4,6 +4,7 @@ import itemsJson from "./data/items.json";
 import instJson from "./data/instruments.json";
 import dataJson from "./data/reactions.json";
 import { addItem, addVolume, createVessel, gasTest, note as noteIn, readings, seal, splintTest, step, unseal } from "./engine/chemistry";
+import { boilingPointC, getRoom, pressureAtAltitude, setRoom } from "./engine/room";
 import { judgeDisposal, tipOutSolids, type DisposalVerdict } from "./engine/disposal";
 import { EventLog } from "./engine/events";
 import { Recorder } from "./engine/recorder";
@@ -24,7 +25,7 @@ import { assetUrl, isFlammable, portionMassG, recordFor, withInventory } from ".
 import { InstrumentPanel } from "./ui/instruments";
 import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
-import { isTube, LabScene, toolFor, TRAY_SLOTS, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type Place, type VesselId } from "./scene/lab";
+import { isTube, LabScene, toolFor, TRAY_SLOTS, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type MovableKit, type Place, type VesselId } from "./scene/lab";
 import { Immersive } from "./ui/immersive";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Residue } from "./engine/separation";
 import { APPARATUS, APPARATUS_CATEGORIES } from "./scene/world";
@@ -224,22 +225,108 @@ const glassKind = (id: VesselId) => (isTube(id) ? "soda glass" : "borosilicate g
 
 /** The hottest the glass can get where it stands: the hot plate's surface, or the Bunsen flame under a gauze. */
 function sourceMaxC(id: VesselId): number {
-  if (id !== "beaker" && id !== "flask") return ROOM_C;
+  if (id !== "beaker" && id !== "flask") return roomC();
   const p = placeOf[id];
-  if (p === "hotplate") return ({ off: ROOM_C, low: 180, medium: 260, high: 350 } as const)[hotplateLevel];
+  if (p === "hotplate") return ({ off: roomC(), low: 180, medium: 260, high: 350 } as const)[hotplateLevel];
   if (p === "tripod" && burnerOn) return 550;
-  return ROOM_C;
+  return roomC();
 }
-const ROOM_C = 25;
+
+/* ---------- Stage 7: room conditions ---------- */
+/**
+ * Where the lab is sets its air pressure (and how warm it is outside); the air conditioner sets
+ * the room's temperature. Heights are approximate, rounded to the nearest 10 m.
+ */
+const LAB_PLACES = [
+  { id: "standard", name: "Standard", label: "standard conditions: 25 °C and 101.3 kPa", m: 0, outsideC: 25 },
+  { id: "accra", name: "Accra", label: "Accra, about 60 m above sea level", m: 60, outsideC: 31 },
+  { id: "kumasi", name: "Kumasi", label: "Kumasi, about 270 m above sea level", m: 270, outsideC: 30 },
+  { id: "aburi", name: "Aburi hills", label: "the Aburi hills, about 450 m above sea level", m: 450, outsideC: 27 },
+  { id: "nairobi", name: "Nairobi", label: "Nairobi, about 1800 m above sea level", m: 1800, outsideC: 23 },
+  { id: "addis", name: "Addis Ababa", label: "Addis Ababa, about 2360 m above sea level", m: 2360, outsideC: 21 },
+] as const;
+type LabPlaceId = (typeof LAB_PLACES)[number]["id"];
+/** Air-conditioner settings, in the order a tap steps through them. */
+const AC_STEPS = [null, 26, 22, 18] as const;
+const lab = {
+  place: "standard" as LabPlaceId,
+  acSetC: null as number | null,
+};
+const labPlace = () => LAB_PLACES.find((p) => p.id === lab.place)!;
+function roomC() {
+  return getRoom().tempC;
+}
+/** Where the room's air temperature is heading: the air conditioner's setting, or the outside temperature. */
+function roomGoalC() {
+  return lab.acSetC ?? labPlace().outsideC;
+}
+/**
+ * One sim tick for the room: the air drifts towards its goal (time constant 40 s, much quicker
+ * than a real room so a lesson can see it). Standard conditions hold the room at exactly 25 °C.
+ */
+function roomTick(dt: number) {
+  const now = roomC();
+  const goal = roomGoalC();
+  if (now === goal) return;
+  setRoom({ tempC: Math.abs(goal - now) < 0.02 ? goal : now + (goal - now) * (1 - Math.exp(-dt / 40)) });
+}
+function renderRoom() {
+  const r = getRoom();
+  scene.setRoomDisplay({ tempC: r.tempC, kPa: r.kPa, boilC: boilingPointC(), acSetC: lab.acSetC, place: labPlace().name });
+}
+function setLabPlace(id: string, quiet = false) {
+  const p = LAB_PLACES.find((q) => q.id === id) ?? LAB_PLACES[0];
+  lab.place = p.id;
+  if (p.id === "standard") {
+    lab.acSetC = null;
+    setRoom({ tempC: 25, kPa: 101.325 });
+  } else {
+    setRoom({ kPa: Math.round(pressureAtAltitude(p.m) * 10) / 10 });
+  }
+  const sel = document.getElementById("set-place") as HTMLSelectElement | null;
+  if (sel) sel.value = p.id;
+  recorder.log(t, "room", { place: p.id, kPa: getRoom().kPa, tempC: Math.round(roomC() * 10) / 10 });
+  renderRoom();
+  if (!quiet) {
+    const r = getRoom();
+    note(
+      p.id === "standard"
+        ? "Standard conditions: the room is held at 25 °C and 101.3 kPa, so water boils at 100 °C."
+        : `Your lab is in ${p.label}. The air pressure is ${r.kPa.toFixed(1)} kPa, so water boils at ${boilingPointC().toFixed(1)} °C. Outside it is about ${p.outsideC} °C: the room drifts towards that unless the air conditioner is on.`,
+    );
+  }
+}
+/** Tap the air conditioner: off → 26 → 22 → 18 °C → off. */
+function stepAircon() {
+  if (lab.place === "standard") {
+    note("Standard conditions hold the room at 25 °C. Choose where your lab is in Help and settings to use the air conditioner.", "warning");
+    return;
+  }
+  const i = AC_STEPS.indexOf(lab.acSetC as (typeof AC_STEPS)[number]);
+  lab.acSetC = AC_STEPS[(i + 1) % AC_STEPS.length];
+  recorder.log(t, "aircon", { setC: lab.acSetC });
+  ui.toast(lab.acSetC === null ? `Air conditioner off: the room warms towards ${labPlace().outsideC} °C outside` : `Air conditioner set to ${lab.acSetC} °C`);
+  renderRoom();
+}
+function roomInfo() {
+  const r = getRoom();
+  const goal = roomGoalC();
+  const trend = Math.abs(goal - r.tempC) < 0.2 ? "steady" : goal > r.tempC ? `warming towards ${goal} °C` : `cooling towards ${goal} °C`;
+  note(
+    `Room: ${r.tempC.toFixed(1)} °C (${trend}), air pressure ${r.kPa.toFixed(1)} kPa, so water boils at ${boilingPointC().toFixed(1)} °C here. ` +
+      "Air pressure falls with height above sea level, and water boils when its vapour pressure reaches the air pressure. Change where your lab is in Help and settings.",
+  );
+  recorder.log(t, "safety-info", { item: "weather" });
+}
 
 function glassTick(id: VesselId, v: Vessel, dt: number) {
-  let g = glassC.get(id) ?? ROOM_C;
+  let g = glassC.get(id) ?? roomC();
   if (v.volumeMl > 0.5) {
     g += (v.tempC - g) * (1 - Math.exp(-dt / 2)); // wet glass is at the liquid's temperature
   } else {
     const W = v.heatW ?? 0;
     if (W > 0) g = Math.min(sourceMaxC(id), g + (0.5 * W * dt) / GLASS_J_PER_K(id)); // about half the heat goes into the glass
-    g += (ROOM_C - g) * (1 - Math.exp(-dt / 150));
+    g += (roomC() - g) * (1 - Math.exp(-dt / 150));
     if (W > 0 && g > 110 && !dryWarned.has(id) && haveVessel(id)) {
       dryWarned.add(id);
       noteIn(v, t, `The ${vesselName(id)} is being heated dry: the empty glass is already over 100 °C and climbing. Take it off the heat and let it cool before any liquid goes in, or it will crack.`, "warning", {
@@ -259,7 +346,7 @@ function glassTick(id: VesselId, v: Vessel, dt: number) {
  */
 function shockCheck(id: VesselId, incomingC: number): boolean {
   if (broken.has(id)) return true;
-  const g = glassC.get(id) ?? ROOM_C;
+  const g = glassC.get(id) ?? roomC();
   const jump = Math.abs(g - incomingC);
   if (jump < shockLimitC(id)) return false;
   const hot = g > incomingC;
@@ -279,14 +366,14 @@ function breakGlass(id: VesselId, how: "dropped" | "shock", why: string, at?: { 
   const corrosive = (v.species["H+"] ?? 0) / Math.max(v.volumeMl / 1000, 1e-9) > 0.5 || (v.species["OH-"] ?? 0) / Math.max(v.volumeMl / 1000, 1e-9) > 0.5;
   broken.add(id);
   safetySlips++;
-  recorder.log(t, "glass-broken", { vessel: id, how, spilledMl: spilled, glassC: Math.round(glassC.get(id) ?? ROOM_C) });
+  recorder.log(t, "glass-broken", { vessel: id, how, spilledMl: spilled, glassC: Math.round(glassC.get(id) ?? roomC()) });
   const spill = spilled > 0 ? ` ${spilled} cm³ spilled${how === "dropped" ? " on the floor" : " on the bench"}${corrosive ? ": it is corrosive, so wipe it up with plenty of water and tell the teacher" : ""}.` : "";
   note(`${why}${spill} Don't touch the pieces: tap the broken glass to sweep it up with the dustpan and brush.`, "warning");
   ui.toast(how === "dropped" ? `Crash! The ${vesselName(id)} smashed on the floor.` : `Crack! The ${vesselName(id)} broke.`, "warning");
   hud.flash("Broken glass");
   vessels[id] = freshVessel(id); // what was in it is gone
   if (id === activeId) vessel = vessels[id];
-  glassC.set(id, ROOM_C);
+  glassC.set(id, roomC());
   if (how === "shock") scene.crackVessel(id);
   else if (at) {
     const r = $("stage").getBoundingClientRect();
@@ -362,6 +449,8 @@ function renderGreen() {
 }
 
 function showInfo(key: InfoKey) {
+  if (key === "aircon") return stepAircon();
+  if (key === "weather") return roomInfo();
   note(INFO_TEXT[key]);
   recorder.log(t, "safety-info", { item: key });
   if (key === "notebook") {
@@ -594,19 +683,19 @@ const PLACE_NAME: Record<Place, string> = { bench: "on the bench", hotplate: "on
 const PLACE_KIT: Record<Place, string | null> = { bench: null, hotplate: "hotplate", tripod: "tripod", bath: "waterbath" };
 
 /** Move the working vessel. One vessel at a time on the hot plate or in the bath; the tripod takes the beaker only. */
-function placeVessel(id: VesselId, place: Place) {
+function placeVessel(id: VesselId, place: Place): boolean {
   if (isTube(id)) {
     note("Test tubes stay in the rack here: heat solutions in the beaker or the conical flask.", "warning");
-    return;
+    return false;
   }
   const kit = PLACE_KIT[place];
   if (kit && !collected.has(kit)) {
     note(`Collect the ${APPARATUS.find((a) => a.id === kit)!.name.toLowerCase()} from the equipment store first.`, "warning");
-    return;
+    return false;
   }
   if (place === "tripod" && id === "flask") {
     note("The conical flask stays clamped under the burette: heat it on the hot plate or in the water bath instead.", "warning");
-    return;
+    return false;
   }
   // Only one vessel fits on the hot plate or in the bath.
   const other = id === "beaker" ? "flask" : "beaker";
@@ -621,6 +710,7 @@ function placeVessel(id: VesselId, place: Place) {
   if (place === "tripod" && !burnerOn) note("Light the Bunsen burner to start heating.");
   if (place === "hotplate" && hotplateLevel === "off") note("Turn the hot plate on (Low, Medium or High).");
   renderHeating();
+  return true;
 }
 
 /** Each frame: set the heat going into each vessel from where it stands. */
@@ -1004,7 +1094,7 @@ const add = async () => {
   await scene.pour(item, () => {
     const mass = hasInstrument("balance") ? portionMassG(item) : null;
     // Distilled water into an emptied, unrinsed vessel is a rinse: say so rather than warn.
-    if (item.kind !== "solid" && shockCheck(activeId, ROOM_C)) return; // the liquid hit hot glass and cracked it
+    if (item.kind !== "solid" && shockCheck(activeId, roomC())) return; // the liquid hit hot glass and cracked it
     const rinse = item.id === "water" && !(vessel.volumeMl > 0) && Object.keys(vessel.unrinsed ?? {}).length > 0;
     const ok = addItem(vessel, item, data, t, { ...(mass !== null ? { shown: `${set.balance.reading(mass)!.toFixed(2)} g on the balance` } : {}), rinse });
     recorder.log(t, ok ? "pour" : "warning", {
@@ -1365,10 +1455,37 @@ scene.canLiftVessel = (id) => {
   const v = vessels[id];
   if (v.sealed) return `The ${vesselName(id)} is stoppered: take the stopper out before you pour.`;
   if (v.tempC >= HOT_TOUCH_C) return `The ${vesselName(id)} is at ${v.tempC.toFixed(0)} °C: too hot to hold in your hand. Let it cool first.`;
-  if (!(v.volumeMl > 0.05) && !hasSolids(v)) return `The ${vesselName(id)} is empty: nothing to pour.`;
+  const glass = glassC.get(id) ?? roomC();
+  if (glass >= HOT_TOUCH_C) return `The ${vesselName(id)} glass is at ${glass.toFixed(0)} °C: too hot to hold in your hand. Let it cool first.`;
+  // An empty beaker or flask can still be carried to a new place; an empty test tube stays in the rack.
+  if (!(v.volumeMl > 0.05) && !hasSolids(v) && isTube(id)) return `The ${vesselName(id)} is empty: nothing to pour.`;
   return null;
 };
 scene.onLiftRefused = (msg) => note(msg, "warning");
+/* Stage 7: carry a vessel to a new place; slide the heaters along the bench. */
+scene.onVesselSetDown = (id, place) => placeVessel(id, place);
+scene.vesselHasSolids = (id) => hasSolids(vessels[id]);
+scene.canMoveKit = (kit: MovableKit) => {
+  if (kit === "hotplate") {
+    if (placeOf.beaker === "hotplate" || placeOf.flask === "hotplate") return `Lift the ${placeOf.beaker === "hotplate" ? "beaker" : "conical flask"} off the hot plate before you move it.`;
+    if (hotplateLevel !== "off") return "Switch the hot plate off and let it cool before you move it: the plate stays hot for a while.";
+  }
+  if (kit === "burner") {
+    if (burnerOn) return "Turn the Bunsen burner off before you move it. Never carry a lit burner.";
+    if (placeOf.beaker === "tripod") return "Lift the beaker off the tripod before you move the burner.";
+  }
+  if (kit === "bath") {
+    const inBath = placeOf.beaker === "bath" ? "beaker" : placeOf.flask === "bath" ? "conical flask" : null;
+    if (inBath) return `Take the ${inBath} out of the water bath before you move it.`;
+  }
+  return null;
+};
+scene.onKitMoved = (kit, at) => {
+  recorder.log(t, "move-apparatus", { kit, x: Math.round(at.x * 100) / 100, z: Math.round(at.z * 100) / 100 });
+  ui.toast(`${kit === "hotplate" ? "Hot plate" : kit === "burner" ? "Bunsen burner" : "Water bath"} moved`);
+};
+scene.onKitRefused = (msg) => note(msg, "warning");
+$<HTMLSelectElement>("set-place").onchange = (e) => setLabPlace((e.target as HTMLSelectElement).value);
 /** Begin (or continue) the held pour from one vessel to a target; a drain is judged once, as it starts. */
 function pourSessionFor(from: VesselId, to: PourTarget) {
   if (pourSession && pourSession.from === from && pourSession.to === to) return pourSession;
@@ -1505,7 +1622,7 @@ function liveHtml(id: VesselId, v: Vessel): string {
   const piece = { uid: id, defId: id, pos: { x: 0, y: 0 }, rotation: 0, z: 0, vessel: v, stoppered: v.sealed, labels: tg } as Piece;
   const def = { id, name: vesselName(id), kind: "vessel", category: "vessel", w: 0, h: 0, capacityMl: v.capacityMl } as PieceDef;
   const block = labelBlock(piece, def, data);
-  const g = glassC.get(id) ?? ROOM_C;
+  const g = glassC.get(id) ?? roomC();
   const dry = v.volumeMl <= 0.5 && g > 50 ? [`<span class="warn">Dry glass ${g.toFixed(0)} °C: let it cool before adding liquid</span>`] : [];
   const lines = [...dry, ...block.lines.map((l) => `<span>${esc(l)}</span>`), ...block.equations.map((e) => `<span class="eq">${esc(e)}</span>`)].join("");
   const chips = liveOpen.has(id)
@@ -1536,7 +1653,7 @@ function liveUpdate() {
       el.dataset.vessel = id;
       liveLayer.appendChild(el);
     }
-    const g = glassC.get(id) ?? ROOM_C;
+    const g = glassC.get(id) ?? roomC();
     const html =
       v.volumeMl > 0 || Object.keys(v.species).length
         ? liveHtml(id, v)
@@ -1658,7 +1775,7 @@ scene.onShardsTap = (id) => {
   broken.delete(id);
   vessels[id] = freshVessel(id);
   if (id === activeId) vessel = vessels[id];
-  glassC.set(id, ROOM_C);
+  glassC.set(id, roomC());
   wipeLabel(id);
   scene.setVesselGone(id, false);
   recorder.log(t, "cleanup", { vessel: id });
@@ -1766,6 +1883,7 @@ function advanceSimulation(seconds: number): boolean {
   for (let i = 0; i < steps; i++) {
     t += SIM_DT;
     applyHeat();
+    roomTick(SIM_DT);
     for (const id of Object.keys(vessels) as VesselId[]) {
       const v = vessels[id];
       step(v, data, SIM_DT, t);
@@ -2468,7 +2586,7 @@ scene.onPlace = (room, mode) => {
 renderTray();
 // Test hook (headless checks only): ?debug exposes the scene.
 if (new URLSearchParams(location.search).has("debug"))
-  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, volVessel, set, recorder, glassC, broken } });
+  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, volVessel, set, recorder, glassC, broken, setLabPlace, stepAircon, lab, getRoom, placeOf } });
 
 const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -2731,6 +2849,7 @@ function loop(now: number) {
   while (acc >= SIM_DT) {
     t += SIM_DT;
     applyHeat();
+    roomTick(SIM_DT);
     for (const id of Object.keys(vessels) as VesselId[]) {
       const v = vessels[id];
       step(v, data, SIM_DT, t);
@@ -2767,12 +2886,13 @@ function loop(now: number) {
     updateLayers();
   }
   if (frameCount % 30 === 0) renderTubes();
+  if (frameCount % 20 === 0) renderRoom();
   if (frameCount++ % 15 === 0) {
     if (isTube(activeId)) $("heat-status").textContent = `${vesselName(activeId)} in the rack`;
     else {
       const p = placeOf[activeId as "beaker" | "flask"];
       const heat = vessel.heatW ? ` · heating (${p === "hotplate" ? `hot plate ${hotplateLevel}` : "Bunsen"})` : vessel.bathC != null ? ` · bath set to ${bathSetC} °C` : "";
-      $("heat-status").textContent = `${vesselName(activeId)} ${PLACE_NAME[p]}${heat}${r.boiling ? " · boiling" : ""}`;
+      $("heat-status").textContent = `${vesselName(activeId)} ${PLACE_NAME[p]}${heat}${r.boiling ? ` · boiling at ${boilingPointC().toFixed(1)} °C` : ""}`;
     }
   }
   const pptColour = (v: Vessel) => {

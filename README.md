@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.26: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.27: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,29 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.27: moving apparatus, and room conditions
+
+Stage 7, the last of the features taken from the reference recording.
+
+- **Carry glassware to where you want it.** Pick up the beaker and let go of it:
+  - over the hot plate, the tripod or the water bath, it stands there to be heated;
+  - over a clear patch of bench, it stays there, and that becomes its place on the bench.
+  The prompt says where it will go ("Set down") or, when something is in the way or it is too near the edge, "No room" (it then goes back). The conical flask can be carried to the hot plate or the bath and back to its clamp. An empty beaker or flask can be carried now, unless the glass itself is too hot to hold. Pressing on a heater with a vessel standing on it picks up the vessel.
+- **Slide the heaters along the bench.** Drag the hot plate, the Bunsen burner (its tripod goes with it) or the water bath to a clear spot. Each is refused, with the reason, while it is in use: a hot plate that is switched on or has a vessel on it, a lit burner or one with the beaker on its tripod, or a bath with a vessel in it. The hot plate now stays where you put it, and the beaker is carried to it rather than the plate sliding under the beaker. Moves are recorded (`move-apparatus`).
+- **Room conditions** (`src/engine/room.ts`). The engine used to assume 25 °C and one atmosphere. It now reads the room's air temperature and pressure:
+  - liquids from bottles arrive at room temperature, and hot or cold liquids (and glass) drift back to it;
+  - water boils where its vapour pressure equals the air pressure (Clausius–Clapeyron, ΔHvap 40.66 kJ/mol): about 99.1 °C in Kumasi and 92 °C in Addis Ababa;
+  - the air above a liquid, and the air sealed in by a stopper, start at the room's pressure;
+  - reaction rates follow the liquid's temperature as before (Arrhenius), so a warm room speeds reactions up a little.
+  The defaults are exactly the old constants, so the shared fixtures and the Flutter app's Dart engine give the same results.
+- **In the lab.**
+  - **Where is your lab?** (Help and settings): standard conditions (the default), Accra, Kumasi, the Aburi hills, Nairobi or Addis Ababa. This sets the air pressure from the height above sea level and the outside temperature the room drifts towards.
+  - **Air conditioner** high on the back wall: tap it to step off → 26 → 22 → 18 °C. Its display and louvre show the setting.
+  - **Room thermometer and barometer** beside the periodic table shows the room's temperature, the air pressure and the boiling point of water. Tap it for an explanation.
+  - The heating status now says "boiling at 92.0 °C" (or wherever water boils), and so does the boiling explanation.
+- **Fixed: the camera turning on its own after a drag.** A drag (bottle, vessel, splint, marker, burette or heater) used to stop its pointer-up from reaching the camera controls. The controls then acted as if the button were still held, so moving the mouse afterwards turned the view and the next press read as a pinch. A carried vessel also climbed higher with every move, because its carry height was measured from where it already was. Both are fixed.
+- Tests: `tests/stage7-room.test.ts` (7) covers the defaults, boiling points by height, boiling in a high lab, cooling to the room, a warmer room speeding the peroxide reaction, sealed and headspace pressure, and clamping.
 
 ## v0.26: sodium in water, and oxygen from hydrogen peroxide
 
