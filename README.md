@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.22: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.23: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,14 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.23: smoother frame rate, and no side sheet when you pick a reagent
+
+- **Picking a reagent keeps you in the lab.** Choosing a bottle on the bench, or in the inventory, no longer opens the Reagents sheet at the side. The bottle is just in hand: a ring marks it, and the slim bar at the top offers Add, Inspect and Focus. The sheet (safety data, the label) opens only from **Inspect**, or from the Reagents button.
+- **Frame rate.** A profile shows the lab's own code takes under 4 ms a frame. The time goes on drawing pixels, so that is where the gains are:
+  - The renderer now asks for the faster graphics chip (`powerPreference: "high-performance"`), not the power-saving one. On laptops with two chips this alone can double the frame rate.
+  - **Adaptive resolution.** About every 30 frames the lab checks its frame time. Below about 45 frames a second it draws at a lower resolution, down to 60 % of the screen's pixels. After a few seconds of fast frames it steps back up to full (capped at 1.5× on high-density screens). On a test machine with no graphics chip at all this lifted the lab from about 6 to about 12.5 frames a second. A real phone or laptop starts far higher and keeps full sharpness when it can. `__lab.renderScale` shows the current scale in debug mode.
+  - The Bunsen burner's light is switched off while the burner is off, rather than left at zero brightness (an unlit light still costs every pixel).
 
 ## v0.22: gas above the liquid, and splint tests by hand
 

@@ -1122,10 +1122,9 @@ const ui = new Immersive();
 const scene = new LabScene(
   $("stage"),
   items,
-  (id) => {
-    select(id);
-    ui.open("reagent");
-  },
+  // Picking a bottle on the bench just takes it in hand (the bar at the top shows it). The
+  // reagent's sheet opens only when asked for, with Inspect, so the lab stays full screen.
+  (id) => select(id),
   add,
   showInfo,
   () => setBurner(!burnerOn),
@@ -1476,12 +1475,8 @@ inventory = new InventoryDrawer(items, APPARATUS, APPARATUS_CATEGORIES, {
   },
   selectChemical: (id, openCard) => {
     select(id);
-    if (openCard && selected === id) {
-      inventory?.close();
-      ui.open("reagent");
-    } else if (window.matchMedia("(max-width: 760px)").matches) {
-      inventory?.close();
-    }
+    // Choosing a reagent takes you back to the bench with it in hand; no side sheet pops up.
+    if (openCard || window.matchMedia("(max-width: 760px)").matches) inventory?.close();
   },
   returnChemical: (id) => returnStock(id),
   equipmentState: (id) => ({

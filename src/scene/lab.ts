@@ -405,8 +405,9 @@ export class LabScene {
     private onInfo: (key: InfoKey) => void = () => {},
     private onBurner: () => void = () => {},
   ) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    // Ask for the faster graphics chip on machines that have two (most laptops).
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer.setPixelRatio(this.maxPixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
@@ -2334,6 +2335,7 @@ export class LabScene {
     this.flame.position.y = 0.57;
     this.flame.visible = false;
     this.flameLight.position.y = 0.75;
+    this.flameLight.visible = false; // until the burner is lit
     this.burner.add(base, barrel, collar, inlet, hose, this.flame, this.flameLight);
     this.burner.position.set(1.2, 0, 0.55);
     this.burner.userData.isBurner = true;
@@ -2379,6 +2381,7 @@ export class LabScene {
   setBurner(on: boolean) {
     this.flame.visible = on;
     this.flameLight.intensity = on ? 0.6 : 0;
+    this.flameLight.visible = on; // an unlit burner's light would still cost every pixel
   }
 
   /** Swap the stand-in for the real bottle model once it has loaded. */
@@ -3123,7 +3126,56 @@ export class LabScene {
   }
 
   /** Called every frame with the latest engine readings. */
+  /* ---------- keeping the frame rate up: drawing resolution follows how fast the device is ---------- */
+
+  private readonly maxPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+  private perf = { last: 0, acc: 0, n: 0, good: 0, ratio: Math.min(window.devicePixelRatio || 1, 1.5) };
+
+  /** The drawing resolution now, as a share of the screen's pixels (the debug panel shows it). */
+  get renderScale(): number {
+    return this.perf.ratio;
+  }
+
+  /**
+   * About every 30 frames: if frames took longer than ~22 ms (under ~45 per second), draw at a
+   * lower resolution; after a few seconds of quick frames, step back up. Drawing pixels is
+   * what costs on phones and integrated graphics, so this is what keeps the lab smooth there.
+   */
+  private adaptQuality() {
+    const p = this.perf;
+    const now = performance.now();
+    if (p.last) {
+      const ms = now - p.last;
+      if (ms < 250) {
+        // (a longer gap is a switched tab or a stall, not the drawing)
+        p.acc += ms;
+        p.n++;
+      }
+    }
+    p.last = now;
+    if (p.n < 30) return;
+    const avg = p.acc / p.n;
+    p.acc = 0;
+    p.n = 0;
+    let r = p.ratio;
+    if (avg > 22 && r > 0.6) {
+      r = Math.max(0.6, r - 0.15);
+      p.good = 0;
+    } else if (avg < 14 && r < this.maxPixelRatio) {
+      if (++p.good >= 3) {
+        r = Math.min(this.maxPixelRatio, r + 0.1);
+        p.good = 0;
+      }
+    } else p.good = 0;
+    if (r !== p.ratio) {
+      p.ratio = r;
+      this.renderer.setPixelRatio(r);
+      this.renderer.setSize(this.host.clientWidth || 640, this.host.clientHeight || 420);
+    }
+  }
+
   frame(dt: number, r: Readings, flask?: VesselLook, bur?: { filled: boolean; scale: number; color: string }, tubes?: TubeLook[]) {
+    this.adaptQuality();
     if (flask && bur) this.rig.update(dt, flask, bur);
     if (tubes) this.rack.update(dt, tubes);
     if (!this.anim && this.vesselDrag?.id !== "beaker") this.beaker.position.lerp(this.beakerTarget, Math.min(1, dt * 4));
