@@ -4,6 +4,7 @@ import type { InfoKey } from "../scene/world";
 
 export const INFO_TEXT: Record<InfoKey, string> = {
   spatula: "Spatula: takes powders and crystals out of a jar one portion at a time. Never tip a solid straight from the stock jar, and never use the same spatula for two chemicals without wiping it: one grain of the wrong solid can spoil a whole jar. To use it, drag a powder's jar to your vessel, or choose the solid and press Add.",
+  splints: "Wooden splints: for testing a gas at the mouth of a tube. Light one in the Bunsen flame; to make a glowing splint, light it and then shake it out so only the tip glows. A lighted splint pops in hydrogen and goes out in carbon dioxide; a glowing splint relights in oxygen. Drag a splint from the pot to use one. Use a fresh splint for each test.",
   forceps: "Forceps (tweezers): for pieces such as magnesium ribbon and marble chips. Pieces are never picked up with fingers, and never dropped in from high up, or the vessel can crack and the liquid splash. To use them, drag the ribbon or chips jar to your vessel.",
   shower: "Safety shower: for large chemical spills on the body or burning clothing. Pull the handle, stand under it for at least 15 minutes and remove contaminated clothing. Call for help.",
   eyewash: "Eyewash station: if a chemical splashes in your eyes, rinse with running water for at least 15 minutes and tell your teacher at once.",

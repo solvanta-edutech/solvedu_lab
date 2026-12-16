@@ -480,3 +480,5 @@ body.walking .live-layer, body.testing .live-layer { display: none; }
 /* Only the readout's buttons take the pointer: its text must not stop a press on the glass beneath. */
 .live-readout .live-head, .live-readout .live-chips { pointer-events: auto; }
 body.holding .live-layer { display: none; }
+/* A key chip never shrinks or wraps beside a long verb ("Release", "Hold"). */
+.ix-row kbd { flex-shrink: 0; white-space: nowrap; }

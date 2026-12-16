@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.21: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.22: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,31 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.22: gas above the liquid, and splint tests by hand
+
+Stage 3 of the features taken from the reference recording.
+
+- **Gas above the liquid** (`src/engine/headspace.ts`). An open vessel now keeps the gas a reaction gives off in the space above its liquid, instead of losing it at once.
+  - Arriving gas pushes air out of the mouth, and room air slowly mixes it away.
+  - A test tube holds a gas for about 30 s, the conical flask for about 18 s and a beaker for about 8 s. Dense CO₂ lingers 2.5× longer and light H₂ escapes about 3× sooner.
+  - The space never holds more than it can at room pressure.
+  - A stoppered vessel works as before (pressure, stopper pop). When the stopper comes out, its trapped gas joins this and the excess escapes.
+  - The readout shows what fills that space, e.g. `Above the liquid: H₂(g) 58 %, air 42 %`.
+- **CO₂ settles.** In still air a dense gas lies near the liquid, so lower in the vessel there is more of it than the average (and a light gas is a little richer at the mouth).
+- **Wooden splints.** A pot of splints stands on the tool tile.
+  - Drag one into the Bunsen flame and hold it there to light it (the burner must be lit).
+  - Shake it quickly to blow it out and leave a glowing tip.
+  - Bring it to a vessel's mouth, or move down to lower it in, and let go to test the gas there. Each test uses a fresh splint, and a lit splint burns down in about 30 s.
+- **The results come from the gas actually there** (`splintTest`):
+  - Lighted splint: a squeaky pop at 4 % hydrogen or more (its lower flammability limit), which uses the hydrogen up. Below about 15 % oxygen it goes out (in CO₂: "confirm it with limewater"). In oxygen-rich gas it burns brighter. Otherwise nothing happens.
+  - Glowing splint: it relights above about 50 % oxygen and dies below 15 %; in air it just keeps glowing.
+  - So a lit splint at the rim of a beaker of marble chips and acid burns on, and goes out when lowered in, as on a real bench.
+  - A stoppered vessel has to be opened first.
+  - Results show on screen, go in that vessel's notes, and are logged (`test` events with the splint, vessel, depth and outcome).
+- The panel's gas tests now also go by the gas above the liquid, not only the last five seconds of bubbling.
+- **Fixed:** emptying a test tube used to replace it with a 250 cm³ vessel. Each vessel is now remade at its own size and neck.
+- **Not yet:** nothing on the bench gives off oxygen yet, so the glowing splint can't relight. The classic source is hydrogen peroxide with manganese(IV) oxide, which needs two new inventory chemicals.
 
 ## v0.21: spatula and forceps for solids
 

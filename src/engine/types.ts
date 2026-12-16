@@ -212,6 +212,10 @@ export interface Vessel {
   sealed: boolean;
   /** Moles of each gas trapped in the headspace of a stoppered vessel; cleared when it is unsealed. */
   headGas: Record<Species, number>;
+  /** Moles of each gas given off that is still in the space above the liquid of an open vessel (see headspace.ts). */
+  openGas: Record<Species, number>;
+  /** A narrow mouth (test tube, conical flask) keeps gas in far longer than a wide one (beaker). Default wide. */
+  neck?: "narrow" | "wide";
   /**
    * Trace moles of the previous contents left clinging to the glass when the vessel was
    * emptied without rinsing (one drop's worth, scaled by 0.05 mL / volume). They join the

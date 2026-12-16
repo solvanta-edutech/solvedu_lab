@@ -23,6 +23,7 @@ const INFO_NAMES: Record<InfoKey, string> = {
   shower: "Safety shower",
   spatula: "Spatula",
   forceps: "Forceps",
+  splints: "Wooden splints",
 };
 /** How far you can reach while walking (metres from the eye). */
 const REACH = 2.4;
@@ -1414,6 +1415,8 @@ export class LabScene {
     this.restTool("spatula");
     this.restTool("forceps");
 
+    this.buildSplints();
+
     this.grains = new THREE.InstancedMesh(new THREE.SphereGeometry(0.011, 5, 4), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1 }), 60);
     this.grains.count = 60;
     for (let i = 0; i < 60; i++) this.grainState.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), floor: 0 });
@@ -1572,6 +1575,281 @@ export class LabScene {
         this.dropping.splice(this.dropping.indexOf(d), 1);
       }
     }
+  }
+
+  /* ---------- wooden splints: lit in the Bunsen flame, shaken out to glow, held at a vessel's mouth ---------- */
+
+  /** Test the gas at a vessel's mouth with a lighted or glowing splint; null if the test could not be made (e.g. stoppered). */
+  onSplintTest: (id: VesselId, splint: "lit" | "glowing", depth: number) => { outcome: string; splint: "lit" | "glowing" | "out"; text: string } | null = () => null;
+  /** A splint effect at a screen point: a flame lit, blown out, a pop. */
+  onSplintFx: (kind: "lit" | "blown" | "pop" | "out", x: number, y: number) => void = () => {};
+
+  private splintPot!: THREE.Group;
+  private splint!: THREE.Group;
+  private splintParts!: { flame: THREE.Group; ember: THREE.Mesh; char: THREE.Mesh };
+  private splintState: "fresh" | "lit" | "glowing" | "out" = "fresh";
+  private splintLife = 0;
+  private splintBoost = 0;
+  private splintDrag: {
+    downX: number; downY: number; moved: boolean; target: VesselId | null; inFlame: boolean; flameT: number; depth: number;
+    shakeT: number; lastX: number; lastY: number; lastMs: number; done: number;
+  } | null = null;
+  private popBurst?: { m: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>; t: number };
+
+  private buildSplints() {
+    const wood = new THREE.MeshStandardMaterial({ color: "#d9b77e", roughness: 0.85 });
+    // A small pot of splints at the right of the tile.
+    const pot = new THREE.Group();
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.2, 20, 1, true), new THREE.MeshStandardMaterial({ color: "#e8eef2", roughness: 0.3, side: THREE.DoubleSide }));
+    cup.position.y = 0.1;
+    pot.add(cup);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const stick = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.36, 0.014), wood);
+      stick.position.set(Math.cos(a) * 0.035, 0.2, Math.sin(a) * 0.035);
+      stick.rotation.set(Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12);
+      pot.add(stick);
+    }
+    pot.position.copy(TOOL_TILE_POS).add(new THREE.Vector3(0.38, 0.025, -0.05));
+    pot.traverse((o) => {
+      o.castShadow = true;
+      o.userData.info = "splints";
+      o.userData.splints = true;
+    });
+    this.root.add(pot);
+    this.splintPot = pot;
+
+    // The splint in your hand: tip at the origin, the stick running back along +x.
+    const g = new THREE.Group();
+    const stick = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.016, 0.016), wood);
+    stick.position.x = 0.31;
+    const char = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.018, 0.018), new THREE.MeshStandardMaterial({ color: "#2a1d14", roughness: 1 }));
+    char.position.x = 0.03;
+    char.visible = false;
+    const ember = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8), new THREE.MeshBasicMaterial({ color: "#ff5a1f" }));
+    ember.visible = false;
+    const flame = new THREE.Group();
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.16, 14, 1, true), new THREE.MeshBasicMaterial({ color: "#ffb02e", transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    outer.position.y = 0.07;
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.08, 12, 1, true), new THREE.MeshBasicMaterial({ color: "#fff1b0", transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    inner.position.y = 0.04;
+    flame.add(outer, inner);
+    flame.visible = false;
+    g.add(stick, char, ember, flame);
+    g.visible = false;
+    this.root.add(g);
+    this.splint = g;
+    this.splintParts = { flame, ember, char };
+  }
+
+  private setSplintState(s: "fresh" | "lit" | "glowing" | "out") {
+    this.splintState = s;
+    this.splintLife = s === "lit" ? 30 : s === "glowing" ? 15 : 0; // a splint burns down; an ember dies
+    const { flame, ember, char } = this.splintParts;
+    flame.visible = s === "lit";
+    ember.visible = s === "glowing";
+    char.visible = s !== "fresh";
+  }
+
+  private rootScreen(rootPos: THREE.Vector3): { x: number; y: number } | null {
+    const p = this.root.localToWorld(rootPos.clone()).project(this.camera);
+    if (p.z > 1) return null;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+  }
+
+  /** The Bunsen flame's tip, in bench units. */
+  private flameRoot(): THREE.Vector3 {
+    return this.root.worldToLocal(this.flame.localToWorld(new THREE.Vector3(0, 0.12, 0)));
+  }
+
+  private bindSplintDrag(el: HTMLCanvasElement) {
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hitPt = new THREE.Vector3();
+    el.addEventListener("pointerdown", (e) => {
+      if (this.splintDrag?.done) {
+        // Reaching for a new splint: the used one goes in the bin now.
+        this.splint.visible = false;
+        this.splintDrag = null;
+      }
+      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag || this.vesselDrag || this.splintDrag) return;
+      const hit = this.pick(e);
+      if (!hit?.userData.splints) return;
+      this.splintDrag = { downX: e.clientX, downY: e.clientY, moved: false, target: null, depth: 0, inFlame: false, flameT: 0, shakeT: 0, lastX: e.clientX, lastY: e.clientY, lastMs: performance.now(), done: 0 };
+      this.controls.enabled = false;
+    });
+    el.addEventListener("pointermove", (e) => {
+      const d = this.splintDrag;
+      if (!d || d.done) return;
+      if (!d.moved) {
+        if (Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 8) return;
+        d.moved = true;
+        this.setSplintState("fresh");
+        this.splint.visible = true;
+      }
+      // Shaking a lit splint blows the flame out and leaves a glowing tip, as you would by hand.
+      // Browsers merge pointer moves into one per frame, so measure the whole path the hand took.
+      const now = performance.now();
+      const ms = Math.max(1, now - d.lastMs);
+      const pts = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+      let path = 0;
+      let px = d.lastX;
+      let py = d.lastY;
+      for (const c of pts.length ? pts : [e]) {
+        path += Math.hypot(c.clientX - px, c.clientY - py);
+        px = c.clientX;
+        py = c.clientY;
+      }
+      const speed = (path / ms) * 1000;
+      if (this.splintState === "lit" && !d.inFlame && speed > 1200) {
+        d.shakeT += ms / 1000;
+        if (d.shakeT > 0.25) {
+          this.setSplintState("glowing");
+          d.shakeT = 0;
+          const at = this.rootScreen(this.splint.position);
+          if (at) this.onSplintFx("blown", at.x, at.y);
+        }
+      } else d.shakeT = Math.max(0, d.shakeT - (ms / 1000) * 0.5);
+      d.lastX = e.clientX;
+      d.lastY = e.clientY;
+      d.lastMs = now;
+
+      // In the burner flame?
+      const flameAt = this.rootScreen(this.flameRoot());
+      d.inFlame = !!flameAt && this.burner.visible && Math.hypot(flameAt.x - e.clientX, flameAt.y - e.clientY) < 70;
+      // Or at a vessel's mouth?
+      let best: VesselId | null = null;
+      if (!d.inFlame) {
+        let bestD = 110;
+        for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
+          if (!this.canPourInto(id)) continue;
+          const at = this.vesselScreen(id);
+          if (!at) continue;
+          const dist = Math.hypot(at.x - e.clientX, at.y - e.clientY);
+          if (dist < bestD) {
+            bestD = dist;
+            best = id;
+          }
+        }
+      }
+      d.target = best;
+      if (d.inFlame) {
+        this.splint.position.copy(this.flameRoot()).add(new THREE.Vector3(0, -0.04, 0));
+      } else if (best) {
+        // Tip just inside the mouth; move down to lower it towards the liquid.
+        const v = this.vesselAt(best);
+        const mouth = this.vesselScreen(best)!;
+        const surf = this.rootScreen(new THREE.Vector3(v.pos.x, this.surfaceRootY(best) + 0.05, v.pos.z));
+        const span = surf ? Math.max(20, surf.y - mouth.y) : 60;
+        d.depth = Math.min(1, Math.max(0, (e.clientY - mouth.y) / span));
+        const yTop = v.top - 0.03;
+        const yLow = Math.min(yTop, this.surfaceRootY(best) + 0.05);
+        this.splint.position.set(v.pos.x, yTop + (yLow - yTop) * d.depth, v.pos.z);
+      } else {
+        const benchWorld = this.root.localToWorld(new THREE.Vector3(0, 0, 0));
+        plane.constant = -benchWorld.y;
+        this.ray(e);
+        if (this.raycaster.ray.intersectPlane(plane, hitPt)) {
+          const p = this.root.worldToLocal(hitPt.clone());
+          this.splint.position.set(p.x, 0.6, p.z);
+        }
+      }
+      this.splint.rotation.set(0, 0, 0.5);
+      const name = best ? this.vesselName(best) : "Bunsen burner";
+      const verb = d.inFlame
+        ? this.flame.visible ? (this.splintState === "lit" ? "Lit. Take it out, or shake it to leave a glowing tip" : "Hold it in the flame to light it") : "The burner is off: light it first"
+        : best
+          ? this.splintState === "lit" ? `Let go to test the gas with the lighted splint${d.depth > 0.15 ? " (lowered in)" : ". Move down to lower it in"}`
+          : this.splintState === "glowing" ? `Let go to test the gas with the glowing splint${d.depth > 0.15 ? " (lowered in)" : ""}`
+          : this.splintState === "out" ? "This splint has gone out: take a fresh one"
+          : "Light the splint in the burner flame first"
+          : null;
+      this.hoverFocus = verb ? { id: `splint-${name}-${verb}`, obj: d.inFlame ? this.burner : this.vesselObject(best!), key: d.inFlame ? "Hold" : "Release", name, verb, run: () => {} } : null;
+      el.style.cursor = "grabbing";
+    });
+    const finish = (e: PointerEvent) => {
+      const d = this.splintDrag;
+      if (!d || d.done) return;
+      this.hoverFocus = null;
+      if (this.mode === "bench") this.controls.enabled = true;
+      if (!d.moved) {
+        this.splintDrag = null;
+        return; // a tap: the pot tells you what it is
+      }
+      e.stopImmediatePropagation();
+      if (d.target && (this.splintState === "lit" || this.splintState === "glowing")) {
+        const r = this.onSplintTest(d.target, this.splintState, d.depth);
+        if (r) {
+          const v = this.vesselAt(d.target);
+          const mouth = new THREE.Vector3(v.pos.x, v.top, v.pos.z);
+          const at = this.rootScreen(mouth);
+          if (r.outcome === "pop") {
+            this.startPop(mouth);
+            if (at) this.onSplintFx("pop", at.x, at.y);
+          } else if (r.outcome === "brighter") this.splintBoost = 1.2;
+          if (r.splint === "out" && at) this.onSplintFx("out", at.x, at.y);
+          if (r.splint === "lit" && this.splintState === "glowing" && at) this.onSplintFx("lit", at.x, at.y);
+          this.setSplintState(r.splint);
+          d.done = 1.4; // leave it at the mouth a moment so the result can be seen
+          return;
+        }
+      }
+      // Not used for a test: a used splint goes in the bin.
+      this.splint.visible = false;
+      this.splintDrag = null;
+    };
+    el.addEventListener("pointerup", finish, { capture: true });
+    el.addEventListener("pointercancel", finish);
+  }
+
+  private startPop(at: THREE.Vector3) {
+    if (!this.popBurst) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), new THREE.MeshBasicMaterial({ color: "#ffd27a", transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+      this.root.add(m);
+      this.popBurst = { m, t: 1 };
+    }
+    this.popBurst.m.position.copy(at).add(new THREE.Vector3(0, 0.05, 0));
+    this.popBurst.t = 0;
+  }
+
+  private stepSplint(dt: number) {
+    const d = this.splintDrag;
+    const { flame, ember } = this.splintParts;
+    if (this.splint.visible) {
+      // Flames burn upwards whatever the stick's angle.
+      flame.rotation.z = -this.splint.rotation.z;
+      const flick = 1 + Math.sin(performance.now() * 0.03) * 0.08 + Math.random() * 0.06;
+      const boost = this.splintBoost > 0 ? 1.7 : 1;
+      flame.scale.set(boost, flick * boost, boost);
+      this.splintBoost = Math.max(0, this.splintBoost - dt);
+      (ember.material as THREE.MeshBasicMaterial).color.setHSL(0.04, 1, 0.45 + Math.sin(performance.now() * 0.012) * 0.08);
+      if (d?.moved && d.inFlame && this.flame.visible && this.splintState !== "lit") {
+        d.flameT += dt;
+        if (d.flameT > 0.5) {
+          this.setSplintState("lit");
+          const at = this.rootScreen(this.splint.position);
+          if (at) this.onSplintFx("lit", at.x, at.y);
+        }
+      } else if (d) d.flameT = 0;
+      if (this.splintLife > 0) {
+        this.splintLife -= dt;
+        if (this.splintLife <= 0) this.setSplintState("out");
+      }
+      if (d?.done) {
+        d.done -= dt;
+        if (d.done <= 0) {
+          this.splint.visible = false;
+          this.splintDrag = null;
+        }
+      }
+    }
+    const p = this.popBurst;
+    if (p && p.t < 1) {
+      p.t += dt / 0.3;
+      p.m.visible = p.t < 1;
+      p.m.scale.setScalar(0.6 + p.t * 2.4);
+      p.m.material.opacity = 0.9 * (1 - p.t);
+    } else if (p) p.m.visible = false;
   }
 
   /* ---------- picking up glassware and pouring it into another vessel ---------- */
@@ -2141,6 +2419,7 @@ export class LabScene {
     const el = this.renderer.domElement;
     this.bindBottleDrag(el);
     this.bindVesselDrag(el);
+    this.bindSplintDrag(el);
     el.addEventListener("pointerdown", (e) => {
       this.downAt = { x: e.clientX, y: e.clientY };
       this.lastDrag = { x: e.clientX, y: e.clientY };
@@ -2207,7 +2486,7 @@ export class LabScene {
         this.walker.look(e.movementX, e.movementY);
         return;
       }
-      if (this.bottleDrag?.moved || this.vesselDrag?.moved) return; // carrying a bottle or vessel: the drag owns the prompt and cursor
+      if (this.bottleDrag?.moved || this.vesselDrag?.moved || this.splintDrag?.moved) return; // carrying a bottle or vessel: the drag owns the prompt and cursor
       if (this.mode === "walk" && this.dragging) {
         this.walker.look(e.clientX - this.lastDrag.x, e.clientY - this.lastDrag.y);
         this.lastDrag = { x: e.clientX, y: e.clientY };
@@ -2394,7 +2673,7 @@ export class LabScene {
 
   /** True while the learner is holding a vessel (picked up, pouring, or being set down). */
   get holdingVessel(): boolean {
-    return !!this.vesselDrag?.moved || !!this.bottleDrag?.moved;
+    return !!this.vesselDrag?.moved || !!this.bottleDrag?.moved || !!this.splintDrag?.moved;
   }
 
   /** True while a bottle is on its way into a vessel (the pour animation is playing). */
@@ -2725,7 +3004,7 @@ export class LabScene {
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
     const kit = [this.hotplate, this.tripod, this.bath, this.probes.ph, this.probes.cond].filter((g) => g.visible);
     const tools = [...this.toolRest.values(), ...this.stations.values()].filter((g) => g.visible);
-    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps];
+    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps, this.splintPot];
     const hits = this.raycaster.intersectObjects(targets, true);
     // A meter probe stands inside the glass: let a tap on it win over the vessel wall in front.
     for (const h of hits) {
@@ -2975,6 +3254,7 @@ export class LabScene {
     }
     this.stepVesselDrag(dt);
     this.stepSolids(dt);
+    this.stepSplint(dt);
     this.updateInteract();
     this.renderer.render(this.scene, this.camera);
   }

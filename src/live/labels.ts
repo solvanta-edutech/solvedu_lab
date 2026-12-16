@@ -12,6 +12,7 @@
  * Plain strings and plain objects only: no DOM, so this is all testable in Node.
  */
 import { pH, pressureAtm, readings } from "../engine/chemistry";
+import { headspaceMix } from "../engine/headspace";
 import type { ReactionData, Species, Vessel } from "../engine/types";
 import { activeEquations } from "./equation";
 import { pretty, sci, type LabelToggles, type Piece, type PieceDef, type SpeciesLine } from "./types";
@@ -309,6 +310,12 @@ export function labelBlock(piece: Piece, def: PieceDef, data: ReactionData): Lab
   // line is always shown while the stopper is in: it is the reason the stopper pops.
   const atm = pressureAtm(v);
   if (atm !== undefined) lines.push(`${atm.toFixed(2)} atm (stoppered)`);
+
+  // What fills the space above the liquid: the gas a reaction gave off, as a share of that space
+  // (the rest is room air). This is what a splint or limewater test actually meets.
+  const mix = headspaceMix(v);
+  const above = Object.entries(mix.gases).filter(([, f]) => f >= 0.01).sort((a, b) => b[1] - a[1]);
+  if (above.length) lines.push(`Above the liquid: ${above.map(([g, f]) => `${prettySpecies(g)} ${Math.round(f * 100)} %`).join(", ")}${mix.air > 0.01 ? `, air ${Math.round(mix.air * 100)} %` : ""}`);
 
   if (t.pH) {
     const p = pH(v);

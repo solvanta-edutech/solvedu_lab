@@ -2,6 +2,7 @@
 // Pure TypeScript, no rendering: the 3D scene only reads its results.
 // Laws are written once as data (reactions.json) and applied to whatever is in the vessel.
 
+import { headspaceMix, headspaceMixAt, openGasStep, releaseToOpen } from "./headspace";
 import type { EventMeta, Item, Observation, ParticleForm, Reaction, ReactionData, Readings, Species, Vessel } from "./types";
 import { classifyPair } from "./rules";
 import sepJson from "../data/separation.json";
@@ -37,6 +38,7 @@ export function createVessel(capacityMl = 250): Vessel {
     settled: {},
     sealed: false,
     headGas: {},
+    openGas: {},
     unrinsed: {},
   };
 }
@@ -277,7 +279,7 @@ export function seal(v: Vessel, t: number) {
 export function unseal(v: Vessel, t: number) {
   if (!v.sealed) return;
   v.sealed = false;
-  v.headGas = {};
+  releaseToOpen(v);
   note(v, t, "The stopper is out: the trapped gas escapes into the room.", "info", {
     type: "sealed",
     ruleId: "action.unseal",
@@ -294,7 +296,7 @@ function pressureStep(v: Vessel, dt: number, t: number) {
   const p = pressureAtm(v)!;
   if (p > apparatus.pressure.burstAtm) {
     v.sealed = false;
-    v.headGas = {};
+    releaseToOpen(v);
     note(
       v,
       t,
@@ -512,6 +514,7 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
 
   // Stage 4: a stoppered vessel traps the gas given off this tick and may pop its stopper.
   if (v.sealed) pressureStep(v, dt, t);
+  else openGasStep(v, dt); // open: the gas lies above the liquid and slowly mixes away
 }
 
 /**
@@ -701,8 +704,65 @@ export function readings(v: Vessel, data: ReactionData): Readings {
 }
 
 /** Classic school gas tests at the mouth of the beaker. */
+/** Hydrogen pops when it makes up at least this fraction of the air at the mouth (its lower flammability limit, 4 % by volume). */
+export const H2_POP_FRACTION = 0.04;
+/** A flame goes out below about 15 % oxygen; a glowing splint needs well over half oxygen to relight. */
+const FLAME_OUT_O2 = 0.15;
+const RELIGHT_O2 = 0.5;
+const BRIGHTER_O2 = 0.35;
+
+export type SplintState = "lit" | "glowing" | "out";
+export interface SplintResult {
+  outcome: "pop" | "out" | "brighter" | "relight" | "none";
+  text: string;
+  /** The splint after the test. */
+  splint: SplintState;
+}
+
+/**
+ * Hold a lighted or glowing splint in the mouth of a vessel. The result comes from what is
+ * actually above the liquid (headspace.ts): hydrogen at or above 4 % pops and is used up, too
+ * little oxygen puts a flame or an ember out, and oxygen-rich gas makes a flame brighter or relights
+ * a glowing splint. A stoppered vessel has to be opened first, which the UI asks for.
+ */
+export function splintTest(v: Vessel, splint: "lit" | "glowing", t: number, depth = 0): SplintResult {
+  const mix = headspaceMixAt(v, depth); // depth: 0 at the mouth, 1 lowered down to the liquid
+  const h2 = mix.gases["H2(g)"] ?? 0;
+  const pct = (f: number) => `${Math.round(f * 100)} %`;
+  let r: SplintResult;
+  if (splint === "lit") {
+    if (h2 >= H2_POP_FRACTION) {
+      v.openGas["H2(g)"] = 0;
+      delete v.openGas["H2(g)"];
+      r = { outcome: "pop", splint: "lit", text: `Lighted splint: a squeaky pop. Hydrogen is present (about ${pct(h2)} of the gas at the mouth): 2H₂ + O₂ → 2H₂O.` };
+    } else if (mix.o2 < FLAME_OUT_O2) {
+      const what = (mix.gases["CO2(g)"] ?? 0) > 0.3 ? " Carbon dioxide does not let things burn: confirm it with limewater." : "";
+      r = { outcome: "out", splint: "out", text: `Lighted splint: the flame goes out. The gas here does not support burning (oxygen only about ${pct(mix.o2)}).${what}` };
+    } else if (mix.o2 >= BRIGHTER_O2) {
+      r = { outcome: "brighter", splint: "lit", text: `Lighted splint: it burns more brightly. The gas is rich in oxygen (about ${pct(mix.o2)}).` };
+    } else {
+      r = { outcome: "none", splint: "lit", text: "Lighted splint: no change, it keeps burning as it does in air. No hydrogen here, and nothing that puts a flame out." };
+    }
+  } else {
+    if (mix.o2 >= RELIGHT_O2) {
+      r = { outcome: "relight", splint: "lit", text: `Glowing splint: it bursts back into flame. Oxygen is present (about ${pct(mix.o2)} of the gas).` };
+    } else if (mix.o2 < FLAME_OUT_O2) {
+      r = { outcome: "out", splint: "out", text: `Glowing splint: the glow dies. The gas here does not support burning (oxygen only about ${pct(mix.o2)}).` };
+    } else {
+      r = { outcome: "none", splint: "glowing", text: "Glowing splint: it keeps glowing but does not relight. There is not enough oxygen: ordinary air is only 21 %." };
+    }
+  }
+  note(v, t, r.text, "test", {
+    type: "measured",
+    ruleId: `test.splint-${splint}`,
+    params: { depth: Math.round(depth * 100) / 100, h2: Math.round(h2 * 1000) / 1000, o2: Math.round(mix.o2 * 1000) / 1000, co2: Math.round((mix.gases["CO2(g)"] ?? 0) * 1000) / 1000 },
+  });
+  return r;
+}
+
 export function gasTest(v: Vessel, test: "splint" | "limewater", t: number): string {
-  const recent = (g: string) => v.lastGasAt[g] !== undefined && t - v.lastGasAt[g] < 5;
+  const mix = headspaceMix(v);
+  const recent = (g: string) => (v.lastGasAt[g] !== undefined && t - v.lastGasAt[g] < 5) || (mix.gases[g] ?? 0) >= (g === "H2(g)" ? H2_POP_FRACTION : 0.05);
   let result: string;
   if (test === "splint") {
     if (recent("H2(g)")) result = "Burning splint: squeaky pop. Hydrogen gas is present.";

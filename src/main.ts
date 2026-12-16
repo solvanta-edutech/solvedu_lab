@@ -3,7 +3,7 @@ import "./lab-shell.css";
 import itemsJson from "./data/items.json";
 import instJson from "./data/instruments.json";
 import dataJson from "./data/reactions.json";
-import { addItem, addVolume, createVessel, gasTest, readings, seal, step, unseal } from "./engine/chemistry";
+import { addItem, addVolume, createVessel, gasTest, readings, seal, splintTest, step, unseal } from "./engine/chemistry";
 import { EventLog } from "./engine/events";
 import { Recorder } from "./engine/recorder";
 import type { Item, ReactionData, Vessel } from "./engine/types";
@@ -37,12 +37,15 @@ const items = withInventory(itemsJson as Item[]);
 const data = dataJson as unknown as ReactionData;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** A clean, empty vessel of the right size; the flask and tubes have narrow necks that hold a gas in. */
+function freshVessel(id: VesselId): Vessel {
+  const v = createVessel(id === "beaker" || id === "flask" ? 250 : sepData.testTubeMl);
+  v.neck = id === "beaker" ? "wide" : "narrow";
+  return v;
+}
+
 /** Working vessels: the beaker, the conical flask under the burette and five test tubes. */
-const vessels = {
-  beaker: createVessel(250),
-  flask: createVessel(250),
-  ...Object.fromEntries(TUBE_IDS.map((id) => [id, createVessel(sepData.testTubeMl)])),
-} as Record<VesselId, Vessel>;
+const vessels = Object.fromEntries((["beaker", "flask", ...TUBE_IDS] as VesselId[]).map((id) => [id, freshVessel(id)])) as Record<VesselId, Vessel>;
 const vesselName = (id: VesselId) => (id === "beaker" ? "beaker" : id === "flask" ? "conical flask" : `test tube ${Number(id.slice(4)) + 1}`);
 let activeId: VesselId = "beaker";
 let vessel = vessels.beaker;
@@ -116,7 +119,7 @@ function disposeAndReset() {
     if (hasSolids(vessel)) green.wasteSolids++;
   }
   const hadContents = disposedMl > 0 || hasSolids(vessel);
-  vessels[activeId] = createVessel(250);
+  vessels[activeId] = freshVessel(activeId); // a tube stays a tube
   vessel = vessels[activeId];
   if (activeId === "flask") titrationExperiment?.onFlaskReset();
   if (hadContents)
@@ -156,7 +159,7 @@ function resetExperiment() {
     const v = vessels[id];
     disposedMl += v.volumeMl;
     if (hasSolids(v)) disposedSolids++;
-    vessels[id] = createVessel(id === "beaker" || id === "flask" ? 250 : sepData.testTubeMl);
+    vessels[id] = freshVessel(id);
   }
   green.wasteMl += disposedMl;
   green.wasteSolids += disposedSolids;
@@ -1389,6 +1392,8 @@ const liveFx = new Effects($("stage"));
 const fxSeen = new WeakMap<Vessel, number>();
 /** Vessels whose stopper has just blown out, puffing gas from the mouth for a moment. */
 const puffs = new Map<VesselId, number>();
+/** Wisps of smoke from a splint that was blown out or went out (screen points). */
+const splintPuffs: { x: number; y: number; left: number }[] = [];
 
 function fxTick(dt: number) {
   const r = $("stage").getBoundingClientRect();
@@ -1410,8 +1415,38 @@ function fxTick(dt: number) {
     if (left - dt <= 0) puffs.delete(id);
     else puffs.set(id, left - dt);
   }
+  for (const p of splintPuffs) {
+    liveFx.smoke({ x: p.x - r.left, y: p.y - r.top }, { rate: 18, color: "#c9cfd4" });
+    p.left -= dt;
+  }
+  for (let i = splintPuffs.length - 1; i >= 0; i--) if (splintPuffs[i].left <= 0) splintPuffs.splice(i, 1);
   liveFx.tick(dt);
 }
+
+/* Wooden splints: the scene carries the splint (lit in the Bunsen flame, shaken out to a glowing
+ * tip); the test itself is the engine's, from what is actually above the liquid. */
+scene.onSplintTest = (id, splint, depth) => {
+  if (!haveVessel(id)) return null;
+  const v = vessels[id];
+  if (v.sealed) {
+    note(`The ${vesselName(id)} is stoppered: take the stopper out, then hold the splint at the mouth straight away.`, "warning");
+    return null;
+  }
+  // The result goes in that vessel's notes and on screen; the working vessel (and the camera) stay put.
+  const r = splintTest(v, splint, t, depth);
+  recorder.log(t, "test", { test: `splint-${splint}`, vessel: id, depth: Math.round(depth * 100) / 100, outcome: r.outcome, result: r.text });
+  ui.toast(r.text);
+  return r;
+};
+scene.onSplintFx = (kind, x, y) => {
+  const r = $("stage").getBoundingClientRect();
+  const at = { x: x - r.left, y: y - r.top };
+  if (kind === "pop") {
+    liveFx.flash(90);
+    liveFx.glow(at, "#ffd27a", 450);
+  } else if (kind === "lit") liveFx.glow(at, "#ffb02e", 400);
+  else splintPuffs.push({ x, y, left: kind === "blown" ? 0.5 : 0.8 }); // a wisp of smoke
+};
 
 /* ---------- compact workspace controls: selected-object strip and inventory drawer ---------- */
 contextBar = new ContextBar(() => {
