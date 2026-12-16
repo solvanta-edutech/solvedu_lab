@@ -77,7 +77,7 @@ describe("explain() turns a typed event into plain English", () => {
     const types: EventType[] = [
       "added", "poured", "filtered", "decanted", "centrifuged", "separated", "distilled",
       "reaction", "observation", "measured", "no_reaction", "predicted", "not_simulated",
-      "unsupported", "indicator", "hazard", "sealed", "pressure", "contamination",
+      "unsupported", "indicator", "hazard", "sealed", "pressure", "contamination", "rinse", "disposed",
       "splash", "overflow", "hot", "shock", "settling", "system",
     ];
     for (const type of types) {

@@ -24,6 +24,8 @@ const INFO_NAMES: Record<InfoKey, string> = {
   spatula: "Spatula",
   forceps: "Forceps",
   splints: "Wooden splints",
+  marker: "Marker pen",
+  waste: "Chemical waste container",
 };
 /** How far you can reach while walking (metres from the eye). */
 const REACH = 2.4;
@@ -123,6 +125,14 @@ interface PourAnim {
 }
 
 export type SolidTool = "spatula" | "forceps";
+/** Where a held vessel can be emptied: down the sink, or into the chemical-waste container. */
+export type Drain = "sink" | "waste";
+/** Anything a held vessel can be poured into. */
+export type PourTarget = VesselId | Drain;
+const isDrain = (t: PourTarget | null): t is Drain => t === "sink" || t === "waste";
+/** The sink basin (bench units) and the waste container beside it, at the back of the bench. */
+const SINK_POS = new THREE.Vector3(-3.0, 0, 0.25);
+const WASTE_POS = new THREE.Vector3(-2.72, 0, -0.45); // behind the sink's right-hand side, clear of the tap and the jars
 /** Forceps for pieces (ribbon, chips); a spatula for powders, granules and crystals. */
 export const toolFor = (item: Pick<Item, "form">): SolidTool => (item.form === "ribbon" || item.form === "chips" ? "forceps" : "spatula");
 /** The white tile at the front of the bench where the spatula and forceps rest (bench units). */
@@ -686,6 +696,7 @@ export class LabScene {
     );
     basin.position.set(-3.0, 0.047, 0.25);
     this.root.add(basin);
+    this.sinkBasin = basin;
     const tapBase = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.34, 16), steel);
     tapBase.position.set(-3.42, 0.2, -0.17);
     this.root.add(tapBase);
@@ -1417,6 +1428,8 @@ export class LabScene {
     this.restTool("forceps");
 
     this.buildSplints();
+    this.buildMarker();
+    this.buildWasteCan();
 
     this.grains = new THREE.InstancedMesh(new THREE.SphereGeometry(0.011, 5, 4), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1 }), 60);
     this.grains.count = 60;
@@ -1853,6 +1866,214 @@ export class LabScene {
     } else if (p) p.m.visible = false;
   }
 
+  /* ---------- the sink and the waste container as places to empty a vessel ---------- */
+
+  private sinkBasin!: THREE.Object3D;
+  private wasteCan!: THREE.Group;
+
+  private buildWasteCan() {
+    const g = new THREE.Group();
+    const hdpe = new THREE.MeshStandardMaterial({ color: "#eef1ea", roughness: 0.65 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.22, 0.56, 24), hdpe);
+    body.position.y = 0.28;
+    const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.21, 0.08, 24), hdpe);
+    shoulder.position.y = 0.6;
+    const funnel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.03, 0.17, 24, 1, true),
+      new THREE.MeshStandardMaterial({ color: "#1d2329", roughness: 0.5, side: THREE.DoubleSide }),
+    );
+    funnel.position.y = 0.72;
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 256;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "#ffd84a";
+    x.fillRect(0, 0, 512, 256);
+    x.strokeStyle = "#1d1d1d";
+    x.lineWidth = 14;
+    x.strokeRect(10, 10, 492, 236);
+    x.fillStyle = "#1d1d1d";
+    x.textAlign = "center";
+    x.font = "bold 62px system-ui, sans-serif";
+    x.fillText("LIQUID", 256, 90);
+    x.fillText("CHEMICAL WASTE", 256, 160);
+    x.font = "bold 30px system-ui, sans-serif";
+    x.fillText("No sink disposal of these", 256, 215);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(new THREE.CylinderGeometry(0.2205, 0.2205, 0.2, 32, 1, true, -Math.PI / 2.2, Math.PI / 1.1), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+    label.position.y = 0.3; // the arc is centred on +z: the label faces the learner
+    g.add(body, shoulder, funnel, label);
+    g.position.copy(WASTE_POS);
+    g.traverse((o) => {
+      o.castShadow = true;
+      o.userData.info = "waste";
+    });
+    this.root.add(g);
+    this.wasteCan = g;
+  }
+
+  /** Where to aim a pour (bench units): its mouth's centre and height, and the floor a stream lands on. */
+  private targetMouth(t: PourTarget): { pos: THREE.Vector3; top: number; floor: number } {
+    if (t === "sink") return { pos: SINK_POS.clone(), top: 0.06, floor: 0.05 };
+    if (t === "waste") return { pos: WASTE_POS.clone(), top: 0.8, floor: 0.68 };
+    const v = this.vesselAt(t);
+    return { pos: v.pos, top: v.top, floor: this.surfaceRootY(t) };
+  }
+
+  private targetScreen(t: PourTarget): { x: number; y: number } | null {
+    if (!isDrain(t)) return this.vesselScreen(t);
+    const m = this.targetMouth(t);
+    return this.rootScreen(new THREE.Vector3(m.pos.x, m.top, m.pos.z));
+  }
+
+  /* ---------- the marker pen: write a label on any glassware ---------- */
+
+  /** The marker was let go over a vessel: ask the learner what to write. */
+  onLabelRequest: (id: VesselId, at: { x: number; y: number }) => void = () => {};
+
+  private marker!: THREE.Group;
+  private markerDrag: { downX: number; downY: number; moved: boolean; target: VesselId | null } | null = null;
+  private glassLabels = new Map<VesselId, THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>>();
+
+  private markerRest() {
+    return TOOL_TILE_POS.clone().add(new THREE.Vector3(-0.3, 0.05, 0.2));
+  }
+
+  private buildMarker() {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.3, 14), new THREE.MeshStandardMaterial({ color: "#20242a", roughness: 0.45 }));
+    body.rotation.z = Math.PI / 2;
+    body.position.x = 0.2;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0265, 0.0265, 0.05, 14), new THREE.MeshStandardMaterial({ color: "#e9edf0", roughness: 0.5 }));
+    band.rotation.z = Math.PI / 2;
+    band.position.x = 0.2;
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.008, 0.05, 12), new THREE.MeshStandardMaterial({ color: "#20242a" }));
+    cone.rotation.z = -Math.PI / 2;
+    cone.position.x = 0.03;
+    const nib = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), new THREE.MeshStandardMaterial({ color: "#050505" }));
+    g.add(body, band, cone, nib);
+    g.traverse((o) => {
+      o.castShadow = true;
+      o.userData.info = "marker";
+      o.userData.marker = true;
+    });
+    g.position.copy(this.markerRest());
+    this.root.add(g);
+    this.marker = g;
+  }
+
+  /** Where a label sits on a vessel, in that vessel's own units, with the label's size. */
+  private labelSpot(id: VesselId): { at: THREE.Vector3; w: number; h: number } {
+    if (id === "beaker") return { at: new THREE.Vector3(0, BEAKER_H * 0.55, BEAKER_R + 0.006), w: 0.38, h: 0.13 };
+    if (id === "flask") return { at: new THREE.Vector3(0, 0.055, flaskR(0.055) + 0.0012), w: 0.04, h: 0.014 };
+    return { at: new THREE.Vector3(0, TUBE_H * 0.72, INNER_R + 0.0016), w: 0.024, h: 0.009 };
+  }
+
+  /** Write (or wipe, with "") a marker label on a vessel's glass. It goes where the vessel goes. */
+  setVesselLabel(id: VesselId, text: string) {
+    const old = this.glassLabels.get(id);
+    if (old) {
+      old.parent?.remove(old);
+      old.material.map?.dispose();
+      old.material.dispose();
+      old.geometry.dispose();
+      this.glassLabels.delete(id);
+    }
+    if (!text) return;
+    const spot = this.labelSpot(id);
+    const c = document.createElement("canvas");
+    c.width = 384;
+    c.height = 128;
+    const x = c.getContext("2d")!;
+    // A strip of white labelling tape with the words in black marker.
+    x.fillStyle = "rgba(250, 250, 246, 0.92)";
+    x.beginPath();
+    x.roundRect(4, 10, 376, 108, 10);
+    x.fill();
+    x.fillStyle = "#121417";
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    let size = 84;
+    const font = (n: number) => `700 ${n}px "Segoe Print", "Bradley Hand", "Comic Sans MS", "Chalkboard SE", cursive`;
+    x.font = font(size);
+    while (x.measureText(text).width > 350 && size > 30) x.font = font((size -= 4));
+    x.fillText(text, 192, 66);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(spot.w, spot.h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    m.position.copy(spot.at);
+    m.renderOrder = 3;
+    this.liftObject(id).add(m);
+    this.glassLabels.set(id, m);
+  }
+
+  private bindMarkerDrag(el: HTMLCanvasElement) {
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hitPt = new THREE.Vector3();
+    el.addEventListener("pointerdown", (e) => {
+      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag || this.vesselDrag || this.splintDrag || this.markerDrag) return;
+      const hit = this.pick(e);
+      if (!hit?.userData.marker) return;
+      this.markerDrag = { downX: e.clientX, downY: e.clientY, moved: false, target: null };
+      this.controls.enabled = false;
+    });
+    el.addEventListener("pointermove", (e) => {
+      const d = this.markerDrag;
+      if (!d) return;
+      if (!d.moved && Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 8) return;
+      d.moved = true;
+      let best: VesselId | null = null;
+      let bestD = 110;
+      for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
+        if (!this.canPourInto(id)) continue;
+        const spot = this.labelSpot(id);
+        const w = this.liftObject(id).localToWorld(spot.at.clone());
+        const at = this.rootScreen(this.root.worldToLocal(w));
+        if (!at) continue;
+        const dist = Math.hypot(at.x - e.clientX, at.y - e.clientY);
+        if (dist < bestD) {
+          bestD = dist;
+          best = id;
+        }
+      }
+      d.target = best;
+      if (best) {
+        // Nib on the glass where the label goes.
+        const spot = this.labelSpot(best);
+        const w = this.liftObject(best).localToWorld(spot.at.clone().add(new THREE.Vector3(0, 0, 0.002)));
+        this.marker.position.copy(this.root.worldToLocal(w));
+        this.marker.rotation.set(0, -0.5, 0.45);
+      } else {
+        plane.constant = -this.root.localToWorld(new THREE.Vector3(0, 0, 0)).y;
+        this.ray(e);
+        if (this.raycaster.ray.intersectPlane(plane, hitPt)) {
+          const p = this.root.worldToLocal(hitPt.clone());
+          this.marker.position.set(p.x, 0.5, p.z);
+        }
+        this.marker.rotation.set(0, 0, 0.45);
+      }
+      this.hoverFocus = best ? { id: `label-${best}`, obj: this.vesselObject(best), key: "Release", name: this.vesselName(best), verb: "Let go to write a label on it", run: () => {} } : null;
+      el.style.cursor = "grabbing";
+    });
+    const finish = (e: PointerEvent) => {
+      const d = this.markerDrag;
+      if (!d) return;
+      this.markerDrag = null;
+      this.hoverFocus = null;
+      if (this.mode === "bench") this.controls.enabled = true;
+      if (!d.moved) return; // a tap: the marker says what it is
+      e.stopImmediatePropagation();
+      const target = d.target;
+      this.marker.position.copy(this.markerRest());
+      this.marker.rotation.set(0, 0, 0);
+      if (target) this.onLabelRequest(target, { x: e.clientX, y: e.clientY });
+    };
+    el.addEventListener("pointerup", finish, { capture: true });
+    el.addEventListener("pointercancel", finish);
+  }
+
   /* ---------- picking up glassware and pouring it into another vessel ---------- */
 
   /** Why a vessel can't be picked up now (empty, stoppered, too hot…), or null if it can. */
@@ -1860,9 +2081,11 @@ export class LabScene {
   /** The engine's volume in a vessel, cm³. */
   vesselVolume: (id: VesselId) => number = () => 0;
   /** Pour `ml` from one vessel into another at `rateMlS`; returns the volume that left the source. */
-  onVesselPour: (from: VesselId, to: VesselId, ml: number, rateMlS: number) => number = () => 0;
+  onVesselPour: (from: VesselId, to: PourTarget, ml: number, rateMlS: number) => number = () => 0;
   /** A held pour has ended (the vessel was set down). */
-  onVesselPourEnd: (from: VesselId, to: VesselId) => void = () => {};
+  onVesselPourEnd: (from: VesselId, to: PourTarget) => void = () => {};
+  /** The vessel is tipped right over a drain with its liquid gone: its solids slide out. */
+  onTipOut: (from: VesselId, to: Drain) => void = () => {};
   onLiftRefused: (message: string) => void = () => {};
 
   private vesselDrag: {
@@ -1872,14 +2095,15 @@ export class LabScene {
     downX: number;
     downY: number;
     moved: boolean;
-    target: VesselId | null;
+    target: PourTarget | null;
     tilt: number;
     lastY: number;
+    tippedOut?: boolean;
     carry: THREE.Vector3; // where it is carried (root units) when not over a vessel
     pending: number; // cm³ poured since the last hand-over to the engine
     since: number;
     rate: number;
-    pouredInto: Set<VesselId>;
+    pouredInto: Set<PourTarget>;
     releasing: number; // > 0 while it is being set back down
     releaseFrom?: { pos: THREE.Vector3; tilt: number };
   } | null = null;
@@ -1985,14 +2209,14 @@ export class LabScene {
       }
       // Is it over another vessel's mouth? Once over one, it stays there while you tip it
       // (sliding up and down is the tipping); move well away sideways to leave.
-      let best: VesselId | null = null;
+      let best: PourTarget | null = null;
+      const candidates: PourTarget[] = [...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((id) => id !== d.id && this.canPourInto(id)), "sink", "waste"];
       if (d.target) {
         // Over a vessel already: sliding up and down tips, so follow whichever mouth is nearest
         // sideways (the tubes in the rack stand close together); move well away to leave.
         let bestDx = 170;
-        for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
-          if (id === d.id || !this.canPourInto(id)) continue;
-          const at = this.vesselScreen(id);
+        for (const id of candidates) {
+          const at = this.targetScreen(id);
           if (!at || at.y - e.clientY > 260 || e.clientY - at.y > 60) continue;
           const dx = Math.abs(at.x - e.clientX) - (id === d.target ? 6 : 0); // a little stickiness
           if (dx < bestDx) {
@@ -2003,9 +2227,8 @@ export class LabScene {
       }
       if (!best) {
         let bestD = 120;
-        for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
-          if (id === d.id || !this.canPourInto(id)) continue;
-          const at = this.vesselScreen(id);
+        for (const id of candidates) {
+          const at = this.targetScreen(id);
           if (!at) continue;
           const dist = Math.hypot(at.x - e.clientX, at.y - e.clientY);
           if (dist < bestD) {
@@ -2033,7 +2256,14 @@ export class LabScene {
         }
       }
       this.hoverFocus = best
-        ? { id: `pour-${best}`, obj: this.vesselObject(best), key: "Tip", name: this.vesselName(best), verb: "Slide up to pour, down to stop. Let go to set down", run: () => {} }
+        ? {
+            id: `pour-${best}`,
+            obj: isDrain(best) ? (best === "sink" ? this.sinkBasin : this.wasteCan) : this.vesselObject(best),
+            key: "Tip",
+            name: best === "sink" ? "Sink" : best === "waste" ? "Chemical waste" : this.vesselName(best),
+            verb: isDrain(best) ? "Slide up to empty it. Tip right over and solids slide out too. Let go to set down" : "Slide up to pour, down to stop. Let go to set down",
+            run: () => {},
+          }
         : null;
       el.style.cursor = "grabbing";
     });
@@ -2108,14 +2338,14 @@ export class LabScene {
       }
     } else if (d.target) {
       // Hold it so the lip sits just above the other vessel's mouth.
-      const t = this.vesselAt(d.target);
+      const t = this.targetMouth(d.target);
       const th = d.tilt;
       const lip = new THREE.Vector3(
         (-drawn.mouthR * Math.cos(th) - drawn.y1 * Math.sin(th)) * k,
         (-drawn.mouthR * Math.sin(th) + drawn.y1 * Math.cos(th)) * k,
         0,
       );
-      const gap = isTube(d.target) ? 0.08 : 0.12;
+      const gap = d.target === "sink" ? 0.3 : isDrain(d.target) ? 0.1 : isTube(d.target) ? 0.08 : 0.12;
       this.placeInRoot(d.obj, new THREE.Vector3(t.pos.x, t.top + gap, t.pos.z).sub(lip));
       d.obj.rotation.z = th;
     } else {
@@ -2134,6 +2364,12 @@ export class LabScene {
       d.pending += Math.min(d.rate * dt, Math.max(0, vol - d.pending));
       d.since += dt;
       if (d.pending >= 0.5 || d.since >= 0.15) this.flushVesselPour(d);
+    }
+    // Over a drain, tipped right over with the liquid gone: whatever solid is left slides out.
+    if (isDrain(d.target) && !d.releasing && !d.tippedOut && d.tilt > 1.45 && vol < 0.5) {
+      d.tippedOut = true;
+      d.pouredInto.add(d.target);
+      this.onTipOut(d.id, d.target);
     }
 
     // Keep the liquid level: clip its brim-full body at the level surface. The drawn beaker is
@@ -2158,7 +2394,7 @@ export class LabScene {
     if (show) {
       const lipLocal = new THREE.Vector3(-drawn.mouthR - (drawn.y1 - drawn.y0) * 0.01, drawn.y1, 0);
       const from = this.root.worldToLocal(d.obj.localToWorld(lipLocal));
-      const to = this.surfaceRootY(d.target!);
+      const to = isDrain(d.target) ? this.targetMouth(d.target).floor : this.surfaceRootY(d.target!);
       this.stream.position.copy(from);
       this.stream.scale.set(
         Math.min(2.6, Math.max(0.45, Math.sqrt(d.rate / 4))),
@@ -2423,6 +2659,7 @@ export class LabScene {
     this.bindBottleDrag(el);
     this.bindVesselDrag(el);
     this.bindSplintDrag(el);
+    this.bindMarkerDrag(el);
     el.addEventListener("pointerdown", (e) => {
       this.downAt = { x: e.clientX, y: e.clientY };
       this.lastDrag = { x: e.clientX, y: e.clientY };
@@ -2489,7 +2726,7 @@ export class LabScene {
         this.walker.look(e.movementX, e.movementY);
         return;
       }
-      if (this.bottleDrag?.moved || this.vesselDrag?.moved || this.splintDrag?.moved) return; // carrying a bottle or vessel: the drag owns the prompt and cursor
+      if (this.bottleDrag?.moved || this.vesselDrag?.moved || this.splintDrag?.moved || this.markerDrag?.moved) return; // carrying a bottle or vessel: the drag owns the prompt and cursor
       if (this.mode === "walk" && this.dragging) {
         this.walker.look(e.clientX - this.lastDrag.x, e.clientY - this.lastDrag.y);
         this.lastDrag = { x: e.clientX, y: e.clientY };
@@ -2676,7 +2913,7 @@ export class LabScene {
 
   /** True while the learner is holding a vessel (picked up, pouring, or being set down). */
   get holdingVessel(): boolean {
-    return !!this.vesselDrag?.moved || !!this.bottleDrag?.moved || !!this.splintDrag?.moved;
+    return !!this.vesselDrag?.moved || !!this.bottleDrag?.moved || !!this.splintDrag?.moved || !!this.markerDrag?.moved;
   }
 
   /** True while a bottle is on its way into a vessel (the pour animation is playing). */
@@ -3007,7 +3244,7 @@ export class LabScene {
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
     const kit = [this.hotplate, this.tripod, this.bath, this.probes.ph, this.probes.cond].filter((g) => g.visible);
     const tools = [...this.toolRest.values(), ...this.stations.values()].filter((g) => g.visible);
-    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps, this.splintPot];
+    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps, this.splintPot, this.marker, this.wasteCan];
     const hits = this.raycaster.intersectObjects(targets, true);
     // A meter probe stands inside the glass: let a tap on it win over the vessel wall in front.
     for (const h of hits) {

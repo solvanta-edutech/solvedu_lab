@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.23: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.24: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,29 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.24: marker-pen labels, and emptying glassware into the sink or the waste
+
+Stage 4 of the features taken from the reference recording.
+
+- **Marker pen.** It lies on the tool tile. Drag it to a beaker, the flask or a test tube and let go, and a small box asks what to write ("A", "0.1 M HCl", "Unknown 2").
+  - The label is drawn on the glass in 3D, in marker on labelling tape, and goes wherever the vessel goes.
+  - It shows beside the vessel's name in its readout.
+  - Drag the pen there again to change it, or leave the box empty to wipe it. Emptying and rinsing keep it; putting the glassware back in the store wipes it.
+  - Labels are logged (`label` events).
+- **Chemical-waste container.** A labelled container with a funnel stands behind the sink.
+  - Pick up a vessel, as in Stage 1, and tip it over the funnel or the sink to empty it.
+  - Tip it right over (past about 83°) once the liquid is out, and any solids slide out too.
+- **Where it may go** (`src/engine/disposal.ts`, checked as you start to pour):
+  - Copper, silver, lead, barium, manganese (permanganate), chromium, nickel, cobalt, zinc and mercury compounds go in the waste, never the sink.
+  - Solids never go down the sink, because they block the trap.
+  - 1 M acid or alkali is neutralised or diluted first. Dilute acid or alkali, and harmless solutions, may go down the sink with plenty of water.
+  - Unknowns go in the waste.
+  - The first rinse of a vessel that held a heavy-metal salt goes in the waste too, as in a real laboratory.
+  - Harmless contents in the waste get a gentle note: the container fills up, and its collection costs money.
+  - Each emptying is logged (`dispose` events with the verdict and reasons). Waste-container volumes count in the green tally, and a wrong drain counts as a safety slip.
+- **Rinsing works physically.** An emptied vessel keeps a drop of its old contents. Add distilled water and you get a "Rinsing" note instead of a contamination warning. Empty the rinse, and what remains is about 200 times weaker; below a micromole the glass counts as clean. (The engine's default warning is unchanged, so the fixtures shared with the Flutter engine still agree.)
+- New note types `rinse` and `disposed`, each with its explanation.
 
 ## v0.23: smoother frame rate, and no side sheet when you pick a reagent
 

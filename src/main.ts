@@ -3,7 +3,8 @@ import "./lab-shell.css";
 import itemsJson from "./data/items.json";
 import instJson from "./data/instruments.json";
 import dataJson from "./data/reactions.json";
-import { addItem, addVolume, createVessel, gasTest, readings, seal, splintTest, step, unseal } from "./engine/chemistry";
+import { addItem, addVolume, createVessel, gasTest, note as noteIn, readings, seal, splintTest, step, unseal } from "./engine/chemistry";
+import { judgeDisposal, tipOutSolids, type DisposalVerdict } from "./engine/disposal";
 import { EventLog } from "./engine/events";
 import { Recorder } from "./engine/recorder";
 import type { Item, ReactionData, Vessel } from "./engine/types";
@@ -23,7 +24,7 @@ import { assetUrl, isFlammable, portionMassG, recordFor, withInventory } from ".
 import { InstrumentPanel } from "./ui/instruments";
 import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
-import { isTube, LabScene, toolFor, TRAY_SLOTS, TUBE_IDS, type CameraPreset, type InfoKey, type Place, type VesselId } from "./scene/lab";
+import { isTube, LabScene, toolFor, TRAY_SLOTS, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type Place, type VesselId } from "./scene/lab";
 import { Immersive } from "./ui/immersive";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Residue } from "./engine/separation";
 import { APPARATUS, APPARATUS_CATEGORIES } from "./scene/world";
@@ -160,6 +161,7 @@ function resetExperiment() {
     disposedMl += v.volumeMl;
     if (hasSolids(v)) disposedSolids++;
     vessels[id] = freshVessel(id);
+    wipeLabel(id);
   }
   green.wasteMl += disposedMl;
   green.wasteSolids += disposedSolids;
@@ -478,8 +480,16 @@ function takeApparatus(id: string) {
   inventory?.sync();
 }
 
+/** A vessel's marker label comes off when it is washed up and put away. */
+function wipeLabel(id: VesselId) {
+  if (!glassLabels.delete(id)) return;
+  scene.setVesselLabel(id, "");
+}
+
 function returnApparatus(id: string) {
   if (!collected.delete(id)) return;
+  const glass: Partial<Record<string, VesselId[]>> = { beaker250: ["beaker"], conical: ["flask"], testtubes: [...TUBE_IDS] };
+  for (const v of glass[id] ?? []) wipeLabel(v);
   scene.world.setApparatusOnBench(id, false);
   recorder.log(t, "return-apparatus", { item: id });
   renderTray();
@@ -886,7 +896,9 @@ const add = async () => {
   snapshot();
   await scene.pour(item, () => {
     const mass = hasInstrument("balance") ? portionMassG(item) : null;
-    const ok = addItem(vessel, item, data, t, mass !== null ? { shown: `${set.balance.reading(mass)!.toFixed(2)} g on the balance` } : {});
+    // Distilled water into an emptied, unrinsed vessel is a rinse: say so rather than warn.
+    const rinse = item.id === "water" && !(vessel.volumeMl > 0) && Object.keys(vessel.unrinsed ?? {}).length > 0;
+    const ok = addItem(vessel, item, data, t, { ...(mass !== null ? { shown: `${set.balance.reading(mass)!.toFixed(2)} g on the balance` } : {}), rinse });
     recorder.log(t, ok ? "pour" : "warning", {
       item: item.id,
       volumeMl: item.dispense.volumeMl,
@@ -1186,7 +1198,9 @@ scene.onDragPour = (itemId, into) => {
  * note said once, with its total. */
 const HOT_TOUCH_C = (instJson as unknown as { apparatus: { hot: { touchC: number } } }).apparatus.hot.touchC;
 const POUR_NOTES = new Set(["poured", "splash", "overflow", "hot", "shock"]);
-let pourSession: { from: VesselId; to: VesselId; fromStart: number; toStart: number; total: number; peak: number } | null = null;
+let pourSession: { from: VesselId; to: PourTarget; fromStart: number; toStart: number; total: number; peak: number; verdict?: DisposalVerdict; solids?: boolean } | null = null;
+/** Where emptied liquid goes (the sink, or the waste container): never kept, only measured. */
+const drainVessel = createVessel(1e6);
 
 /** Keep one note of each pour kind made since `start`, with the session's running totals. */
 function collapsePourNotes(v: Vessel, start: number) {
@@ -1217,8 +1231,21 @@ function collapsePourNotes(v: Vessel, start: number) {
 function endPourSession() {
   const p = pourSession;
   pourSession = null;
-  if (!p || !(p.total > 0)) return;
-  recorder.log(t, "separate", { what: "pour", from: p.from, into: p.to, ml: Math.round(p.total * 100) / 100, peakMlS: Math.round(p.peak * 10) / 10, by: "hand" });
+  if (!p || !(p.total > 0 || p.solids)) return;
+  const ml = Math.round(p.total * 100) / 100;
+  if (p.to === "sink" || p.to === "waste") {
+    recorder.log(t, "dispose", { vessel: p.from, to: p.to, ml, solids: !!p.solids, ok: p.verdict!.ok, reasons: p.verdict!.reasons.join(",") });
+    if (p.to === "waste") {
+      green.wasteMl += p.total;
+      if (p.solids) green.wasteSolids++;
+      renderGreen();
+    }
+    if (!p.verdict!.ok) safetySlips++;
+    // Emptied after a rinse: what is left on the walls is a negligible film, so the glass counts as clean.
+    const v = vessels[p.from];
+    const traces = Object.values(v.unrinsed ?? {}).reduce((a, b) => a + b, 0);
+    if (!(v.volumeMl > 0.05) && traces < 1e-6) v.unrinsed = {};
+  } else recorder.log(t, "separate", { what: "pour", from: p.from, into: p.to, ml, peakMlS: Math.round(p.peak * 10) / 10, by: "hand" });
   updateLayers();
   renderTubes();
   renderSeparation();
@@ -1230,27 +1257,92 @@ scene.canLiftVessel = (id) => {
   const v = vessels[id];
   if (v.sealed) return `The ${vesselName(id)} is stoppered: take the stopper out before you pour.`;
   if (v.tempC >= HOT_TOUCH_C) return `The ${vesselName(id)} is at ${v.tempC.toFixed(0)} °C: too hot to hold in your hand. Let it cool first.`;
-  if (!(v.volumeMl > 0.05)) return `The ${vesselName(id)} is empty: nothing to pour.`;
+  if (!(v.volumeMl > 0.05) && !hasSolids(v)) return `The ${vesselName(id)} is empty: nothing to pour.`;
   return null;
 };
 scene.onLiftRefused = (msg) => note(msg, "warning");
-scene.onVesselPour = (from, to, ml, rate) => {
-  if (!pourSession || pourSession.from !== from || pourSession.to !== to) {
-    endPourSession();
-    snapshot([from, to]);
-    pourSession = { from, to, fromStart: vessels[from].observations.length, toStart: vessels[to].observations.length, total: 0, peak: 0 };
+/** Begin (or continue) the held pour from one vessel to a target; a drain is judged once, as it starts. */
+function pourSessionFor(from: VesselId, to: PourTarget) {
+  if (pourSession && pourSession.from === from && pourSession.to === to) return pourSession;
+  endPourSession();
+  const drain = to === "sink" || to === "waste";
+  snapshot(drain ? [from] : [from, to]);
+  pourSession = { from, to, fromStart: vessels[from].observations.length, toStart: drain ? 0 : vessels[to].observations.length, total: 0, peak: 0 };
+  if (drain) {
+    const verdict = judgeDisposal(vessels[from], to);
+    pourSession.verdict = verdict;
+    noteIn(vessels[from], t, verdict.text, verdict.ok ? "info" : "warning", { type: "disposed", ruleId: `disposal.${verdict.reasons[0]}` });
+    ui.toast(verdict.text, verdict.ok ? "info" : "warning");
+    pourSession.fromStart = vessels[from].observations.length;
   }
+  return pourSession;
+}
+
+scene.onVesselPour = (from, to, ml, rate) => {
+  const p = pourSessionFor(from, to);
+  const drain = to === "sink" || to === "waste";
+  const into = drain ? Object.assign(drainVessel, createVessel(1e6)) : vessels[to];
   const before = vessels[from].volumeMl;
-  transfer(vessels[from], vessels[to], ml, t, rate);
+  transfer(vessels[from], into, ml, t, rate);
   const out = Math.max(0, before - vessels[from].volumeMl);
-  pourSession.total += out;
-  pourSession.peak = Math.max(pourSession.peak, rate);
-  collapsePourNotes(vessels[from], pourSession.fromStart);
-  collapsePourNotes(vessels[to], pourSession.toStart);
+  p.total += out;
+  p.peak = Math.max(p.peak, rate);
+  collapsePourNotes(vessels[from], p.fromStart);
+  if (!drain) collapsePourNotes(vessels[to as VesselId], p.toStart);
   renderTubes();
   return out;
 };
+scene.onTipOut = (from, to) => {
+  const p = pourSessionFor(from, to);
+  if (tipOutSolids(vessels[from])) {
+    p.solids = true;
+    noteIn(vessels[from], t, `The solids slid out ${to === "sink" ? "into the sink" : "into the waste container"}.`, "info", { type: "disposed", ruleId: "disposal.tip-out" });
+    renderTubes();
+  }
+};
 scene.onVesselPourEnd = () => endPourSession();
+
+/* Marker-pen labels on glassware: written on the glass in the scene, shown in the readout. The
+ * label belongs to the glass, so emptying and rinsing a vessel keep it; returning it to the store wipes it. */
+const glassLabels = new Map<VesselId, string>();
+let labelBox: HTMLFormElement | null = null;
+
+function closeLabelBox() {
+  labelBox?.remove();
+  labelBox = null;
+}
+
+scene.onLabelRequest = (id, at) => {
+  closeLabelBox();
+  const r = $("stage").getBoundingClientRect();
+  const f = document.createElement("form");
+  f.className = "label-box";
+  f.innerHTML = `<label>Label for the ${esc(vesselName(id))}<input maxlength="16" autocomplete="off" spellcheck="false" placeholder="e.g. A, 0.1 M HCl"></label><small>Enter to write · Esc to cancel · empty to wipe</small>`;
+  f.style.left = `${Math.min(Math.max(8, at.x - r.left - 90), r.width - 230)}px`;
+  f.style.top = `${Math.min(Math.max(64, at.y - r.top - 80), r.height - 120)}px`;
+  $("stage").appendChild(f);
+  labelBox = f;
+  const input = f.querySelector("input")!;
+  input.value = glassLabels.get(id) ?? "";
+  input.focus();
+  input.select();
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = input.value.trim().slice(0, 16);
+    if (text) glassLabels.set(id, text);
+    else glassLabels.delete(id);
+    scene.setVesselLabel(id, text);
+    recorder.log(t, "label", { vessel: id, text });
+    ui.toast(text ? `${vesselName(id)} labelled “${text}”.` : `Label wiped off the ${vesselName(id)}.`);
+    closeLabelBox();
+    liveSig.delete(id);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeLabelBox();
+    e.stopPropagation(); // typing a label must not drive the lab's keyboard shortcuts
+  });
+  input.addEventListener("blur", () => setTimeout(() => labelBox === f && f.requestSubmit(), 0));
+};
 
 const liveVessels = (): [VesselId, Vessel][] => [
   ...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((id) => haveVessel(id)).map((id) => [id, vessels[id]] as [VesselId, Vessel]),
@@ -1308,7 +1400,8 @@ function liveHtml(id: VesselId, v: Vessel): string {
   const chips = liveOpen.has(id)
     ? `<div class="live-chips">${LIVE_TOGGLES.map((x) => `<button data-live="${id}" data-tg="${x.key}" aria-pressed="${tg[x.key]}">${x.name}</button>`).join("")}</div>`
     : "";
-  return `<div class="live-head"><b>${esc(vesselName(id))}</b>
+  const tag = glassLabels.get(id);
+  return `<div class="live-head"><b>${esc(vesselName(id))}</b>${tag ? `<i class="live-tag">${esc(tag)}</i>` : ""}
       <button data-live="${id}" data-act="chips" title="Choose what to show" aria-pressed="${liveOpen.has(id)}">⋯</button>
       <button data-live="${id}" data-act="pin" title="${livePinned.has(id) ? "Stop showing when not working here" : "Keep showing this readout"}" aria-pressed="${livePinned.has(id)}">📌</button></div>
     ${chips}<div class="live-lines">${lines || '<span class="dim">Nothing chosen to show.</span>'}</div>`;

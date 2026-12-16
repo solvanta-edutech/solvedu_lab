@@ -72,6 +72,8 @@ export interface AddOptions {
   shown?: string;
   /** Burette drops and runs: no "poured in" note and no repeated caution each time. */
   quiet?: boolean;
+  /** Distilled water swirled round an emptied vessel to rinse it: the traces' note says so instead of warning. */
+  rinse?: boolean;
 }
 
 /**
@@ -99,7 +101,7 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, op
     });
     return false;
   }
-  flushUnrinsed(v, t); // traces left in an unrinsed vessel join the new contents
+  flushUnrinsed(v, t, !!opts.rinse); // traces left in an unrinsed vessel join the new contents
 
   // Mix temperatures (added liquid is at room temperature).
   if (addVol > 0) {
@@ -234,11 +236,18 @@ export function recordUnrinsed(v: Vessel) {
 }
 
 /** Traces left in an unrinsed vessel join the contents the next time anything goes in. */
-export function flushUnrinsed(v: Vessel, t: number) {
+export function flushUnrinsed(v: Vessel, t: number, rinse = false) {
   const r = v.unrinsed;
   if (!r || Object.keys(r).length === 0) return;
   for (const [s, n] of Object.entries(r)) if (n > 0) v.species[s] = amount(v, s) + n;
   v.unrinsed = {};
+  if (rinse) {
+    note(v, t, "Rinsing: the traces of the last contents are now in this water. Swirl and empty it out; a second rinse leaves the glass clean.", "info", {
+      type: "rinse",
+      ruleId: "law.contamination",
+    });
+    return;
+  }
   note(
     v,
     t,

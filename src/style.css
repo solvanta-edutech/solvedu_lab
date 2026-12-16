@@ -482,3 +482,11 @@ body.walking .live-layer, body.testing .live-layer { display: none; }
 body.holding .live-layer { display: none; }
 /* A key chip never shrinks or wraps beside a long verb ("Release", "Hold"). */
 .ix-row kbd { flex-shrink: 0; white-space: nowrap; }
+
+/* Writing a marker label on glassware: a small box where the pen was let go. */
+.label-box { position: absolute; z-index: 30; width: 220px; padding: 10px 12px; border-radius: 12px; background: rgba(18, 24, 32, .92);
+  color: #eef3f7; box-shadow: 0 8px 24px rgba(0,0,0,.35); font: 13px/1.35 system-ui, sans-serif; }
+.label-box label { display: grid; gap: 6px; font-weight: 600; }
+.label-box input { font: 600 18px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive; padding: 6px 8px; border-radius: 8px; border: 0; background: #fbfbf7; color: #121417; }
+.label-box small { display: block; margin-top: 6px; opacity: .7; }
+.live-head .live-tag { margin-left: 6px; padding: 0 6px; border-radius: 4px; background: #fbfbf7; color: #121417; font: 600 12px "Segoe Print", "Comic Sans MS", cursive; }

@@ -125,6 +125,8 @@ export type EventType =
   | "sealed"
   | "pressure"
   | "contamination"
+  | "rinse" // distilled water swirled round an emptied vessel takes its traces
+  | "disposed" // contents emptied down the sink or into the waste container
   | "splash"
   | "overflow"
   | "hot"

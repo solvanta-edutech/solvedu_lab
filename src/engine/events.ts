@@ -80,6 +80,10 @@ export function explain(o: Observation, data: ReactionData = dataDefault): strin
       return "The receiving vessel was already full, so the excess had nowhere to go and ran down the outside onto the bench.";
     case "contamination":
       return "An emptied vessel keeps about one drop (0.05 cm³) of the old solution on its walls. Rinse it before the next use, or those traces join the new contents.";
+    case "rinse":
+      return "Distilled water swirled round an emptied vessel picks up the drop of old solution on its walls. Empty it, and each rinse leaves the glass about 200 times cleaner.";
+    case "disposed":
+      return "Heavy-metal salts, oxidisers, solids and unknowns go in the chemical-waste container; dilute acids and alkalis and harmless solutions may go down the sink with plenty of water. Concentrated acid or alkali is neutralised first (disposal.ts).";
     case "pressure":
       return `A stoppered vessel traps any gas given off in the headspace. Above ${apparatus.pressure.burstAtm} atm the stopper is pushed out first, which is safer than the glass bursting (instruments.json).`;
     case "sealed":
