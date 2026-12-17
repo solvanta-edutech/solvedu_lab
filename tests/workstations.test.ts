@@ -3,7 +3,12 @@ import { blocked, findPath } from "../src/scene/collide";
 import { BENCH_TOP, colliders, ISLANDS, PLAYER_R, SPOTS } from "../src/scene/layout";
 import {
   buildWorkstations,
+  categoryOf,
   circleHitsRect,
+  facingYaw,
+  HAND_KIT,
+  SHARED_EQUIPMENT,
+  WORKSTATION_EQUIPMENT,
   localToRoot,
   localToWorld,
   rootToLocal,
@@ -130,11 +135,11 @@ describe("independent placement areas", () => {
   });
 
   it("every island side's home spots and tray fit its surface without overlapping", () => {
-    const R: Record<SpotKind, number> = { beaker: 0.47, rig: 0.45, hotplate: 0.52, burner: 0.5, bath: 0.78, rack: 0.35, balance: 0.35, volflask: 0.25, toolTile: 0.3 };
+    const R: Record<SpotKind, number> = { beaker: 0.47, rig: 0.6, hotplate: 0.52, burner: 0.5, bath: 0.78, rack: 0.55, toolTile: 0.3 };
     for (const d of defs.filter((x) => x.kind === "island")) {
       const m = new WorkstationManager(buildWorkstations());
       for (const [k, p] of Object.entries(d.layout.spots) as [SpotKind, P2][]) {
-        const res = m.place(k, d.id, p, R[k]);
+        const res = m.place(`spot-${k}`, d.id, p, R[k]);
         expect(res.ok, `${d.id} ${k}: ${"message" in res ? res.message : ""}`).toBe(true);
       }
       d.layout.tray.forEach((p, i) => {
@@ -369,5 +374,111 @@ describe("state preservation", () => {
     expect(st.length).toBe(defs.length);
     expect(st.find((s) => s.id === "bench-island-1a")!.objects).toBe(1);
     expect(st.filter((s) => s.active).length).toBe(1);
+  });
+});
+
+describe("equipment ownership categories (Stage 4A correction)", () => {
+  it("every piece of equipment has exactly one category", () => {
+    for (const id of SHARED_EQUIPMENT) expect(categoryOf(id)).toBe("shared");
+    for (const id of HAND_KIT) expect(categoryOf(id)).toBe("learner");
+    for (const id of WORKSTATION_EQUIPMENT) expect(categoryOf(id)).toBe("workstation");
+    expect(categoryOf("stock:hclc")).toBe("workstation");
+    const all = [...SHARED_EQUIPMENT, ...HAND_KIT, ...WORKSTATION_EQUIPMENT];
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it("shared resources belong to the wall bench and cannot be set out on an island", () => {
+    const m = fresh();
+    m.addFixture("balance", { x: 1.95, z: -0.85 }, 0.45);
+    m.addFixture("volflask", { x: 1.05, z: -0.5 }, 0.25);
+    m.addFixture("waste", { x: -2.72, z: -0.45 }, 0.35);
+    m.addFixture("shelf-reagents", { x: 0, z: -1.4 }, 0);
+    for (const id of SHARED_EQUIPMENT) {
+      expect(m.ownerOf(id)).toBe("bench-wall-01");
+      for (const d of defs) expect(m.place(id, d.id, d.layout.spots.beaker, 0.3)).toMatchObject({ ok: false, reason: "not-movable" });
+      expect(m.ownerOf(id)).toBe("bench-wall-01");
+    }
+    // Nothing shared is ever recorded on an island
+    for (const d of defs.filter((x) => x.kind === "island")) expect(m.fixturesOn(d.id)).toEqual([]);
+    expect(m.fixturesOn("bench-wall-01").sort()).toEqual([...SHARED_EQUIPMENT].sort());
+    // They take up room on the wall bench
+    expect(m.check("bench-wall-01", { x: 1.95, z: -0.85 }, 0.3)?.reason).toBe("occupied");
+    expect(() => m.addFixture("beaker", { x: 0, z: 0 }, 0.4)).toThrow();
+  });
+
+  it("the hand kit belongs to the learner: one set, laid out where the learner works, never owned by a bench", () => {
+    const m = fresh();
+    for (const id of ["tool-tile", "spatula", "forceps", "marker", "splints", "pipette25", "cyl50"]) m.setKitItem(id, true);
+    const kit = m.kitItems.sort();
+    for (const id of ["bench-island-1a", "bench-island-3b", "bench-wall-01", "bench-island-4a"]) {
+      m.setActive(id, "approach");
+      expect(m.kitLaidOutAt).toBe(id);
+      expect(m.kitItems.sort()).toEqual(kit); // the same items, no copies
+      for (const d of defs) for (const t of kit) expect(m.objectsOn(d.id)).not.toContain(t);
+    }
+    // Using a tool at a bench does not make it that bench's
+    expect(m.place("spatula", "bench-island-1a", { x: 0, z: 0 }, 0.1)).toMatchObject({ ok: false, reason: "not-movable" });
+    m.assign("spatula", "bench-island-1a", { x: 0, z: 0 }, 0.1);
+    expect(m.ownerOf("spatula")).toBeNull();
+    expect(() => m.setKitItem("beaker", true)).toThrow();
+    m.setKitItem("cyl50", false);
+    expect(m.kitItems).not.toContain("cyl50");
+  });
+
+  it("an assembled set-up stays at its bench while the learner and the hand kit move on", () => {
+    const m = fresh();
+    m.setKitItem("spatula", true);
+    m.setActive("bench-island-2a");
+    m.place("rig", "bench-island-2a", { x: -5, z: -0.1 }, 0.6);
+    m.place("beaker", "bench-island-2a", { x: -0.75, z: 0.3 }, 0.47);
+    const setup = m.arrangement("bench-island-2a");
+    m.setActive("bench-island-4b", "explicit");
+    expect(m.kitLaidOutAt).toBe("bench-island-4b");
+    m.setActive("bench-island-2a", "approach");
+    expect(m.arrangement("bench-island-2a")).toEqual(setup);
+  });
+});
+
+describe("equipment orientation (Stage 4A correction)", () => {
+  it("each bench's equipment faces the learner's working position, worked out from its world frame", () => {
+    for (const d of defs) {
+      const yaw = facingYaw(d);
+      const front = rotate({ x: 0, z: 1 }, yaw); // where an object's front (local +z) points
+      const o = localToWorld(d, { x: 0, z: 0 });
+      const toLearner = { x: d.stand.x - o.x, z: d.stand.z - o.z };
+      const len = Math.hypot(toLearner.x, toLearner.z);
+      expect((front.x * toLearner.x + front.z * toLearner.z) / len, d.id).toBeGreaterThan(0.99);
+    }
+  });
+
+  it("near-side and far-side benches face opposite ways; no single rotation fits all", () => {
+    const yaw = (id: string) => facingYaw(defs.find((d) => d.id === id)!);
+    for (let n = 1; n <= ISLANDS.length; n++) {
+      const a = yaw(`bench-island-${n}a`);
+      const b = yaw(`bench-island-${n}b`);
+      expect(Math.abs(Math.cos(a - b) + 1)).toBeLessThan(1e-9);
+    }
+    expect(new Set(defs.map((d) => Math.round(Math.cos(facingYaw(d))))).size).toBe(2);
+  });
+
+  it("an assembled stand turned to face the learner keeps its parts' relative arrangement", () => {
+    // The flask, burette and clamp are positioned in the stand's own frame; turning the stand
+    // turns them together: distances between parts are unchanged.
+    const parts = [
+      { x: 0, z: 0 },
+      { x: -0.07, z: -0.05 },
+      { x: 0.03, z: 0.02 },
+    ];
+    for (const d of defs) {
+      const yaw = facingYaw(d);
+      const turned = parts.map((p) => rotate(p, yaw));
+      for (let i = 0; i < parts.length; i++)
+        for (let j = i + 1; j < parts.length; j++)
+          expect(Math.hypot(turned[i].x - turned[j].x, turned[i].z - turned[j].z)).toBeCloseTo(Math.hypot(parts[i].x - parts[j].x, parts[i].z - parts[j].z), 12);
+      // The burette rod (behind the flask, local -z) stays on the far side from the learner
+      const rod = rotate({ x: 0, z: -0.05 }, yaw);
+      const front = rotate({ x: 0, z: 1 }, yaw);
+      expect(rod.x * front.x + rod.z * front.z).toBeLessThan(0);
+    }
   });
 });

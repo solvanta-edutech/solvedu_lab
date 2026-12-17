@@ -642,6 +642,12 @@ function returnStock(id: string) {
 }
 
 /* ---------- equipment store: apparatus collected to the side bench ---------- */
+/** Which bench-scene object an apparatus item is (Stage 4A ownership); others wait on the side bench. */
+const APPARATUS_UNIT: Record<string, string> = {
+  beaker250: "beaker", burette: "rig", conical: "rig", tile: "rig", hotplate: "hotplate", tripod: "burner", bunsen: "burner",
+  waterbath: "bath", testtubes: "rack", balance: "balance", volflask: "volflask",
+  pipette25: "pipette25", pipette20: "pipette20", cyl10: "cyl10", cyl25: "cyl25", cyl50: "cyl50", cyl100: "cyl100",
+};
 const collected = new Set<string>();
 
 function takeApparatus(id: string) {
@@ -1828,6 +1834,7 @@ inventory = new InventoryDrawer(items, APPARATUS, APPARATUS_CATEGORIES, {
       stock: item?.shelf === "stock",
       onTray: onTray(id),
       selected: selected === id,
+      place: onTray(id) ? scene.whereIs(`stock:${id}`) ?? undefined : undefined,
     };
   },
   selectChemical: (id, openCard) => {
@@ -1839,6 +1846,7 @@ inventory = new InventoryDrawer(items, APPARATUS, APPARATUS_CATEGORIES, {
   equipmentState: (id) => ({
     collected: collected.has(id),
     status: APPARATUS.find((x) => x.id === id)?.status ?? "works",
+    place: collected.has(id) ? scene.whereIs(APPARATUS_UNIT[id] ?? id) ?? undefined : undefined,
   }),
   collectEquipment: (id) => {
     takeApparatus(id);

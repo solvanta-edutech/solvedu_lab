@@ -49,6 +49,13 @@ export const APPARATUS_CATEGORIES = apparatusJson.categories;
 /** The side bench beside yours, where collected apparatus is set out. */
 /** Collected items that are set up on your own bench (titration rig, beaker, heating kit), not the side bench. */
 export const RIG_ITEMS = new Set(["beaker250", "burette", "conical", "tile", "hotplate", "tripod", "waterbath"]);
+/**
+ * Apparatus that has a working counterpart at the bench once collected (the bench scene's own
+ * objects: glassware and heaters on a workstation, the rack, the hand kit's pipettes and cylinders,
+ * the shared balance and volumetric flask, the burner, the meter probes). Collecting it takes it
+ * out of the store and it is not also laid out on the side bench, so nothing appears twice.
+ */
+export const AT_BENCH_ITEMS = new Set([...RIG_ITEMS, "testtubes", "balance", "volflask", "pipette25", "pipette20", "cyl10", "cyl25", "cyl50", "cyl100", "bunsen", "phmeter", "conductivity"]);
 
 export const SIDE_BENCH = { cx: 1.7, cz: -5.525, w: 1.5, d: 0.85 };
 
@@ -494,7 +501,7 @@ export class World {
     const store = this.apparatus.get(id);
     const a = APPARATUS.find((x) => x.id === id);
     if (!store || !a) return false;
-    if (RIG_ITEMS.has(id)) {
+    if (AT_BENCH_ITEMS.has(id)) {
       store.visible = !onBench;
       return true;
     }

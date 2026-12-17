@@ -28,8 +28,11 @@ export interface Rect {
   maxZ: number;
 }
 
-/** Kinds of equipment with a home spot on every workstation. */
-export type SpotKind = "beaker" | "rig" | "hotplate" | "burner" | "bath" | "rack" | "balance" | "volflask" | "toolTile";
+/**
+ * Kinds of equipment with a home spot on every workstation (the hand kit's tool tile included,
+ * as that is where the kit is laid out). Shared resources have no spot on the islands.
+ */
+export type SpotKind = "beaker" | "rig" | "hotplate" | "burner" | "bath" | "rack" | "toolTile";
 
 export interface WorkstationLayout {
   /** Home spot (local units) for each kind of equipment when it is first set out here. */
@@ -123,8 +126,6 @@ const WALL_LAYOUT: WorkstationLayout = {
     burner: { x: 1.2, z: 0.55 },
     bath: { x: 2.6, z: 1.0 },
     rack: { x: -0.85, z: 1.3 },
-    balance: { x: 1.95, z: -0.85 },
-    volflask: { x: 1.05, z: -0.5 },
     toolTile: { x: 0.78, z: 1.45 },
   },
   tray: [
@@ -157,13 +158,11 @@ function islandLayout(mirror: number, sinkX: number, sinkZ: number): Workstation
     spots: {
       rig: m(-5.0, -0.1),
       hotplate: m(-3.3, 0.55),
-      rack: m(-2.0, 0.7),
+      rack: m(-2.0, 0.55),
       beaker: m(-0.75, 0.3),
       toolTile: m(0.4, 0.8),
       burner: m(1.35, 0.0),
       bath: m(2.75, 0.3),
-      volflask: m(3.95, 0.7),
-      balance: m(4.7, 0.45),
     },
     tray: [-3.9, -3.3, -2.7, -2.1, -1.5, -0.9].map((x) => m(x, -0.85)),
     toolRest: {
@@ -253,6 +252,42 @@ export function buildWorkstations(): WorkstationDef[] {
   return out;
 }
 
+/**
+ * Which way equipment set out on a workstation should face: its front (local +z, where a bottle's
+ * label or a meter's display is) turned towards where the learner works. Worked out from the
+ * workstation's world frame (its origin and the front of its worktop), not from a per-bench table.
+ * Returns a rotation about y in the Three.js sense (local +z ends up pointing at the learner).
+ */
+export function facingYaw(ws: WorkstationDef): number {
+  const o = localToWorld(ws, { x: 0, z: 0 });
+  const f = localToWorld(ws, { x: 0, z: ws.front });
+  return Math.atan2(f.x - o.x, f.z - o.z);
+}
+
+/* ------------------------------------------------------------------ equipment ownership */
+
+/**
+ * Three kinds of equipment, owned differently:
+ *   shared       laboratory resources that stay on the wall bench (bench-shelf reagents, the
+ *                chemical-waste container, the shared balance, the volumetric-flask set-up);
+ *   learner      the learner's hand kit, carried by the learner and laid out wherever they work
+ *                (tool tile, spatula, forceps, marker, splints, pipettes, measuring cylinders);
+ *   workstation  equipment set out or assembled at a bench, which stays there until the learner
+ *                carries it elsewhere (beaker, titration stand, heaters, rack, stockroom bottles).
+ */
+export type EquipmentCategory = "shared" | "learner" | "workstation";
+
+export const SHARED_EQUIPMENT = ["shelf-reagents", "waste", "balance", "volflask"] as const;
+export const HAND_KIT = ["tool-tile", "spatula", "forceps", "marker", "splints", "pipette25", "pipette20", "cyl10", "cyl25", "cyl50", "cyl100"] as const;
+export const WORKSTATION_EQUIPMENT = ["beaker", "rig", "hotplate", "burner", "bath", "rack"] as const;
+
+export function categoryOf(id: string): EquipmentCategory | null {
+  if ((SHARED_EQUIPMENT as readonly string[]).includes(id)) return "shared";
+  if ((HAND_KIT as readonly string[]).includes(id)) return "learner";
+  if ((WORKSTATION_EQUIPMENT as readonly string[]).includes(id) || id.startsWith("stock:")) return "workstation";
+  return null;
+}
+
 /* ------------------------------------------------------------------ the manager */
 
 /** Where an object is: on a workstation, in the learner's hands, or put away (not on any bench). */
@@ -271,7 +306,7 @@ export interface Occupant {
   rotY: number;
 }
 
-export type PlaceFailure = "unknown" | "outside" | "excluded" | "occupied";
+export type PlaceFailure = "unknown" | "outside" | "excluded" | "occupied" | "not-movable";
 export type PlaceResult = { ok: true; ws: string; x: number; z: number } | { ok: false; reason: PlaceFailure; message: string };
 
 export type ActiveReason = "start" | "explicit" | "approach" | "placement";
@@ -288,6 +323,7 @@ const MESSAGES: Record<PlaceFailure, string> = {
   outside: "Too close to the edge of the bench.",
   excluded: "That is the sink: stand it on the worktop beside it.",
   occupied: "No room here: something is in the way.",
+  "not-movable": "That stays where it is.",
 };
 
 export class WorkstationManager {
@@ -300,6 +336,11 @@ export class WorkstationManager {
   private lockedBy: string | null = null;
   private listeners: ((ws: WorkstationDef, reason: ActiveReason) => void)[] = [];
   private candidate: { id: string; since: number } | null = null;
+  /** Shared resources: fixed where they stand (on the wall bench). */
+  private readonly fixtures = new Map<string, Occupant>();
+  /** The learner's hand kit: which items the learner has, and the bench it is laid out at. */
+  private readonly kit = new Set<string>();
+  private kitBench: string;
 
   constructor(defs: WorkstationDef[], activeId?: string) {
     const ids = new Set<string>();
@@ -310,6 +351,44 @@ export class WorkstationManager {
     }
     this.list = defs;
     this.activeId = activeId && this.byId.has(activeId) ? activeId : defs[0].id;
+    this.kitBench = this.activeId;
+  }
+
+  /* ---- shared resources and the hand kit ---- */
+
+  /** The bench where shared resources live. */
+  get sharedBench(): string {
+    return this.list.find((d) => d.kind === "wall")?.id ?? this.list[0].id;
+  }
+
+  /** Record a shared resource where it stands. It always belongs to the wall bench and cannot be moved. */
+  addFixture(id: string, p: P2, r: number) {
+    if (categoryOf(id) !== "shared") throw new Error(`${id} is not a shared resource`);
+    this.fixtures.set(id, { id, ws: this.sharedBench, x: p.x, z: p.z, r, rotY: 0 });
+  }
+  removeFixture(id: string) {
+    this.fixtures.delete(id);
+  }
+  fixturesOn(ws: string): string[] {
+    return [...this.fixtures.values()].filter((f) => f.ws === ws).map((f) => f.id);
+  }
+
+  /** The learner gains or gives up a hand-kit item. It belongs to the learner, never to a bench. */
+  setKitItem(id: string, has: boolean) {
+    if (categoryOf(id) !== "learner") throw new Error(`${id} is not part of the hand kit`);
+    if (has) this.kit.add(id);
+    else this.kit.delete(id);
+  }
+  get kitItems(): string[] {
+    return [...this.kit];
+  }
+  /** The bench the hand kit is laid out at (where the learner works). */
+  get kitLaidOutAt(): string {
+    return this.kitBench;
+  }
+  /** Lay the hand kit out at a bench. Nothing is copied: the same items move with the learner. */
+  layOutKitAt(ws: string) {
+    if (this.byId.has(ws)) this.kitBench = ws;
   }
 
   get(id: string): WorkstationDef {
@@ -337,6 +416,7 @@ export class WorkstationManager {
     if (reason === "approach" && this.lockedBy) return false;
     if (id === this.activeId) return true;
     this.activeId = id;
+    this.kitBench = id;
     this.candidate = null;
     for (const fn of this.listeners) fn(this.get(id), reason);
     return true;
@@ -394,7 +474,7 @@ export class WorkstationManager {
     if (!inRect(d.surface, p, r)) return { reason: "outside", message: MESSAGES.outside };
     if (d.exclusions.some((x) => circleHitsRect(p, r, x))) return { reason: "excluded", message: MESSAGES.excluded };
     const skip = new Set(ignore);
-    for (const o of this.occupants.values()) {
+    for (const o of [...this.occupants.values(), ...this.fixtures.values()]) {
       if (o.ws !== ws || skip.has(o.id)) continue;
       if (Math.hypot(o.x - p.x, o.z - p.z) < o.r + r) return { reason: "occupied", message: MESSAGES.occupied };
     }
@@ -406,6 +486,8 @@ export class WorkstationManager {
    * (another workstation, or the learner's hands); on failure nothing changes.
    */
   place(id: string, ws: string, p: P2, r: number, rotY = 0): PlaceResult {
+    const cat = categoryOf(id);
+    if (cat === "shared" || cat === "learner") return { ok: false, reason: "not-movable", message: cat === "shared" ? "Shared laboratory resources stay on the wall bench." : "The hand kit goes with you: it does not belong to a bench." };
     const why = this.check(ws, p, r, [id]);
     if (why) return { ok: false, ...why };
     this.assign(id, ws, p, r, rotY);
@@ -414,6 +496,8 @@ export class WorkstationManager {
 
   /** Record where an object stands without checking (the scene already validated it). */
   assign(id: string, ws: string, p: P2, r: number, rotY = 0) {
+    const cat = categoryOf(id);
+    if (cat === "shared" || cat === "learner") return;
     this.held.delete(id);
     this.occupants.set(id, { id, ws, x: p.x, z: p.z, r, rotY });
   }
@@ -434,7 +518,7 @@ export class WorkstationManager {
     return this.occupants.has(id) ? "workstation" : this.held.has(id) ? "held" : "away";
   }
   ownerOf(id: string): string | null {
-    return this.occupants.get(id)?.ws ?? null;
+    return this.occupants.get(id)?.ws ?? this.fixtures.get(id)?.ws ?? null;
   }
   occupant(id: string): Occupant | undefined {
     const o = this.occupants.get(id);

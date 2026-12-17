@@ -38,7 +38,7 @@ const GLINT_RANGE = 6.5;
 import { INNER_R, TUBE_H, TubeRack, type TubeLook } from "./tube-rack";
 import { cylinder, levelFor, lipLevel, onsetTilt, weirRateMlS, type Profile } from "../live/tilt";
 import { BENCH_ORIGIN, BENCH_SCALE, BENCH_TOP, colliders, roomAt, SPOTS, type RoomId } from "./layout";
-import { buildWorkstations, rotate, worldToLocal as worldToLocalP, WorkstationManager, type ActiveReason, type P2, type SpotKind, type WorkstationDef } from "./workstations";
+import { buildWorkstations, categoryOf, facingYaw, HAND_KIT, rotate, worldToLocal as worldToLocalP, WorkstationManager, type ActiveReason, type P2, type SpotKind, type WorkstationDef } from "./workstations";
 
 export type { InfoKey };
 export type ViewMode = "bench" | "walk";
@@ -1219,7 +1219,7 @@ export class LabScene {
     hp.scale.setScalar(big);
     hp.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (m && "metalness" in m && m.metalness === 0.4) {
+      if (m && "metalness" in m && (o.userData.heatTop || m.metalness === 0.4)) {
         const own = m.clone();
         (o as THREE.Mesh).material = own;
         this.hotplateTop = own;
@@ -1322,7 +1322,7 @@ export class LabScene {
               ? new THREE.Vector3(ba.x, BATH_FLOOR / S, ba.z)
               : this.beakerHome.clone();
     } else {
-      if (place === "bath") this.rig.place("away", 0, this.bath.position.clone().sub(this.rigPos).multiplyScalar(S).setY(BATH_FLOOR));
+      if (place === "bath") this.rig.place("away", 0, this.rootToRig(this.bath.position).setY(BATH_FLOOR));
       else this.rig.place("rig", place === "hotplate" ? HOTPLATE_H : 0);
     }
     this.syncUnits();
@@ -1384,7 +1384,8 @@ export class LabScene {
   private vesselAt(id: VesselId): { pos: THREE.Vector3; top: number } {
     if (isTube(id)) {
       const k = Number(id.slice(4));
-      return { pos: this.rackPos.clone().setY(0).add(new THREE.Vector3(this.rack.tubeX(k) / S, 0, 0)), top: TUBE_H / S };
+      const off = rotate({ x: this.rack.tubeX(k) / S, z: 0 }, this.rack.group.rotation.y);
+      return { pos: this.rackPos.clone().setY(0).add(new THREE.Vector3(off.x, 0, off.z)), top: TUBE_H / S };
     }
     // A vessel in the learner's hand still has its place on the bench: the camera, the ring and
     // its readout stay there rather than following the hand.
@@ -1392,7 +1393,7 @@ export class LabScene {
     const bp = id === "beaker" ? held ?? this.beaker.position : held ?? this.rig.flask.position;
     return id === "beaker"
       ? { pos: bp.clone().setY(0), top: BEAKER_H + bp.y }
-      : { pos: this.rigPos.clone().setY(0).add(bp.clone().setY(0).multiplyScalar(1 / S)), top: (bp.y + FLASK_H) / S };
+      : { pos: this.rigToRoot(bp), top: (bp.y + FLASK_H) / S };
   }
 
   /* ---------- spatula and forceps: how solids get from the jar into a vessel ---------- */
@@ -2444,7 +2445,7 @@ export class LabScene {
     m.side = on ? THREE.DoubleSide : THREE.FrontSide;
     m.needsUpdate = true;
     const obj = this.liftObject(id);
-    if (!on) obj.rotation.z = 0;
+    if (!on) this.setTilt(obj, 0);
   }
 
   private rootScaleOf(obj: THREE.Object3D): number {
@@ -2998,7 +2999,7 @@ export class LabScene {
       const e = x * x * (3 - 2 * x);
       d.obj.position.lerpVectors(d.releaseFrom!.pos, d.homePos, e);
       d.tilt = d.releaseFrom!.tilt * (1 - e);
-      d.obj.rotation.z = d.tilt;
+      this.setTilt(d.obj, d.tilt);
       if (d.releasing >= 1) {
         d.obj.position.copy(d.homePos);
         this.setHeld(d.id, false);
@@ -3017,14 +3018,14 @@ export class LabScene {
       );
       const gap = d.target === "sink" ? 0.3 : isDrain(d.target) ? 0.1 : isTube(d.target) ? 0.08 : 0.12;
       this.placeInRoot(d.obj, new THREE.Vector3(t.pos.x, t.top + gap, t.pos.z).sub(lip));
-      d.obj.rotation.z = th;
+      this.setTilt(d.obj, th);
     } else {
       // carried: ease towards the pointer, upright
       const cur = this.root.worldToLocal(d.obj.getWorldPosition(new THREE.Vector3()));
       cur.lerp(d.carry.lengthSq() > 0 ? d.carry : cur, Math.min(1, dt * 14));
       this.placeInRoot(d.obj, cur);
       d.tilt *= Math.max(0, 1 - dt * 10);
-      d.obj.rotation.z = d.tilt;
+      this.setTilt(d.obj, d.tilt);
     }
     d.obj.updateMatrixWorld(true);
 
@@ -3193,7 +3194,7 @@ export class LabScene {
   deliverWith(kind: "pipette" | "cylinder", into: VesselId, color: string): Promise<void> {
     const v = this.vesselAt(into);
     // Rig coordinates (metres, relative to the rig)
-    const at = v.pos.clone().sub(this.rigPos.clone().setY(0)).multiplyScalar(S);
+    const at = this.rootToRig(v.pos).setY(0);
     return new Promise((resolve) => this.rig.deliverWith(kind, at, v.top * S, color, resolve));
   }
 
@@ -3729,7 +3730,8 @@ export class LabScene {
 
   /* ---------- Stage 4A: workstations, equipment ownership and carrying ---------- */
 
-  private static readonly KIT_UNITS = ["beaker", "rig", "hotplate", "burner", "bath", "rack", "balance", "volflask"] as const;
+  /** Equipment that belongs to the bench it is set out on (shared resources and the hand kit do not). */
+  private static readonly KIT_UNITS = ["beaker", "rig", "hotplate", "burner", "bath", "rack"] as const;
 
   private initWorkstations() {
     this.root.add(this.sinkAnchor);
@@ -3752,6 +3754,15 @@ export class LabScene {
     this.tripod.userData.unit = "burner";
     this.bath.userData.unit = "bath";
     this.rack.group.userData.unit = "rack";
+    // The learner always has the tool tile, spatula, forceps, marker and splints; pipettes and
+    // cylinders join the kit when collected.
+    for (const id of ["tool-tile", "spatula", "forceps", "marker", "splints"]) this.benches.setKitItem(id, true);
+    for (const o of [this.toolTile, this.toolTag, this.tools.spatula, this.tools.forceps, this.marker, this.splintPot]) if (o) o.userData.handKit = true;
+    // Shared resources on the wall bench: the bench-shelf reagents and the chemical-waste container.
+    const shelf = [...this.bottles.entries()].filter(([id]) => !this.stockIds.has(id)).map(([, g]) => g.position);
+    const mid = shelf.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, shelf.length));
+    this.benches.addFixture("shelf-reagents", { x: mid.x, z: mid.z }, 0);
+    this.benches.addFixture("waste", { x: WASTE_POS.x, z: WASTE_POS.z }, 0.35);
     this.benches.onActiveChange((ws, why) => this.workstationChanged(ws, why));
     this.workstationChanged(this.benches.activeDef, "start");
   }
@@ -3782,9 +3793,11 @@ export class LabScene {
   }
 
   private toolRestPos(id: string): THREE.Vector3 {
-    const p = this.benches.activeDef.layout.toolRest[id];
+    const ws = this.benches.get(this.benches.kitLaidOutAt);
+    const p = ws.layout.toolRest[id];
+    if (p) return this.rootOf(p, TOOL_REST[id]?.pos[1] ?? 0, ws.id);
     const rest = TOOL_REST[id];
-    return p ? this.rootOf(p, rest?.pos[1] ?? 0) : new THREE.Vector3(...(rest?.pos ?? [0, 0, 0]));
+    return new THREE.Vector3(...(rest?.pos ?? [0, 0, 0]));
   }
 
   /**
@@ -3798,9 +3811,10 @@ export class LabScene {
       return;
     }
     this.handKitPending = false;
-    const ws = this.benches.activeDef;
-    this.handYaw = ws.yaw;
-    this.tilePos = this.rootOf(ws.layout.spots.toolTile);
+    // The kit is the learner's: the same tools, laid out where the learner works now.
+    const ws = this.benches.get(this.benches.kitLaidOutAt);
+    this.handYaw = facingYaw(ws);
+    this.tilePos = this.rootOf(ws.layout.spots.toolTile, 0, ws.id);
     this.toolTile.position.copy(this.tilePos).setY(0.0125);
     this.toolTile.rotation.y = ws.yaw;
     this.toolTag.position.copy(this.tilePos).add(this.handOff(0, 0.027, 0.2));
@@ -3811,7 +3825,7 @@ export class LabScene {
     if (this.marker) this.marker.position.copy(this.markerRest());
     for (const [id, g] of this.toolRest) {
       g.userData.rest = this.toolRestPos(id);
-      g.rotation.y = ws.yaw;
+      g.rotation.y = this.handYaw;
     }
     this.setHeldTool(this.heldTool);
   }
@@ -3842,10 +3856,8 @@ export class LabScene {
         return [this.bath];
       case "rack":
         return [this.rack.group];
-      default: {
-        const g = this.stations.get(u as "balance" | "volflask");
-        return g ? [g] : [];
-      }
+      default:
+        return [];
     }
   }
 
@@ -3872,8 +3884,6 @@ export class LabScene {
         return this.footprint("bath");
       case "rack":
         return 0.55;
-      case "balance":
-        return 0.45;
       default:
         return 0.25;
     }
@@ -3882,7 +3892,7 @@ export class LabScene {
   unitName(u: string): string {
     if (u.startsWith("stock:")) return this.itemNames.get(u.slice(6)) ?? "Reagent bottle";
     return (
-      { beaker: "Beaker", rig: "Titration stand", hotplate: "Hot plate", burner: "Bunsen burner and tripod", bath: "Water bath", rack: "Test-tube rack", balance: "Balance", volflask: "Volumetric flask" } as Record<string, string>
+      { beaker: "Beaker", rig: "Titration stand", hotplate: "Hot plate", burner: "Bunsen burner and tripod", bath: "Water bath", rack: "Test-tube rack" } as Record<string, string>
     )[u] ?? u;
   }
 
@@ -3899,7 +3909,10 @@ export class LabScene {
   /** Move a piece of equipment to a spot on a workstation and record it there. */
   private moveUnitTo(u: string, ws: string, at: P2, instant: boolean) {
     const p = this.rootOf(at, 0, ws);
-    const yaw = this.benches.get(ws).yaw;
+    // Its front (label, display, the side you work at) turned towards the learner at this bench.
+    // An assembled apparatus (the titration stand with its burette, clamp and flask; the rack with
+    // its tubes; the burner with its tripod) turns as one.
+    const yaw = facingYaw(this.benches.get(ws));
     if (u === "beaker") {
       this.beakerHome.copy(p);
       if (this.placeOf.beaker === "bench") {
@@ -3908,6 +3921,7 @@ export class LabScene {
       }
     } else if (u === "rig") {
       this.rig.group.position.copy(p);
+      this.rig.group.rotation.y = yaw;
       if (this.hotplate.userData.placed) this.hotplate.position.set(p.x, 0, p.z);
     } else if (u === "hotplate") {
       this.hotplateHome.copy(p);
@@ -3922,15 +3936,14 @@ export class LabScene {
       this.bath.rotation.y = yaw;
     } else if (u === "rack") {
       this.rack.group.position.copy(p);
+      this.rack.group.rotation.y = yaw;
     } else if (u.startsWith("stock:")) {
       const id = u.slice(6);
       this.homes.set(id, p.clone());
-      this.bottles.get(id)?.position.copy(p);
-    } else {
-      const g = this.stations.get(u as "balance" | "volflask");
+      const g = this.bottles.get(id);
       if (g) {
         g.position.copy(p);
-        g.rotation.y = yaw;
+        this.faceBottle(g, yaw);
       }
     }
     this.benches.assign(u, ws, at, this.unitRadius(u));
@@ -3950,9 +3963,49 @@ export class LabScene {
     this.moveUnitTo(u, ws.id, at, true);
   }
 
+  /**
+   * Turn a reagent bottle so its label faces the learner. Its pour tilt is about the bench's
+   * z axis whatever way it faces (Euler order ZYX), so tipping it still pours into the vessel.
+   */
+  private faceBottle(g: THREE.Object3D, yaw: number) {
+    g.rotation.order = "ZYX";
+    g.rotation.y = yaw;
+  }
+
+  /** Turn of an object's parents below the bench-scene root (stands and racks turn about y only). */
+  private yawOf(o: THREE.Object3D | null): number {
+    let y = 0;
+    for (let p = o; p && p !== this.root; p = p.parent) y += p.rotation.y;
+    return y;
+  }
+
+  /**
+   * Tilt a held vessel about the bench's z axis, cancelling any turn of the stand or rack it sits
+   * in, so pouring tips towards the target on every bench, near or far side.
+   */
+  private setTilt(obj: THREE.Object3D, t: number) {
+    obj.rotation.order = "YXZ";
+    obj.rotation.y = -this.yawOf(obj.parent);
+    obj.rotation.z = t;
+  }
+
+  /** A point given in the titration stand's own frame (metres) in the bench-scene root frame. */
+  private rigToRoot(v: { x: number; z: number }): THREE.Vector3 {
+    const r = rotate(v, this.rig.group.rotation.y);
+    return this.rigPos.clone().setY(0).add(new THREE.Vector3(r.x / S, 0, r.z / S));
+  }
+
+  /** A root-frame point relative to the titration stand, in the stand's own frame (metres). */
+  private rootToRig(p: THREE.Vector3): THREE.Vector3 {
+    const r = rotate({ x: (p.x - this.rigPos.x) * S, z: (p.z - this.rigPos.z) * S }, -this.rig.group.rotation.y);
+    return new THREE.Vector3(r.x, p.y, r.z);
+  }
+
   /** Where a bottle from the stockroom stands: the active bench's tray, or the nearest free spot there. */
   private trayHome(id: string, slot: number): THREE.Vector3 {
     const ws = this.benches.activeDef;
+    const g = this.bottles.get(id);
+    if (g) this.faceBottle(g, facingYaw(ws));
     const want = ws.layout.tray[slot] ?? ws.layout.tray[0];
     const at = ws.kind === "wall" ? want : this.benches.findFreeSpot(ws.id, want, 0.2, [`stock:${id}`]) ?? want;
     return this.rootOf(at, 0, ws.id);
@@ -3980,6 +4033,16 @@ export class LabScene {
       if (ws) this.benches.assign(u, ws, this.local(p, ws), this.unitRadius(u));
       else this.benches.release(u);
     }
+  }
+
+  /** Where a scene object is, for the inventory: on a bench, with the learner, or shared. */
+  whereIs(id: string): string | null {
+    const cat = categoryOf(id);
+    if (cat === "shared") return "Wall bench (shared)";
+    if (cat === "learner") return this.benches.kitItems.includes(id) || !(HAND_KIT as readonly string[]).includes(id) ? "With you (hand kit)" : null;
+    if (this.carry?.unit === id) return "In your hands";
+    const ws = this.benches.ownerOf(id);
+    return ws ? `On ${this.benchName(ws)}` : null;
   }
 
   /** A workstation as named in a sentence: "the wall bench", "Bench 2B". */
@@ -4253,6 +4316,7 @@ export class LabScene {
         g.position.copy(g.userData.rest);
         g.rotation.y = this.handYaw;
         g.userData.handTool = id;
+        g.userData.handKit = id;
         // Generous invisible hit box: thin glassware is hard to tap on a phone.
         const box = new THREE.Box3().setFromObject(model);
         const size = box.getSize(new THREE.Vector3()).max(new THREE.Vector3(0.35, 0.35, 0.35));
@@ -4263,6 +4327,7 @@ export class LabScene {
         this.toolRest.set(id, g);
       }
       g.visible = want;
+      this.benches.setKitItem(id, want);
     }
     this.setHeldTool(this.heldTool);
   }
@@ -4295,9 +4360,9 @@ export class LabScene {
           model.add(bulb, neck);
           this.volLiquid = { bulb, neck };
         }
+        // A shared resource: it stays on the wall bench (it is never set out on an island).
         g.position.set(...STATION_POS[id]);
         g.userData.station = id;
-        g.userData.unit = id;
         const box = new THREE.Box3().setFromObject(model);
         const size = box.getSize(new THREE.Vector3()).max(new THREE.Vector3(0.45, 0.45, 0.45));
         const hit = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), new THREE.MeshBasicMaterial({ visible: false }));
@@ -4307,8 +4372,9 @@ export class LabScene {
         this.stations.set(id, g);
       }
       g.visible = want;
+      if (want) this.benches.addFixture(id, { x: STATION_POS[id][0], z: STATION_POS[id][2] }, id === "balance" ? 0.45 : 0.25);
+      else this.benches.removeFixture(id);
     }
-    this.syncUnits();
   }
 
   /** Balance display text, and the solid shown in the weighing boat. */

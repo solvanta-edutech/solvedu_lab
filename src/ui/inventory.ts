@@ -17,11 +17,15 @@ export interface ChemicalState {
   /** True when a stockroom bottle has been carried to the bench tray. */
   onTray: boolean;
   selected: boolean;
+  /** Where it stands, e.g. "On Bench 2A" (Stage 4A). */
+  place?: string;
 }
 
 export interface EquipmentState {
   collected: boolean;
   status: "works" | "phase2";
+  /** Where it is, e.g. "On Bench 2A", "With you (hand kit)", "Wall bench (shared)" (Stage 4A). */
+  place?: string;
 }
 
 export interface InventoryHooks {
@@ -72,7 +76,7 @@ export class InventoryDrawer {
       <label class="inv-search"><span aria-hidden="true">⌕</span><input type="search" id="inv-q" placeholder="Search name, formula or category" aria-label="Search inventory" autocomplete="off" /></label>
       <div class="inv-cats" id="inv-cats" role="group" aria-label="Inventory categories"></div>
       <div class="inv-list" id="inv-list"></div>
-      <p class="inv-foot">Bottles from the stockroom are carried to your bench tray. Collected apparatus is set out on your side bench.</p>`;
+      <p class="inv-foot">Bottles from the stockroom, and glassware and heaters you collect, are set out on the bench you are working at. Pipettes, cylinders and the tool tile go with you. The bench-shelf reagents, the waste container, the balance and the volumetric flask are shared, on the wall bench. Other apparatus waits on the side bench.</p>`;
     document.body.appendChild(el);
     this.el = el;
     this.listEl = $("#inv-list", el)!;
@@ -223,7 +227,7 @@ export class InventoryDrawer {
       if (!this.matches(search)) continue;
       const signal = rec?.label.signal_word;
       const flag = signal === "Danger" ? `<span class="inv-flag danger">Danger</span>` : signal === "Warning" ? `<span class="inv-flag warning">Warning</span>` : "";
-      const place = state.stock ? (state.onTray ? "On your bench" : "Stockroom") : "Bench shelf";
+      const place = state.stock ? (state.onTray ? state.place ?? "At your bench" : "Stockroom") : "Wall bench shelf (shared)";
       const action = !state.stock
         ? `<button data-inv-act="select">Use</button>`
         : state.onTray
@@ -253,7 +257,7 @@ export class InventoryDrawer {
       rows.push(`<article class="inv-row${state.collected ? " selected" : ""}" data-id="${esc(a.id)}">
         <span class="inv-icon" aria-hidden="true">${a.category === "volumetric" ? "⚗" : a.category === "heating" ? "🔥" : a.category === "instruments" ? "📟" : "🧪"}</span>
         <div class="inv-info"><b>${esc(a.name)}</b><small>${esc(cat)} · ${state.status === "works" ? "ready to use" : "collect and inspect"}</small>
-          <div class="inv-meta"><span class="${state.collected ? "ok" : ""}">${state.collected ? "On your side bench" : "Equipment store"}</span></div>
+          <div class="inv-meta"><span class="${state.collected ? "ok" : ""}">${esc(state.collected ? state.place ?? "On the side bench" : "Equipment store")}</span></div>
         </div>
         <div class="inv-actions">${action}</div>
       </article>`);
