@@ -618,7 +618,7 @@ function takeStock(id: string): boolean {
   scene.placeStock(id, slot);
   scene.world.setStockOnShelf(id, false);
   recorder.log(t, "fetch-stock", { item: id, chemId: item.chemId });
-  note(`${item.name} carried from the stockroom to your bench.`);
+  note(`${item.name} carried from the stockroom to ${scene.benchName()}.`);
   renderTray();
   inventory?.sync();
   return true;
@@ -653,7 +653,7 @@ function takeApparatus(id: string) {
   }
   collected.add(id);
   recorder.log(t, "take-apparatus", { item: id });
-  note(`${a.name} collected and set out on the side bench.`);
+  note(`${a.name} collected for ${scene.benchName()}.`);
   renderTray();
   inventory?.sync();
 }
@@ -695,6 +695,12 @@ function placeVessel(id: VesselId, place: Place): boolean {
   }
   if (place === "tripod" && id === "flask") {
     note("The conical flask stays clamped under the burette: heat it on the hot plate or in the water bath instead.", "warning");
+    return false;
+  }
+  // Stage 4A: the vessel and the heater must be on the same bench.
+  const apart = scene.placeConflict(id, place);
+  if (apart) {
+    note(apart, "warning");
     return false;
   }
   // Only one vessel fits on the hot plate or in the bath.
@@ -973,7 +979,7 @@ function hasInstrument(kind: "burette" | "pipette" | "cylinder" | "thermometer" 
 
 function renderTray() {
   const bottles = tray.filter(Boolean).length;
-  hud.setTray(`On your bench: ${bottles}/6 stockroom bottles · ${collected.size} apparatus`);
+  hud.setTray(`Out of the stores: ${bottles}/6 stockroom bottles · ${collected.size} apparatus`);
   scene.setRig({ beaker: collected.has("beaker250"), burette: collected.has("burette"), flask: collected.has("conical"), tile: collected.has("tile") });
   // If the working vessel is not on the bench, switch to one that is.
   scene.setTubes(collected.has("testtubes"));
@@ -1485,6 +1491,11 @@ scene.onKitMoved = (kit, at) => {
   ui.toast(`${kit === "hotplate" ? "Hot plate" : kit === "burner" ? "Bunsen burner" : "Water bath"} moved`);
 };
 scene.onKitRefused = (msg) => note(msg, "warning");
+/* Stage 4A: workstations. The learner chooses where to work; equipment stays where it is put. */
+scene.onUnitMoved = (unit, name, from, to) => {
+  recorder.log(t, "move-apparatus", { unit, from, to });
+  ui.toast(`${name} set down on ${scene.benchName(to)}`);
+};
 $<HTMLSelectElement>("set-place").onchange = (e) => setLabPlace((e.target as HTMLSelectElement).value);
 /** Begin (or continue) the held pour from one vessel to a target; a drain is judged once, as it starts. */
 function pourSessionFor(from: VesselId, to: PourTarget) {
@@ -2572,11 +2583,19 @@ const hud = new Hud($("stage"), scene.walker, {
   },
   setMode: (mode) => (mode === "bench" ? scene.goTo("bench") : scene.setMode("walk")),
 });
+scene.onWorkstation = (ws, why) => {
+  hud.setWorkstation(ws.name, ws.detail);
+  if (!document.body.classList.contains("walking")) hud.setPlace(ws.name, false);
+  if (why === "start") return;
+  recorder.log(t, "workstation", { id: ws.id, why });
+  if (why === "approach") scene.ix.notify(`Active workstation: ${ws.name}`);
+};
+hud.setWorkstation(scene.benches.activeDef.name, scene.benches.activeDef.detail);
 scene.onPlace = (room, mode) => {
   document.body.classList.toggle("walking", mode === "walk");
   if (mode === "walk") ui.close();
   const name = ROOMS.find((r) => r.id === room)?.name ?? "Corridor";
-  hud.setPlace(mode === "bench" ? "Your bench" : name, mode === "walk");
+  hud.setPlace(mode === "bench" ? scene.benches.activeDef.name : name, mode === "walk");
   const walk = $("lb-walk");
   walk.textContent = mode === "walk" ? "Bench" : "Walk";
   walk.classList.toggle("on", mode === "walk");

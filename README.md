@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.29: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.30: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,17 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.30: every bench is a workstation (lab redesign, Stage 4A)
+
+One learner, many benches: the learner chooses where to work. This is not multiplayer.
+
+- **Workstations** (`src/scene/workstations.ts`): the wall bench and both sides of each island, 9 in all (`bench-wall-01`, `bench-island-1a` … `bench-island-4b`, shown as "Wall bench", "Bench 1A" …). Each has a local frame (origin and yaw in the bench scene's root frame), its usable surface, the sink it drains into (an exclusion zone), an interaction area in front of it, a standing spot, and home spots for each kind of equipment. The module is plain data and maths, so the Stage 4B placement engine can use it directly.
+- **Ownership**: a `WorkstationManager` records which bench each piece of equipment stands on (beaker, titration stand, hot plate, burner and tripod, water bath, test-tube rack, balance, volumetric flask, reagent bottles from the stockroom), or that the learner is carrying it, or that it is put away. An object is on one bench at a time; placing checks the surface, the sink and the other equipment there, and a refused placement leaves the object where it was. Objects are never copied, reparented or reset: the chemistry engine is untouched.
+- **Choosing a bench**: walk up to a bench and face it (it becomes active after a moment), or aim at it and press E / tap ("Use bench"), or set something down on it. Benches across an aisle are told apart by which way you face. Nothing switches while you are carrying something. The active bench is shown by a chip ("Active workstation: Bench 2A") and a thin teal line along the front of its worktop; the Bench button and the bench views use it.
+- **Working at any bench**: equipment collected from the store, and bottles carried from the stockroom, are set out on the active bench. The bench view, the camera presets, dragging and pouring, setting a vessel down, sliding a heater, and emptying into the sink all work on whichever bench is active, including the far side of an island (its frame is turned round). The learner's hand kit (tool tile, spatula, forceps, marker, splints, pipettes and cylinders) goes with the learner to the bench they are working at.
+- **Moving equipment between benches**: while walking, aim at a piece of equipment and press E to pick it up; a ring shows where it will go; aim at a bench top and press E to set it down (F puts it back). A vessel and a heater must be on the same bench to heat; the hot plate, burner and bath cannot be moved while hot, lit or in use.
+- **State** is kept for the session: each bench keeps its arrangement when the learner leaves and returns. The wall bench keeps its original layout exactly.
 
 ## v0.29: main-lab furniture (lab redesign, Stage 3)
 

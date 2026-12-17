@@ -29,13 +29,14 @@ export class Hud {
         <button class="hud-btn" id="hud-mode" title="Walk around the lab">🚶 Walk around</button>
       </div>
       <nav class="hud-go" id="hud-go" aria-label="Go to">
-        <button data-go="bench" title="Walk back to your bench">🧪 My bench</button>
+        <button data-go="bench" title="Walk back to the active workstation">🧪 Bench</button>
         <button data-go="stockroom" title="Chemical stockroom">📦 Stockroom</button>
         <button data-go="store" title="Equipment store">🧰 Equipment</button>
         <button data-go="safety" title="Eye wash, shower, extinguisher, first aid">🚿 Safety</button>
         <button data-go="fume" title="Fume cupboards">🌬 Fume cupboards</button>
         <button data-go="instruments" title="Clinical and analytical instrument room">🔬 Instruments</button>
       </nav>
+      <div class="hud-ws" id="hud-ws" aria-live="polite"></div>
       <div class="hud-tray" id="hud-tray"></div>
       <div class="hud-sw" id="hud-sw" hidden></div>
       <div class="hud-help" id="hud-help">Drag to look · tap the floor to walk there · WASD / arrow keys</div>
@@ -56,7 +57,7 @@ export class Hud {
     this.el.classList.toggle("walking", walking);
     const m = $<HTMLButtonElement>("#hud-mode", this.el);
     m.textContent = walking ? "🧪 Work at bench" : "🚶 Walk around";
-    m.title = walking ? "Walk back to your bench and work there" : "Walk around the lab";
+    m.title = walking ? "Walk to the active workstation and work there" : "Walk around the lab";
     if (!walking) this.hideCard();
   }
 
@@ -65,6 +66,13 @@ export class Hud {
     const el = $("#hud-sw", this.el);
     el.hidden = text === null;
     if (text !== null) el.textContent = `⏱ ${text}`;
+  }
+
+  /** The active workstation, e.g. "Active workstation: Bench 2A". */
+  setWorkstation(name: string, detail: string) {
+    const el = $("#hud-ws", this.el);
+    el.textContent = `Active workstation: ${name}`;
+    el.title = detail;
   }
 
   setTray(text: string) {
