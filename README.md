@@ -155,6 +155,16 @@ until a chemistry teacher signs it off.
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
 
+## v0.31: storage and Tidy Bench at the island workstations (lab redesign, Stage 4B)
+
+A layer over the Stage 4A placement system. Picking up, carrying, setting down, positioning, ownership and keeping objects apart are unchanged; the chemistry engine is untouched.
+
+- **Storage furniture**: each island's service spine now carries a working two-tier glass reagent shelf with guard rails, one half for each side's workstation. Each bench also has a glassware tray, a grey reagent tray beside the sink, teal corner marks round a clear experiment zone, and an acrylic two-tier test-tube rack. The learner's hand kit sits in a caddy with a stand for the measuring cylinders. The wall bench is the shared area and keeps its original layout and six-bottle tray.
+- **A shelf sized by real bottles** (`src/scene/storage.ts`): a bottle from the stockroom stands on the first shelf place that fits its measured width and height, with a gap each side and room to lift it out. A bottle too tall for both tiers is never squeezed in. When the shelf is full, bottles go to the worktop reagent tray. When that is full too, the bottle stays in the stockroom and the learner is told why. Equipment from the store is refused the same way when the bench has no room for it. Bottles on the shelf can still be selected, poured, returned and carried to another bench as before.
+- **Tidy Bench** (button next to the workstation chip): puts the active bench in order. Bottles go onto the shelf, tallest on the upper tier. The beaker goes to the glassware tray, the rack to the back strip, and the heaters, bath and titration stand to their home spots or the nearest free place, so the experiment zone is left clear. Identities, contents, ownership and set-ups are kept. Anything in use is left alone: a beaker that is hot or on a heater, a lit burner or a hot plate that is on are never moved. Glassware that only holds chemicals is moved only if the learner confirms. The whole plan is checked against the Stage 4A placement rules before anything moves; if any part fails, nothing moves. Running it twice changes nothing the second time.
+- **Capacity**: the chip shows how many more typical bottles the shelf can take and warns when storage is full or the work area is crowded.
+- **Tests**: `tests/storage.test.ts` covers shelf sizing on every side and orientation, packing and overflow, the access rule, Tidy invariants (no overlaps, nothing lost, in-use and locked items never moved, stable on a second run) and capacity.
+
 ## v0.30: every bench is a workstation (lab redesign, Stage 4A)
 
 One learner, many benches: the learner chooses where to work. This is not multiplayer.

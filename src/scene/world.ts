@@ -13,6 +13,7 @@ import { makeInstrument } from "./instrument-models";
 import { buildBuilding } from "./architecture";
 import { buildFurniture } from "./furniture";
 import { buildWorkstations } from "./workstations";
+import { buildStorageFurniture } from "./storage-furniture";
 import { ANALYSERS } from "../features/analysers";
 import {
   BENCH_TOP,
@@ -188,6 +189,8 @@ export class World {
 
   private buildMainLab() {
     this.group.add(this.furniture.group);
+    // Stage 4B: glassware and reagent trays and the experiment-zone marks at every island bench.
+    this.group.add(buildStorageFurniture());
     this.building.reflective.push(...this.furniture.reflective);
     const mine = sign("WALL BENCH", 0.9, 0.18, "#2f7fe0");
     mine.position.set(MY_BENCH.cx, 2.0, -5.93);

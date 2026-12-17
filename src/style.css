@@ -183,7 +183,12 @@ table.titr td.conc{background:#e3f4e6;font-weight:600}
 .hud-btn, .hud-go button { min-height: 34px; padding: 5px 10px; border-radius: 999px; background: rgba(255,255,255,.92); border: 1px solid #c9d6e0; font-size: 13px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .hud-btn { margin-left: auto; font-weight: 600; }
 .hud-go { position: absolute; top: 50px; left: 8px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 16px); }
-.hud-ws { position: absolute; top: 50px; right: 8px; background: rgba(31,59,87,.92); color: #fff; border-radius: 999px; padding: 3px 10px 3px 8px; font-size: 12px; font-weight: 600; pointer-events: none; }
+.hud-ws { position: absolute; top: 50px; right: 8px; background: rgba(31,59,87,.92); color: #fff; border-radius: 999px; padding: 3px 4px 3px 8px; font-size: 12px; font-weight: 600; pointer-events: none; display: flex; align-items: center; gap: 8px; }
+.hud-ws-cap { font-weight: 500; opacity: .85; }
+.hud-ws.full .hud-ws-cap { color: #ffd166; opacity: 1; }
+.hud-ws button { pointer-events: auto; border: 0; border-radius: 999px; background: #2a9d8f; color: #fff; font: inherit; font-size: 11px; padding: 3px 10px; cursor: pointer; }
+.hud-ws button:hover { background: #23867a; }
+.hud-ws button[hidden] { display: none; }
 .hud-ws::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #2a9d8f; margin-right: 6px; vertical-align: 1px; }
 .hud-tray { position: absolute; bottom: 8px; right: 8px; background: rgba(255,255,255,.9); border-radius: 8px; padding: 4px 8px; font-size: 12px; color: #33475b; pointer-events: none; }
 .hud-help { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(20,35,50,.7); color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; display: none; pointer-events: none; }
@@ -210,7 +215,7 @@ button.link { min-height: 30px; padding: 2px 8px; border-color: #e0b84a; backgro
 @media (max-width: 900px) {
   .hud-help { bottom: 34px; white-space: normal; text-align: center; max-width: 86%; font-size: 11px; }
   .hud-tray { font-size: 11px; }
-  .hud-ws { font-size: 11px; top: auto; bottom: 64px; left: 8px; right: auto; }
+  .hud-ws { font-size: 11px; top: auto; bottom: 64px; left: 8px; right: auto; flex-wrap: wrap; border-radius: 12px; max-width: calc(100% - 16px); }
 }
 
 /* heating */

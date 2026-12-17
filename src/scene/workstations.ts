@@ -153,25 +153,35 @@ const WALL_LAYOUT: WorkstationLayout = {
  * than the wall bench, so the kit is spread along it.
  */
 function islandLayout(mirror: number, sinkX: number, sinkZ: number): WorkstationLayout {
+  // Stage 4B zones, with the sink to the right (+x), mirrored for a side whose sink is on the left:
+  //   equipment bay (inner end, -x): titration stand, hot plate, burner; pipettes behind them
+  //   back strip (against the spine): test-tube rack, measuring cylinders, glassware tray, reagent tray
+  //   experiment zone (front centre): kept clear for apparatus in use; the hand tray at its front left
+  //   wash zone (sink end): kept clear for draining
+  // Reagent bottles live on the spine's two-tier shelf above the back strip (storage.ts).
   const m = (x: number, z: number): P2 => ({ x: x * mirror, z });
+  // Pipettes lie along +x from their rest; keep the whole length on the inner-end bay.
+  const pipetteX = mirror > 0 ? -5.15 : 3.83;
   return {
     spots: {
-      rig: m(-5.0, -0.1),
-      hotplate: m(-3.3, 0.55),
-      rack: m(-2.0, 0.55),
-      beaker: m(-0.75, 0.3),
-      toolTile: m(0.4, 0.8),
-      burner: m(1.35, 0.0),
-      bath: m(2.75, 0.3),
+      rig: m(-4.85, 0.3),
+      hotplate: m(-3.15, 0.55),
+      burner: m(-1.95, 0.55),
+      rack: m(-2.2, -0.85),
+      toolTile: m(-0.55, 0.8),
+      beaker: m(1.0, -0.74),
+      bath: m(2.05, 0.35),
     },
-    tray: [-3.9, -3.3, -2.7, -2.1, -1.5, -0.9].map((x) => m(x, -0.85)),
+    // A small worktop reagent tray at the back by the sink: for bottles too tall for the shelf, or
+    // when the shelf is full.
+    tray: [1.95, 2.4, 2.85].map((x) => m(x, -1.0)),
     toolRest: {
-      pipette25: m(-5.0, 1.0),
-      pipette20: m(-5.0, 0.72),
-      cyl10: m(0.15, -0.85),
-      cyl25: m(0.5, -0.85),
-      cyl50: m(0.15, -0.45),
-      cyl100: m(0.5, -0.45),
+      pipette25: { x: pipetteX, z: -1.04 },
+      pipette20: { x: pipetteX, z: -0.8 },
+      cyl10: m(-1.15, -1.0),
+      cyl25: m(-0.65, -1.0),
+      cyl50: m(-1.15, -0.5),
+      cyl100: m(-0.65, -0.5),
     },
     sink: { x: sinkX, z: sinkZ },
   };
@@ -293,6 +303,27 @@ export function categoryOf(id: string): EquipmentCategory | null {
 /** Where an object is: on a workstation, in the learner's hands, or put away (not on any bench). */
 export type ObjectState = "workstation" | "held" | "away";
 
+/**
+ * An object's footprint on the worktop, in bench units: a radius (round things: vessels, bottles,
+ * heaters, as in Stage 4A), or a rectangle in the workstation's local frame (Stage 4B: long, thin
+ * things such as the test-tube rack). Rectangles are axis-aligned in the local frame because
+ * equipment is always turned to face the learner (facingYaw).
+ */
+export type Footprint = number | { hw: number; hd: number };
+const halfX = (f: Footprint) => (typeof f === "number" ? f : f.hw);
+const halfZ = (f: Footprint) => (typeof f === "number" ? f : f.hd);
+
+/** Do two footprints at local points a and b overlap? (Circle–circle, box–box or circle–box.) */
+export function footprintsOverlap(a: P2, fa: Footprint, b: P2, fb: Footprint): boolean {
+  if (typeof fa === "number" && typeof fb === "number") return Math.hypot(a.x - b.x, a.z - b.z) < fa + fb;
+  if (typeof fa !== "number" && typeof fb !== "number") return Math.abs(a.x - b.x) < fa.hw + fb.hw && Math.abs(a.z - b.z) < fa.hd + fb.hd;
+  const [c, r, q, box] = typeof fa === "number" ? [a, fa, b, fb as { hw: number; hd: number }] : [b, fb as number, a, fa];
+  return circleHitsRect(c, r, { minX: q.x - box.hw, maxX: q.x + box.hw, minZ: q.z - box.hd, maxZ: q.z + box.hd });
+}
+
+const footprintHitsRect = (p: P2, f: Footprint, x: Rect) =>
+  typeof f === "number" ? circleHitsRect(p, f, x) : p.x + f.hw > x.minX && p.x - f.hw < x.maxX && p.z + f.hd > x.minZ && p.z - f.hd < x.maxZ;
+
 export interface Occupant {
   /** Stable object id (the canonical scene object it stands for, never a copy). */
   id: string;
@@ -300,8 +331,12 @@ export interface Occupant {
   /** Centre on the surface, local units of its workstation. */
   x: number;
   z: number;
-  /** Footprint radius (bench units). */
+  /** Footprint radius (bench units); for a rectangle, the radius of the circle around it. */
   r: number;
+  /** Stage 4B: a rectangular footprint (local frame), when the object has one. */
+  box?: { hw: number; hd: number };
+  /** Stage 4B: where it stands. "shelf" items are above the worktop and take no worktop space. */
+  level?: "worktop" | "shelf";
   /** Rotation about y relative to the workstation. */
   rotY: number;
 }
@@ -467,16 +502,17 @@ export class WorkstationManager {
 
   /* ---- validation ---- */
 
-  /** Why a circle of radius r cannot stand at local point p on workstation ws, or null if it can. */
-  check(ws: string, p: P2, r: number, ignore: Iterable<string> = []): { reason: PlaceFailure; message: string } | null {
+  /** Why a footprint (a radius, or a local rectangle) cannot stand at local point p on workstation ws, or null if it can. */
+  check(ws: string, p: P2, r: Footprint, ignore: Iterable<string> = []): { reason: PlaceFailure; message: string } | null {
     const d = this.byId.get(ws);
     if (!d) return { reason: "unknown", message: MESSAGES.unknown };
-    if (!inRect(d.surface, p, r)) return { reason: "outside", message: MESSAGES.outside };
-    if (d.exclusions.some((x) => circleHitsRect(p, r, x))) return { reason: "excluded", message: MESSAGES.excluded };
+    const s = d.surface;
+    if (p.x - halfX(r) < s.minX || p.x + halfX(r) > s.maxX || p.z - halfZ(r) < s.minZ || p.z + halfZ(r) > s.maxZ) return { reason: "outside", message: MESSAGES.outside };
+    if (d.exclusions.some((x) => footprintHitsRect(p, r, x))) return { reason: "excluded", message: MESSAGES.excluded };
     const skip = new Set(ignore);
     for (const o of [...this.occupants.values(), ...this.fixtures.values()]) {
-      if (o.ws !== ws || skip.has(o.id)) continue;
-      if (Math.hypot(o.x - p.x, o.z - p.z) < o.r + r) return { reason: "occupied", message: MESSAGES.occupied };
+      if (o.ws !== ws || skip.has(o.id) || o.level === "shelf") continue;
+      if (footprintsOverlap(p, r, o, o.box ?? o.r)) return { reason: "occupied", message: MESSAGES.occupied };
     }
     return null;
   }
@@ -485,7 +521,7 @@ export class WorkstationManager {
    * Put an object on a workstation after checking the spot. On success it leaves wherever it was
    * (another workstation, or the learner's hands); on failure nothing changes.
    */
-  place(id: string, ws: string, p: P2, r: number, rotY = 0): PlaceResult {
+  place(id: string, ws: string, p: P2, r: Footprint, rotY = 0): PlaceResult {
     const cat = categoryOf(id);
     if (cat === "shared" || cat === "learner") return { ok: false, reason: "not-movable", message: cat === "shared" ? "Shared laboratory resources stay on the wall bench." : "The hand kit goes with you: it does not belong to a bench." };
     const why = this.check(ws, p, r, [id]);
@@ -495,11 +531,13 @@ export class WorkstationManager {
   }
 
   /** Record where an object stands without checking (the scene already validated it). */
-  assign(id: string, ws: string, p: P2, r: number, rotY = 0) {
+  assign(id: string, ws: string, p: P2, r: Footprint, rotY = 0, level: "worktop" | "shelf" = "worktop") {
     const cat = categoryOf(id);
     if (cat === "shared" || cat === "learner") return;
     this.held.delete(id);
-    this.occupants.set(id, { id, ws, x: p.x, z: p.z, r, rotY });
+    const box = typeof r === "number" ? undefined : r;
+    const rad = typeof r === "number" ? r : Math.hypot(r.hw, r.hd);
+    this.occupants.set(id, { id, ws, x: p.x, z: p.z, r: rad, rotY, ...(box ? { box } : {}), ...(level === "shelf" ? { level } : {}) });
   }
 
   /** The learner picks an object up: it no longer occupies any bench until it is set down. */
@@ -539,7 +577,7 @@ export class WorkstationManager {
    * The nearest free spot to `want` (local units) where a circle of radius r fits, searching
    * outwards in rings; null if the bench is full.
    */
-  findFreeSpot(ws: string, want: P2, r: number, ignore: Iterable<string> = []): P2 | null {
+  findFreeSpot(ws: string, want: P2, r: Footprint, ignore: Iterable<string> = []): P2 | null {
     const d = this.get(ws);
     const skip = [...ignore];
     if (!this.check(ws, want, r, skip)) return { ...want };
