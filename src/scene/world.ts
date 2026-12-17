@@ -12,6 +12,7 @@ import { makeApparatus, setScreenText } from "./apparatus-models";
 import { makeInstrument } from "./instrument-models";
 import { buildBuilding } from "./architecture";
 import { buildFurniture } from "./furniture";
+import { buildWorkstations } from "./workstations";
 import { ANALYSERS } from "../features/analysers";
 import {
   BENCH_TOP,
@@ -48,6 +49,13 @@ export const APPARATUS_CATEGORIES = apparatusJson.categories;
 /** The side bench beside yours, where collected apparatus is set out. */
 /** Collected items that are set up on your own bench (titration rig, beaker, heating kit), not the side bench. */
 export const RIG_ITEMS = new Set(["beaker250", "burette", "conical", "tile", "hotplate", "tripod", "waterbath"]);
+/**
+ * Apparatus that has a working counterpart at the bench once collected (the bench scene's own
+ * objects: glassware and heaters on a workstation, the rack, the hand kit's pipettes and cylinders,
+ * the shared balance and volumetric flask, the burner, the meter probes). Collecting it takes it
+ * out of the store and it is not also laid out on the side bench, so nothing appears twice.
+ */
+export const AT_BENCH_ITEMS = new Set([...RIG_ITEMS, "testtubes", "balance", "volflask", "pipette25", "pipette20", "cyl10", "cyl25", "cyl50", "cyl100", "bunsen", "phmeter", "conductivity"]);
 
 export const SIDE_BENCH = { cx: 1.7, cz: -5.525, w: 1.5, d: 0.85 };
 
@@ -181,14 +189,26 @@ export class World {
   private buildMainLab() {
     this.group.add(this.furniture.group);
     this.building.reflective.push(...this.furniture.reflective);
-    const mine = sign("YOUR BENCH", 0.9, 0.18, "#2f7fe0");
+    const mine = sign("WALL BENCH", 0.9, 0.18, "#2f7fe0");
     mine.position.set(MY_BENCH.cx, 2.0, -5.93);
     this.group.add(mine);
-    // Hit box so the bench can be tapped from across the room
-    const benchHit = box(MY_BENCH.w, BENCH_TOP, MY_BENCH.d, new THREE.MeshBasicMaterial({ visible: false }), MY_BENCH.cx, BENCH_TOP / 2, MY_BENCH.cz);
-    benchHit.userData.myBench = true;
-    this.targets.push(benchHit);
-    this.group.add(benchHit);
+    // Stage 4A: every workstation can be tapped from across the room. An invisible hit box per
+    // workstation (the wall bench, and each side of each island) carries its workstation id.
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+    for (const ws of buildWorkstations()) {
+      let hit: THREE.Mesh;
+      if (ws.kind === "wall") {
+        hit = box(MY_BENCH.w, BENCH_TOP, MY_BENCH.d, hitMat, MY_BENCH.cx, BENCH_TOP / 2, MY_BENCH.cz);
+        hit.userData.myBench = true;
+      } else {
+        const isl = ISLANDS[ws.island! - 1];
+        const toward = ws.side === "A" ? 1 : -1;
+        hit = box(isl.w, BENCH_TOP, isl.d / 2, hitMat, isl.cx, BENCH_TOP / 2, isl.cz + (toward * isl.d) / 4);
+      }
+      hit.userData.workstationId = ws.id;
+      this.targets.push(hit);
+      this.group.add(hit);
+    }
 
     // Side bench for collected apparatus (its cabinets and worktop are part of the perimeter run)
     const sideSign = sign("APPARATUS", 0.7, 0.14, "#5b6b78");
@@ -481,7 +501,7 @@ export class World {
     const store = this.apparatus.get(id);
     const a = APPARATUS.find((x) => x.id === id);
     if (!store || !a) return false;
-    if (RIG_ITEMS.has(id)) {
+    if (AT_BENCH_ITEMS.has(id)) {
       store.visible = !onBench;
       return true;
     }

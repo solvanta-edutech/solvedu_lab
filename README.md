@@ -1,4 +1,4 @@
-# EduLabs Chemistry Bench (prototype v0.29: web + mobile app)
+# EduLabs Chemistry Bench (prototype v0.30: web + mobile app)
 
 [![CI/CD](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/solvanta-edutech/solvedu_lab/actions/workflows/ci-cd.yml)
 
@@ -154,6 +154,27 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## v0.30: every bench is a workstation (lab redesign, Stage 4A)
+
+One learner, many benches: the learner chooses where to work. This is not multiplayer.
+
+- **Workstations** (`src/scene/workstations.ts`): the wall bench and both sides of each island, 9 in all (`bench-wall-01`, `bench-island-1a` … `bench-island-4b`, shown as "Wall bench", "Bench 1A" …). Each has a local frame (origin and yaw in the bench scene's root frame), its usable surface, the sink it drains into (an exclusion zone), an interaction area in front of it, a standing spot, and home spots for each kind of equipment. The module is plain data and maths, so the Stage 4B placement engine can use it directly.
+- **Ownership**: a `WorkstationManager` records which bench each piece of equipment stands on (beaker, titration stand, hot plate, burner and tripod, water bath, test-tube rack, balance, volumetric flask, reagent bottles from the stockroom), or that the learner is carrying it, or that it is put away. An object is on one bench at a time; placing checks the surface, the sink and the other equipment there, and a refused placement leaves the object where it was. Objects are never copied, reparented or reset: the chemistry engine is untouched.
+- **Choosing a bench**: walk up to a bench and face it (it becomes active after a moment), or aim at it and press E / tap ("Use bench"), or set something down on it. Benches across an aisle are told apart by which way you face. Nothing switches while you are carrying something. The active bench is shown by a chip ("Active workstation: Bench 2A") and a thin teal line along the front of its worktop; the Bench button and the bench views use it.
+- **Working at any bench**: equipment collected from the store, and bottles carried from the stockroom, are set out on the active bench. The bench view, the camera presets, dragging and pouring, setting a vessel down, sliding a heater, and emptying into the sink all work on whichever bench is active, including the far side of an island (its frame is turned round). The learner's hand kit (tool tile, spatula, forceps, marker, splints, pipettes and cylinders) goes with the learner to the bench they are working at.
+- **Moving equipment between benches**: while walking, aim at a piece of equipment and press E to pick it up; a ring shows where it will go; aim at a bench top and press E to set it down (F puts it back). A vessel and a heater must be on the same bench to heat; the hot plate, burner and bath cannot be moved while hot, lit or in use.
+- **State** is kept for the session: each bench keeps its arrangement when the learner leaves and returns. The wall bench keeps its original layout exactly.
+
+### Stage 4A correction: ownership, hand kit, orientation, side-bench models
+
+- **Three kinds of equipment** (`EquipmentCategory` in `workstations.ts`):
+  - *shared*: the bench-shelf reagents, the chemical-waste container, the balance and the volumetric-flask set-up. They stay on the wall bench (recorded there as fixtures), are never set out on an island and cannot be carried. At an island, bring reagents from the stockroom.
+  - *learner*: the hand kit (tool tile, spatula, forceps, marker, splints, pipettes, measuring cylinders). It belongs to the learner, never to a bench: one set, laid out wherever the learner works (`kitLaidOutAt`), and using a tool at a bench does not make it that bench's.
+  - *workstation*: beaker, titration stand (burette, clamp, flask, tile), heaters, rack and stockroom bottles. They stay at the bench where they were set out or assembled until the learner carries them elsewhere.
+- **Orientation**: equipment faces the learner's working position. `facingYaw(ws)` is worked out from each bench's world frame (its origin and the front of its worktop), so near and far sides of every island are handled the same way. Assembled apparatus turns as one: the titration stand with its burette, clamp, tile and flask; the rack with its tubes; the burner with its tripod. Bottles turn so their labels face the learner. Pouring stays correct when turned: bottles tilt about the bench axis (Euler order ZYX), a held flask or tube tilts with its stand's or rack's turn cancelled, and the rig and rack offsets (flask, tubes, delivery, water bath) are rotated between frames.
+- **Side bench**: only apparatus with no working counterpart at the bench waits there (thermometer, wash bottle, funnels, colorimeter, centrifuge, stopwatch, filtration, separating funnel, distillation set, basin). Equipment set out at a bench (glassware, heaters, rack, burner, meters, balance, volumetric flask, pipettes, cylinders) is no longer also shown on the side bench. The inventory says where each item is ("On Bench 2B", "With you (hand kit)", "Wall bench (shared)").
+- **Apparatus models** (`apparatus-models.ts`) rebuilt to match the redesigned lab: PTFE stopcocks and printed graduations on the glassware, cast retort stands with boss clamps, an open stainless water bath with its lid stood up and a control panel, hot plate stirrer with a sloped control panel, top-pan balance with a display and keys, benchtop pH and conductivity meters with electrode stands, colorimeter with a cuvette lid, centrifuge with a viewing lid, a separating funnel held in a ring on its stand, a distillation set with a Liebig condenser on a clamp, a polypropylene tube rack, a wash bottle with a delivery tube, a porcelain basin. Sizes, origins, displays and the heights the bench relies on are unchanged. `tools/models.html` (with `npx vite`) shows them all side by side.
 
 ## v0.29: main-lab furniture (lab redesign, Stage 3)
 

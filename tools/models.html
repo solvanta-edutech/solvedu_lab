@@ -1,0 +1,17 @@
+<!doctype html><html><body style="margin:0;background:#dfe6ec"><script type="module">
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { makeApparatus, MODELS } from "../src/scene/apparatus-models.ts";
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(1600, 900); r.toneMapping = THREE.ACESFilmicToneMapping; document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color("#e6ecf0");
+const pm = new THREE.PMREMGenerator(r); s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+s.add(new THREE.HemisphereLight("#ffffff", "#aab2b8", 1.2)); const d = new THREE.DirectionalLight("#fff", 1.6); d.position.set(1, 2, 1.5); s.add(d);
+const top = new THREE.Mesh(new THREE.BoxGeometry(4, 0.02, 2.6), new THREE.MeshStandardMaterial({ color: "#262c31", roughness: 0.35 })); top.position.set(0, -0.01, 0.45); s.add(top);
+const list = new URLSearchParams(location.search).get("m")?.split(",") ?? MODELS;
+const cols = 6; const gap = 0.55;
+list.forEach((m, i) => { const g = makeApparatus(m, m === "cylinder" ? 100 : undefined); const c = i % cols, row = Math.floor(i / cols);
+  g.position.set((c - (cols - 1) / 2) * gap, 0, -0.5 + row * 0.48); s.add(g); });
+const cam = new THREE.PerspectiveCamera(30, 16 / 9, 0.01, 50); cam.position.set(0, 1.9, 3.1); cam.lookAt(0, 0.0, 0.35);
+r.render(s, cam); window.__done = true;
+</script></body></html>
