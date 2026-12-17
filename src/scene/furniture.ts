@@ -34,6 +34,7 @@ type FK =
   | "navy"
   | "glass"
   | "liner"
+  | "linerLit"
   | "baffle"
   | "louvre"
   | "light"
@@ -79,7 +80,7 @@ interface Cell {
   h: number;
 }
 const ATLAS_W = 1024;
-const ATLAS_H = 256;
+const ATLAS_H = 384;
 const CELLS: Record<string, Cell & { text: string; bg: string; fg: string }> = {
   gas: { x: 0, y: 0, w: 128, h: 64, text: "GAS", bg: "#e2b324", fg: "#1d1d1d" },
   vac: { x: 128, y: 0, w: 128, h: 64, text: "VAC", bg: "#8d969c", fg: "#ffffff" },
@@ -93,7 +94,10 @@ const CELLS: Record<string, Cell & { text: string; bg: string; fg: string }> = {
   fume: { x: 0, y: 128, w: 512, h: 64, text: "FUME CUPBOARD", bg: "#1f3b57", fg: "#ffffff" },
   flammable: { x: 512, y: 128, w: 512, h: 64, text: "FLAMMABLES STORAGE", bg: "#f2c230", fg: "#7a1f12" },
   corrosive: { x: 0, y: 192, w: 512, h: 64, text: "CORROSIVES STORAGE", bg: "#ffffff", fg: "#c0392b" },
-  airflow: { x: 512, y: 192, w: 512, h: 64, text: "FACE VELOCITY 0.5 m/s  ✓", bg: "#10181d", fg: "#4fe08a" },
+  airflow: { x: 512, y: 192, w: 512, h: 64, text: "FACE VELOCITY 0.5 m/s  \u2713", bg: "#10181d", fg: "#4fe08a" },
+  sashstop: { x: 640, y: 0, w: 256, h: 64, text: "\u25B2 MAX SASH", bg: "#f2c230", fg: "#1d1d1d" },
+  // Drawn by drawControlPanel (its text is unused)
+  ctrl: { x: 0, y: 256, w: 512, h: 128, text: "", bg: "#1b2328", fg: "#ffffff" },
 };
 const atlasTex = () =>
   canvasTex(
@@ -117,6 +121,85 @@ const atlasTex = () =>
         g.textBaseline = "middle";
         g.fillText(c.text, c.x + c.w / 2, c.y + c.h / 2 + 1);
       }
+      drawControlPanel(g, CELLS.ctrl);
+    },
+    false,
+  );
+
+/** The fume-cupboard controller: airflow readout, status lights and the push buttons. */
+function drawControlPanel(g: CanvasRenderingContext2D, c: Cell) {
+  const { x, y, w, h } = c;
+  g.fillStyle = "#1b2328";
+  g.fillRect(x, y, w, h);
+  // LCD readout
+  g.fillStyle = "#0c1a12";
+  g.fillRect(x + 10, y + 12, 170, 70);
+  g.fillStyle = "#57e38f";
+  g.textAlign = "left";
+  g.textBaseline = "alphabetic";
+  g.font = "700 38px ui-monospace, Menlo, monospace";
+  g.fillText("0.52", x + 18, y + 58);
+  g.font = "600 16px system-ui, sans-serif";
+  g.fillText("m/s", x + 118, y + 58);
+  g.fillText("FACE VELOCITY", x + 18, y + 76);
+  // Status lights: SAFE lit, the others dark with a coloured rim
+  const leds: [string, string][] = [
+    ["#39d36f", "SAFE"],
+    ["#f0b429", "LOW"],
+    ["#e5484d", "ALARM"],
+  ];
+  leds.forEach(([col, t], i) => {
+    const lx = x + 210 + i * 46;
+    g.fillStyle = i === 0 ? col : "#3a2f2a";
+    g.beginPath();
+    g.arc(lx, y + 34, 11, 0, Math.PI * 2);
+    g.fill();
+    if (i !== 0) {
+      g.strokeStyle = col;
+      g.lineWidth = 2;
+      g.stroke();
+    }
+    g.fillStyle = "#c9d1d6";
+    g.font = "600 12px system-ui, sans-serif";
+    g.textAlign = "center";
+    g.fillText(t, lx, y + 64);
+  });
+  // Push buttons, with the LIGHT and FAN indicators on
+  ["LIGHT", "FAN", "MUTE"].forEach((t, i) => {
+    const bx = x + 356 + i * 50;
+    g.fillStyle = i === 0 ? "#f5f7f8" : "#d5dbdf";
+    g.fillRect(bx, y + 16, 40, 40);
+    g.strokeStyle = "#7d878e";
+    g.lineWidth = 2;
+    g.strokeRect(bx, y + 16, 40, 40);
+    if (i < 2) {
+      g.fillStyle = "#39d36f";
+      g.fillRect(bx + 15, y + 22, 10, 4);
+    }
+    g.fillStyle = "#c9d1d6";
+    g.font = "600 12px system-ui, sans-serif";
+    g.textAlign = "center";
+    g.fillText(t, bx + 20, y + 74);
+  });
+  g.fillStyle = "#8a959c";
+  g.font = "600 13px system-ui, sans-serif";
+  g.textAlign = "left";
+  g.fillText("EXTRACT ON \u00B7 SASH AT WORKING HEIGHT", x + 12, y + h - 18);
+  void w;
+}
+
+/** Light wash for the fume-cupboard liner: brightest near the luminaire at the top. */
+const linerWashTex = () =>
+  canvasTex(
+    8,
+    128,
+    (g) => {
+      const gr = g.createLinearGradient(0, 0, 0, 128);
+      gr.addColorStop(0, "#ffffff");
+      gr.addColorStop(0.45, "#6b6f70");
+      gr.addColorStop(1, "#000000");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 8, 128);
     },
     false,
   );
@@ -143,8 +226,11 @@ function makeMaterials(): Record<FK, THREE.Material> {
     air: std({ color: "#2e6fb6", roughness: 0.45 }),
     water: std({ color: "#2f9a5a", roughness: 0.45 }),
     navy: std({ color: "#1f3b57", roughness: 0.6 }),
-    glass: std({ color: "#dfeef0", transparent: true, opacity: 0.18, roughness: 0.04, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 1.2 }),
+    glass: std({ color: "#cfe6ea", transparent: true, opacity: 0.2, roughness: 0.04, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 1.2 }),
+    // Lit by the luminaire: a gentle emissive wash, brightest at the top of the chamber
     liner: std({ color: "#e9ecee", roughness: 0.6 }),
+    // Back liner, lit by the luminaire: a gentle emissive wash, brightest at the top of the chamber
+    linerLit: std({ color: "#e9ecee", roughness: 0.6, emissive: "#fff6e6", emissiveIntensity: 0.35, emissiveMap: linerWashTex() }),
     baffle: std({ color: "#ffffff", map: baffleTex(), roughness: 0.6 }),
     louvre: std({ color: "#ffffff", map: louvreTex(), roughness: 0.6 }),
     light: new THREE.MeshBasicMaterial({ color: "#fffdf4", toneMapped: false }),
@@ -441,22 +527,66 @@ function buildIsland(b: Batch<FK>, isl: (typeof ISLANDS)[number], index: number,
   // Worktop with the sink cut-out, 25 mm overhang all round
   worktopWithHole(b, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, hole);
   sink(b, sx, cz, 0.5, 0.42);
-  // Service spine: a slim upstand down the middle carrying the outlets, one low shelf on two posts
+  // Service spine: a clad utility upstand down the middle carrying the outlets, a light aluminium
+  // frame above it (two end uprights, a mid post and a top beam with task lights on both sides)
+  // holding one reagent shelf, and a service drop from the media ceiling's air beam that feeds it.
   const sp0 = u(0.05);
   const sp1 = u(2.2);
   const x0 = Math.min(sp0, sp1);
   const x1 = Math.max(sp0, sp1);
-  b.box("panel", x0, BENCH_TOP, cz - 0.06, x1, BENCH_TOP + 0.32, cz + 0.06);
-  b.box("frame", x0 - 0.005, BENCH_TOP + 0.32, cz - 0.07, x1 + 0.005, BENCH_TOP + 0.335, cz + 0.07);
-  for (const v of [0.15, 2.05]) b.box("frame", u(v) - 0.015, BENCH_TOP + 0.335, cz - 0.015, u(v) + 0.015, BENCH_TOP + 0.54, cz + 0.015);
-  b.box("panel", Math.min(u(0.1), u(2.15)), BENCH_TOP + 0.52, cz - 0.11, Math.max(u(0.1), u(2.15)), BENCH_TOP + 0.535, cz + 0.11);
-  for (const sd of [-1, 1]) b.box("frame", Math.min(u(0.1), u(2.15)), BENCH_TOP + 0.535, cz + sd * 0.11 - 0.006, Math.max(u(0.1), u(2.15)), BENCH_TOP + 0.56, cz + sd * 0.11);
-  // Six reagent bottles on the shelf (they stood on the old rail; Stage 4 organises reagents)
+  const T = BENCH_TOP;
+  const capY = T + 0.356;
+  b.box("panel", x0, T + 0.012, cz - 0.06, x1, T + 0.34, cz + 0.06);
+  b.box("plinth", x0 + 0.004, T, cz - 0.056, x1 - 0.004, T + 0.012, cz + 0.056); // shadow-gap base
+  b.box("alu", x0 - 0.004, T + 0.34, cz - 0.066, x1 + 0.004, capY, cz + 0.066); // capping rail
+  // Joint lines between the removable access panels on both faces
+  for (const v of [0.72, 1.42]) for (const sd of [-1, 1]) b.box("plinth", u(v) - 0.002, T + 0.02, cz + sd * 0.0605 - 0.0005, u(v) + 0.002, T + 0.335, cz + sd * 0.0605 + 0.0005);
+  // End service panels with four fixing screws (the plumbing and gas connections sit behind them)
+  for (const [xe, e] of [
+    [x0, -1],
+    [x1, 1],
+  ] as const) {
+    b.box("steel", xe + e * 0.0005 - 0.001, T + 0.06, cz - 0.045, xe + e * 0.0005 + 0.001, T + 0.3, cz + 0.045);
+    for (const [yy, zz] of [
+      [0.08, -0.03],
+      [0.08, 0.03],
+      [0.28, -0.03],
+      [0.28, 0.03],
+    ]) b.box("socket", xe + e * 0.0015 - 0.002, T + yy - 0.005, cz + zz - 0.005, xe + e * 0.0015 + 0.002, T + yy + 0.005, cz + zz + 0.005);
+  }
+  // Frame: end uprights (50 x 100 mm), a slim mid post, and the top beam
+  const topY = T + 0.96;
+  for (const [a0, a1] of [
+    [0.05, 0.1],
+    [2.15, 2.2],
+  ]) b.box("alu", Math.min(u(a0), u(a1)), capY, cz - 0.05, Math.max(u(a0), u(a1)), topY, cz + 0.05);
+  b.box("alu", u(1.125) - 0.015, capY, cz - 0.02, u(1.125) + 0.015, topY, cz + 0.02);
+  b.box("alu", x0, topY - 0.06, cz - 0.07, x1, topY, cz + 0.07);
+  for (const sd of [-1, 1]) b.down("light", (x0 + x1) / 2, topY - 0.061, cz + sd * 0.042, x1 - x0 - 0.18, 0.03);
+  // The reagent shelf: white, with steel edge lips, low guard rails and brackets at each post
+  const sy = T + 0.56;
+  const sx0 = Math.min(u(0.1), u(2.15));
+  const sx1 = Math.max(u(0.1), u(2.15));
+  b.box("panel", sx0, sy, cz - 0.13, sx1, sy + 0.018, cz + 0.13);
+  for (const sd of [-1, 1]) {
+    b.box("steel", sx0, sy - 0.006, cz + sd * 0.13 - 0.003, sx1, sy + 0.03, cz + sd * 0.13 + 0.003);
+    b.box("steel", sx0, sy + 0.076, cz + sd * 0.124 - 0.003, sx1, sy + 0.082, cz + sd * 0.124 + 0.003);
+    for (let xx = sx0 + 0.25; xx < sx1 - 0.1; xx += 0.5) b.box("steel", xx - 0.003, sy + 0.018, cz + sd * 0.124 - 0.003, xx + 0.003, sy + 0.08, cz + sd * 0.124 + 0.003);
+  }
+  for (const v of [0.075, 1.125, 2.175]) b.box("alu", u(v) - 0.01, sy - 0.07, cz - 0.12, u(v) + 0.01, sy, cz + 0.12);
+  // Service drop: two conduits (power and data; gas with a yellow band) from a junction box on
+  // the top beam up to a collar under the media ceiling's air beam
+  const dx = u(0.075);
+  b.box("panel", dx - 0.06, topY, cz - 0.06, dx + 0.06, topY + 0.08, cz + 0.06);
+  for (const dz of [-0.03, 0.03]) b.cyl("steel", dx, cz + dz, topY + 0.08, 2.875, 0.018, 10);
+  b.cyl("gas", dx, cz + 0.03, 2.2, 2.25, 0.0195, 10);
+  b.cyl("alu", dx, cz, 2.86, 2.878, 0.075, 16);
+  // Six reagent bottles on the shelf (Stage 4 organises reagents)
   for (let k = 0; k < 6; k++) {
     const bx = u(0.35 + k * 0.3);
     const bz = cz + (k % 2 ? 0.05 : -0.05);
-    b.cyl(k % 3 === 1 ? "bottleA" : "bottleB", bx, bz, BENCH_TOP + 0.535, BENCH_TOP + 0.66, 0.032, 12);
-    b.cyl("socket", bx, bz, BENCH_TOP + 0.66, BENCH_TOP + 0.685, 0.016, 10);
+    b.cyl(k % 3 === 1 ? "bottleA" : "bottleB", bx, bz, sy + 0.018, sy + 0.143, 0.032, 12);
+    b.cyl("socket", bx, bz, sy + 0.143, sy + 0.168, 0.016, 10);
   }
   // Outlets on both faces of the spine, grouped at each working position (the two stools a side)
   for (const side of [1, -1] as const) {
@@ -601,27 +731,87 @@ function buildFumeCupboard(b: Batch<FK>, f: (typeof FUME_CUPBOARDS)[number], ind
   label(b, index === 0 ? "flammable" : "corrosive", "+z", f.cx, 0.62, ZF + 0.002, 0.055);
   // Worktop inside the hood
   b.box("top", X0, BENCH_TOP - 0.032, ZB, X1, BENCH_TOP, ZF + 0.02);
-  // Body: side posts, back liner with a slotted baffle, header with the light and controls
-  b.box("front", X0, BENCH_TOP, ZB, X0 + post, 2.2, ZF);
-  b.box("front", X1 - post, BENCH_TOP, ZB, X1, 2.2, ZF);
-  b.box("liner", X0 + post, BENCH_TOP, ZB, X1 - post, 2.2, ZB + 0.03);
+  // Body: front pilasters, thin side walls with glass viewing windows, a back liner with slotted
+  // baffles, a sealed interior luminaire, and the header with the controls
+  const pd = 0.14; // pilaster depth
+  b.box("front", X0, BENCH_TOP, ZF - pd, X0 + post, 2.2, ZF);
+  b.box("front", X1 - post, BENCH_TOP, ZF - pd, X1, 2.2, ZF);
+  const wy0 = 1.22;
+  const wy1 = 1.98;
+  const wz0 = ZB + 0.1;
+  const wz1 = ZF - pd - 0.05;
+  for (const [a, c, face] of [
+    [X0, X0 + 0.03, "+x"],
+    [X1 - 0.03, X1, "-x"],
+  ] as const) {
+    b.box("liner", a, BENCH_TOP, ZB, c, wy0, ZF - pd);
+    b.box("liner", a, wy1, ZB, c, 2.2, ZF - pd);
+    b.box("liner", a, wy0, ZB, c, wy1, wz0);
+    b.box("liner", a, wy0, wz1, c, wy1, ZF - pd);
+    // window beads
+    b.box("alu", a - 0.002, wy0 - 0.01, wz0 - 0.01, c + 0.002, wy0, wz1 + 0.01);
+    b.box("alu", a - 0.002, wy1, wz0 - 0.01, c + 0.002, wy1 + 0.01, wz1 + 0.01);
+    const g = new THREE.PlaneGeometry(wz1 - wz0, wy1 - wy0);
+    g.rotateY(face === "+x" ? Math.PI / 2 : -Math.PI / 2);
+    g.translate((a + c) / 2, (wy0 + wy1) / 2, (wz0 + wz1) / 2);
+    b.add("glass", g);
+  }
+  // Sash guide channels on the inside of each pilaster
+  for (const x of [X0 + post, X1 - post]) b.box("alu", x - 0.008, BENCH_TOP, ZF - 0.075, x + 0.008, 2.2, ZF - 0.015);
+  b.box("linerLit", X0 + 0.03, BENCH_TOP, ZB, X1 - 0.03, 2.2, ZB + 0.03);
   facePlane(b, "baffle", "+z", f.cx, 1.06, ZB + 0.031, f.w - 2 * post - 0.1, 0.16);
   facePlane(b, "baffle", "+z", f.cx, 2.08, ZB + 0.031, f.w - 2 * post - 0.1, 0.1);
   b.box("front", X0, 2.2, ZB, X1, 2.645, ZF + 0.03);
-  b.down("light", f.cx, 2.198, (ZB + ZF) / 2, f.w - 2 * post - 0.1, 0.12);
+  // Interior luminaire: a framed, sealed diffuser across the roof of the chamber
+  b.box("alu", f.cx - (f.w - 2 * post) / 2 + 0.03, 2.185, ZB + 0.12, f.cx + (f.w - 2 * post) / 2 - 0.03, 2.2, ZF - 0.12);
+  b.down("light", f.cx, 2.184, (ZB + ZF) / 2, f.w - 2 * post - 0.12, ZF - ZB - 0.3);
   // Airfoil sill at the front edge of the work surface
   b.box("steel", X0 + post, BENCH_TOP, ZF - 0.06, X1 - post, BENCH_TOP + 0.025, ZF + 0.02);
-  // Sash, part-raised: aluminium frame with a pull rail, glass above it
+  // Sash, part-raised to its working height: a full aluminium frame, toughened glass with two
+  // reflection streaks, and a full-width pull handle on stand-off brackets with a grip sleeve
   const sz = ZF - 0.045;
   const sy0 = 1.3;
   const sy1 = 2.15;
-  b.box("alu", X0 + post, sy0 - 0.03, sz - 0.015, X1 - post, sy0 + 0.03, sz + 0.015);
-  b.box("alu", X0 + post, sy1 - 0.03, sz - 0.012, X1 - post, sy1, sz + 0.012);
-  b.box("alu", X0 + post, sy0, sz - 0.012, X0 + post + 0.03, sy1, sz + 0.012);
-  b.box("alu", X1 - post - 0.03, sy0, sz - 0.012, X1 - post, sy1, sz + 0.012);
-  const glass = new THREE.PlaneGeometry(f.w - 2 * post - 0.06, sy1 - 0.03 - (sy0 + 0.03));
-  glass.translate(f.cx, (sy0 + 0.03 + sy1 - 0.03) / 2, sz);
+  const ix0 = X0 + post;
+  const ix1 = X1 - post;
+  b.box("alu", ix0, sy0 - 0.035, sz - 0.016, ix1, sy0 + 0.03, sz + 0.016);
+  b.box("alu", ix0, sy1 - 0.03, sz - 0.012, ix1, sy1, sz + 0.012);
+  b.box("alu", ix0, sy0, sz - 0.012, ix0 + 0.03, sy1, sz + 0.012);
+  b.box("alu", ix1 - 0.03, sy0, sz - 0.012, ix1, sy1, sz + 0.012);
+  const gw = ix1 - ix0 - 0.06;
+  const gh = sy1 - 0.03 - (sy0 + 0.03);
+  const gy = (sy0 + 0.03 + sy1 - 0.03) / 2;
+  const glass = new THREE.PlaneGeometry(gw, gh);
+  glass.translate(f.cx, gy, sz);
   b.add("glass", glass);
+  // Overlapping strips in the same glass read as soft reflections
+  for (const [ox, wdt] of [
+    [-0.18, 0.09],
+    [0.02, 0.04],
+  ]) {
+    const st = new THREE.PlaneGeometry(wdt, gh * 0.9);
+    st.rotateZ(-0.5);
+    st.translate(f.cx + ox, gy, sz + 0.002);
+    const pos = st.getAttribute("position");
+    for (let i = 0; i < pos.count; i++) {
+      pos.setX(i, Math.min(Math.max(pos.getX(i), f.cx - gw / 2 + 0.01), f.cx + gw / 2 - 0.01));
+      pos.setY(i, Math.min(Math.max(pos.getY(i), gy - gh / 2 + 0.01), gy + gh / 2 - 0.01));
+    }
+    b.add("glass", st);
+  }
+  const hz = sz + 0.055;
+  const hy = sy0 - 0.005;
+  for (const hx of [ix0 + 0.08, ix1 - 0.08]) b.box("steel", hx - 0.01, hy - 0.012, sz + 0.016, hx + 0.01, hy + 0.012, hz);
+  const bar = new THREE.CylinderGeometry(0.012, 0.012, ix1 - ix0 - 0.12, 12);
+  bar.rotateZ(Math.PI / 2);
+  bar.translate(f.cx, hy, hz);
+  b.add("steel", bar);
+  const grip = new THREE.CylinderGeometry(0.016, 0.016, 0.4, 12);
+  grip.rotateZ(Math.PI / 2);
+  grip.translate(f.cx, hy, hz);
+  b.add("frame", grip);
+  // Sash-stop marker at the maximum working height
+  label(b, "sashstop", "+z", X0 + post / 2, 1.82, ZF + 0.002, 0.03);
   // Services on the post fronts: gas and vacuum left, air and water right, sockets lower right
   outlet(b, "gas", "+z", X0 + post / 2, 1.12, ZF);
   label(b, "gas", "+z", X0 + post / 2, 1.2, ZF + 0.002, 0.03);
@@ -632,10 +822,12 @@ function buildFumeCupboard(b: Batch<FK>, f: (typeof FUME_CUPBOARDS)[number], ind
   b.box("water", X1 - post / 2 - 0.02, 1.32, ZF, X1 - post / 2 + 0.02, 1.36, ZF + 0.03);
   label(b, "water", "+z", X1 - post / 2, 1.42, ZF + 0.002, 0.03);
   socket(b, "+z", X1 - post / 2, 1.62, ZF);
-  // Header: name plate and the airflow monitor with a green status light
-  label(b, "fume", "+z", f.cx - 0.12, 2.44, ZF + 0.032, 0.07);
-  label(b, "airflow", "+z", X1 - 0.3, 2.3, ZF + 0.032, 0.045);
-  b.box("water", X1 - 0.06, 2.42, ZF + 0.03, X1 - 0.035, 2.445, ZF + 0.04);
+  // Header: name plate, and the airflow monitor and control panel in a raised bezel
+  label(b, "fume", "+z", f.cx - 0.2, 2.46, ZF + 0.032, 0.07);
+  const pw = (0.13 * CELLS.ctrl.w) / CELLS.ctrl.h;
+  const pcx = X1 - 0.06 - pw / 2;
+  b.box("frame", pcx - pw / 2 - 0.012, 2.3, ZF + 0.03, pcx + pw / 2 + 0.012, 2.455, ZF + 0.045);
+  label(b, "ctrl", "+z", pcx, 2.3775, ZF + 0.0465, 0.13);
   // The tap target: an invisible box over the whole cupboard, as before
   const g = new THREE.Group();
   g.position.set(f.cx, 0, f.cz);
@@ -648,45 +840,113 @@ function buildFumeCupboard(b: Batch<FK>, f: (typeof FUME_CUPBOARDS)[number], ind
 
 /* ================================================================== stools and desks */
 
-/** Laboratory stools: polyurethane seat, gas-lift column, chrome foot ring, five-star base. */
+/**
+ * Adjustable laboratory stools (instanced): a contoured polyurethane seat on a moulded seat pan
+ * with the height mechanism and its lever, a chrome gas lift inside a telescopic cover, a foot ring
+ * on a clamp collar with a locking knob, and a tapered polished-aluminium five-star base on glides.
+ */
 function buildStools(group: THREE.Group, spots: THREE.Vector3[], own: THREE.Material[], geos: THREE.BufferGeometry[]) {
-  const seatMat = new THREE.MeshStandardMaterial({ color: "#2b3136", roughness: 0.55 });
-  const chrome = new THREE.MeshStandardMaterial({ color: "#d3d8dc", roughness: 0.2, metalness: 0.9 });
-  const baseMat = new THREE.MeshStandardMaterial({ color: "#23282c", roughness: 0.5, metalness: 0.2 });
-  own.push(seatMat, chrome, baseMat);
-  const seat = new THREE.CylinderGeometry(0.19, 0.18, 0.07, 24);
-  seat.translate(0, 0.635, 0);
-  const columnParts: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(0.024, 0.024, 0.46, 12).translate(0, 0.37, 0), new THREE.CylinderGeometry(0.034, 0.034, 0.14, 12).translate(0, 0.2, 0)];
-  const ring = new THREE.TorusGeometry(0.19, 0.011, 8, 28);
-  ring.rotateX(Math.PI / 2);
-  ring.translate(0, 0.3, 0);
-  for (let i = 0; i < 3; i++) {
-    const spoke = new THREE.BoxGeometry(0.17, 0.012, 0.012);
-    spoke.translate(0.1, 0.3, 0);
-    spoke.rotateY((i * Math.PI * 2) / 3);
-    columnParts.push(spoke);
-  }
-  columnParts.push(ring);
-  const column = mergeAll(columnParts);
-  const baseParts: THREE.BufferGeometry[] = [];
+  const seatMat = new THREE.MeshStandardMaterial({ color: "#3d5266", roughness: 0.6 });
+  const plastic = new THREE.MeshStandardMaterial({ color: "#16191c", roughness: 0.55 });
+  const chrome = new THREE.MeshStandardMaterial({ color: "#dfe4e8", roughness: 0.14, metalness: 0.95 });
+  const alu = new THREE.MeshStandardMaterial({ color: "#c4cace", roughness: 0.28, metalness: 0.8 });
+  own.push(seatMat, plastic, chrome, alu);
+  const SEAT = 0.6; // underside of the seat pan
+
+  // Seat cushion: a lathe profile with a soft rolled edge and a slightly dished top
+  const prof = [
+    [0, 0.018],
+    [0.15, 0.018],
+    [0.178, 0.022],
+    [0.19, 0.036],
+    [0.192, 0.056],
+    [0.186, 0.074],
+    [0.17, 0.083],
+    [0.12, 0.085],
+    [0.06, 0.081],
+    [0, 0.08],
+  ].map(([r, y]) => new THREE.Vector2(r, y));
+  const seat = new THREE.LatheGeometry(prof, 32);
+  seat.translate(0, SEAT, 0);
+
+  // Black plastic: seat pan, mechanism box, lever paddle, telescopic cover, ring collar and knob,
+  // base hub and the glides
+  const pk: THREE.BufferGeometry[] = [];
+  pk.push(new THREE.CylinderGeometry(0.17, 0.15, 0.02, 28).translate(0, SEAT + 0.008, 0));
+  pk.push(new THREE.BoxGeometry(0.15, 0.035, 0.11).translate(0, SEAT - 0.018, 0));
+  pk.push(new THREE.BoxGeometry(0.04, 0.012, 0.025).translate(0.215, SEAT - 0.028, 0.02));
+  // telescopic cover: three nested sleeves
+  [
+    [0.034, 0.16, 0.3],
+    [0.03, 0.3, 0.42],
+    [0.026, 0.42, 0.5],
+  ].forEach(([r, y0, y1]) => pk.push(new THREE.CylinderGeometry(r, r, y1 - y0, 18).translate(0, (y0 + y1) / 2, 0)));
+  pk.push(new THREE.CylinderGeometry(0.046, 0.046, 0.045, 18).translate(0, 0.325, 0));
+  pk.push(new THREE.CylinderGeometry(0.01, 0.01, 0.045, 10).rotateZ(Math.PI / 2).translate(0.065, 0.325, 0));
+  pk.push(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 12).rotateZ(Math.PI / 2).translate(0.095, 0.325, 0));
+  // Base hub (lathe) and glides
+  const hub = new THREE.LatheGeometry(
+    [
+      [0, 0.075],
+      [0.03, 0.075],
+      [0.055, 0.1],
+      [0.05, 0.16],
+      [0, 0.16],
+    ].map(([r, y]) => new THREE.Vector2(r, y)),
+    20,
+  );
+  pk.push(hub);
   for (let i = 0; i < 5; i++) {
-    const leg = new THREE.BoxGeometry(0.29, 0.035, 0.045);
-    leg.translate(0.145, 0.06, 0);
-    leg.rotateY((i * Math.PI * 2) / 5);
-    baseParts.push(leg);
-    const glide = new THREE.CylinderGeometry(0.022, 0.022, 0.04, 10);
-    glide.translate(0.27, 0.02, 0);
-    glide.rotateY((i * Math.PI * 2) / 5);
-    baseParts.push(glide);
+    const a = (i * Math.PI * 2) / 5;
+    const glide = new THREE.CylinderGeometry(0.024, 0.028, 0.018, 14).translate(0.29, 0.009, 0);
+    const stem = new THREE.CylinderGeometry(0.008, 0.008, 0.03, 8).translate(0.29, 0.03, 0);
+    glide.rotateY(a);
+    stem.rotateY(a);
+    pk.push(glide, stem);
   }
-  baseParts.push(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 12).translate(0, 0.07, 0));
-  const base = mergeAll(baseParts);
-  geos.push(seat, column, base);
+  const plasticGeo = mergeAll(pk);
+
+  // Chrome: gas-lift piston, lever rod, foot ring and its three spokes
+  const ck: THREE.BufferGeometry[] = [];
+  ck.push(new THREE.CylinderGeometry(0.016, 0.016, SEAT - 0.035 - 0.49, 14).translate(0, (SEAT - 0.035 + 0.49) / 2, 0));
+  ck.push(new THREE.CylinderGeometry(0.004, 0.004, 0.14, 8).rotateZ(Math.PI / 2).translate(0.13, SEAT - 0.028, 0.02));
+  const ring = new THREE.TorusGeometry(0.205, 0.01, 10, 40);
+  ring.rotateX(Math.PI / 2);
+  ring.translate(0, 0.325, 0);
+  ck.push(ring);
+  for (let i = 0; i < 3; i++) {
+    const spoke = new THREE.CylinderGeometry(0.007, 0.007, 0.16, 8).rotateZ(Math.PI / 2).translate(0.125, 0.325, 0);
+    spoke.rotateY((i * Math.PI * 2) / 3 + Math.PI / 3);
+    ck.push(spoke);
+  }
+  const chromeGeo = mergeAll(ck);
+
+  // Polished aluminium: five tapered legs that slope down from the hub to the glides
+  const ak: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 5; i++) {
+    const leg = new THREE.BoxGeometry(0.27, 0.04, 0.05, 6, 1, 1);
+    const p = leg.getAttribute("position");
+    for (let k = 0; k < p.count; k++) {
+      const t = (p.getX(k) + 0.135) / 0.27; // 0 at the hub, 1 at the tip
+      const sy = 1 - 0.45 * t;
+      const sz = 1 - 0.35 * t;
+      p.setY(k, p.getY(k) * sy + 0.105 - 0.05 * t);
+      p.setZ(k, p.getZ(k) * sz);
+      p.setX(k, 0.03 + t * 0.27);
+    }
+    leg.computeVertexNormals();
+    leg.rotateY((i * Math.PI * 2) / 5);
+    ak.push(leg);
+  }
+  const aluGeo = mergeAll(ak);
+
+  geos.push(seat, plasticGeo, chromeGeo, aluGeo);
   const m = new THREE.Matrix4();
   for (const [geo, mat] of [
     [seat, seatMat],
-    [column, chrome],
-    [base, baseMat],
+    [plasticGeo, plastic],
+    [chromeGeo, chrome],
+    [aluGeo, alu],
   ] as const) {
     const inst = new THREE.InstancedMesh(geo, mat, spots.length);
     spots.forEach((p, i) => {
@@ -700,7 +960,7 @@ function buildStools(group: THREE.Group, spots: THREE.Vector3[], own: THREE.Mate
 }
 
 function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  // Every part is indexed (Box, Cylinder, Torus), so a plain merge works.
+  // Every part is indexed (Box, Cylinder, Torus, Lathe), so a plain merge works.
   const b = new Batch<"x">();
   for (const p of parts) b.add("x", p);
   const g = new THREE.Group();
