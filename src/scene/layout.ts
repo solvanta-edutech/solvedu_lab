@@ -150,6 +150,27 @@ export const BENCH_ORIGIN = { x: 0, y: BENCH_TOP, z: -5.5 };
 /** The bench scene is drawn at 1 unit = 0.25 m. */
 export const BENCH_SCALE = 0.25;
 
+/**
+ * Stage 4B: the two-tier reagent shelf on each island's service spine, shared by both sides of the
+ * island (each side uses its own half of each tier). Distances in metres: `u` is measured along
+ * the island from its inner end (towards the central aisle); heights are above the worktop.
+ */
+export const SPINE_SHELF = {
+  /** Usable length of the shelf, between the end uprights. */
+  u0: 0.1,
+  u1: 2.15,
+  /** The slim mid post divides each tier into two bays. */
+  post: [1.11, 1.14] as [number, number],
+  /** Each side's half of the shelf depth (from the spine's centre line). */
+  half: 0.13,
+  /** Top faces of the two glass tiers. */
+  tiers: [0.32, 0.61] as [number, number],
+  /** Underside of the spine's top beam: the upper tier's headroom ends here. */
+  beamUnder: 0.9,
+  /** Height of the guard rail along each tier's front edge. */
+  rail: 0.03,
+};
+
 export const ISLANDS = [
   { cx: -4, cz: -1.2 },
   { cx: 4, cz: -1.2 },

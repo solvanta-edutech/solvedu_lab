@@ -31,19 +31,47 @@ export class TubeRack {
   held = -1;
 
   constructor() {
-    const wood = new THREE.MeshStandardMaterial({ color: "#d7b98b", roughness: 0.8 });
+    // Stage 4B: a clear acrylic two-tier rack (top plate with rimmed holes, a base with shallow
+    // recesses, end plates with handle cut-outs). The tubes, their places and behaviour are unchanged.
+    const acrylic = new THREE.MeshStandardMaterial({ color: "#dfeef8", transparent: true, opacity: 0.22, roughness: 0.08, metalness: 0, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 1.2 });
+    const edge = new THREE.MeshStandardMaterial({ color: "#cfe3f1", transparent: true, opacity: 0.55, roughness: 0.1, depthWrite: false });
     const glass = new THREE.MeshStandardMaterial({ color: "#d6ecff", transparent: true, opacity: 0.28, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false });
     const w = SPACING * TUBES + 0.02;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.012, 0.06), wood);
-    base.position.y = 0.006;
-    const top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.012, 0.06), wood);
-    top.position.y = 0.076;
+    const D = 0.06;
+    const plate = (y: number) => {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(w, 0.005, D), acrylic);
+      p.position.y = y;
+      p.renderOrder = 3;
+      this.group.add(p);
+      for (const sz of [-1, 1]) {
+        const e = new THREE.Mesh(new THREE.BoxGeometry(w, 0.005, 0.0015), edge);
+        e.position.set(0, y, (sz * D) / 2);
+        this.group.add(e);
+      }
+    };
+    plate(0.004);
+    plate(0.076);
     for (const sx of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.08, 0.05), wood);
-      post.position.set((sx * w) / 2, 0.04, 0);
-      this.group.add(post);
+      const end = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.085, D), acrylic);
+      end.position.set((sx * w) / 2, 0.0425, 0);
+      end.renderOrder = 3;
+      this.group.add(end);
+      // handle cut-out, seen by its polished edge
+      const slot = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0012, 6, 20), edge);
+      slot.scale.set(1, 0.55, 1);
+      slot.rotation.y = Math.PI / 2;
+      slot.position.set((sx * w) / 2, 0.055, 0);
+      this.group.add(slot);
     }
-    this.group.add(base, top);
+    for (let k = 0; k < TUBES; k++) {
+      const x = (k - (TUBES - 1) / 2) * SPACING;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(TUBE_R + 0.002, 0.0011, 6, 20), edge);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(x, 0.0788, 0);
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(TUBE_R + 0.001, TUBE_R + 0.001, 0.0015, 16), edge);
+      cup.position.set(x, 0.0068, 0);
+      this.group.add(ring, cup);
+    }
     const pts = [new THREE.Vector2(0, 0.012), new THREE.Vector2(TUBE_R * 0.9, 0.014), new THREE.Vector2(TUBE_R, 0.02), new THREE.Vector2(TUBE_R, TUBE_H), new THREE.Vector2(TUBE_R + 0.0012, TUBE_H + 0.002)];
     for (let k = 0; k < TUBES; k++) {
       const x = this.tubeX(k);

@@ -8,6 +8,8 @@ import {
   facingYaw,
   HAND_KIT,
   SHARED_EQUIPMENT,
+  footprintsOverlap,
+  type Footprint,
   WORKSTATION_EQUIPMENT,
   localToRoot,
   localToWorld,
@@ -135,7 +137,7 @@ describe("independent placement areas", () => {
   });
 
   it("every island side's home spots and tray fit its surface without overlapping", () => {
-    const R: Record<SpotKind, number> = { beaker: 0.47, rig: 0.6, hotplate: 0.52, burner: 0.5, bath: 0.78, rack: 0.55, toolTile: 0.3 };
+    const R: Record<SpotKind, Footprint> = { beaker: 0.47, rig: 0.6, hotplate: 0.52, burner: 0.5, bath: 0.78, rack: { hw: 0.5, hd: 0.17 }, toolTile: 0.3 };
     for (const d of defs.filter((x) => x.kind === "island")) {
       const m = new WorkstationManager(buildWorkstations());
       for (const [k, p] of Object.entries(d.layout.spots) as [SpotKind, P2][]) {
@@ -192,6 +194,23 @@ describe("coordinate frames", () => {
   it("the same local spot lands in a different world place on each bench", () => {
     const pts = defs.map((d) => localToWorld(d, { x: 0, z: 0 }));
     for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) expect(Math.hypot(pts[i].x - pts[j].x, pts[i].z - pts[j].z)).toBeGreaterThan(0.5);
+  });
+
+  it("footprints: circles and local rectangles overlap correctly", () => {
+    const box = { hw: 0.5, hd: 0.15 };
+    expect(footprintsOverlap({ x: 0, z: 0 }, box, { x: 0.9, z: 0 }, 0.45)).toBe(true);
+    expect(footprintsOverlap({ x: 0, z: 0 }, box, { x: 0.96, z: 0 }, 0.45)).toBe(false);
+    expect(footprintsOverlap({ x: 0, z: 0 }, box, { x: 0, z: 0.4 }, box)).toBe(false);
+    expect(footprintsOverlap({ x: 0, z: 0 }, box, { x: 0.9, z: 0.2 }, box)).toBe(true);
+    // A thin rack fits against the back edge where a circle of the same length would not
+    const m = fresh();
+    const d = defs.find((x) => x.id === "bench-island-2b")!;
+    const at = { x: 0, z: d.surface.minZ + 0.16 };
+    expect(m.check(d.id, at, box)).toBeNull();
+    expect(m.check(d.id, at, 0.5)?.reason).toBe("outside");
+    m.assign("rack", d.id, at, box);
+    expect(m.check(d.id, { x: 0, z: at.z + 0.4 }, 0.2)).toBeNull();
+    expect(m.check(d.id, { x: 0.3, z: at.z + 0.2 }, 0.2)?.reason).toBe("occupied");
   });
 
   it("circleHitsRect", () => {

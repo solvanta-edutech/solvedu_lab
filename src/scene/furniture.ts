@@ -13,7 +13,7 @@
  */
 import * as THREE from "three";
 import { Batch, canvasTex } from "./architecture";
-import { BACK_WALL_FACE, BENCH_TOP, DESKS, FUME_CUPBOARDS, ISLANDS, MY_BENCH, PERIMETER } from "./layout";
+import { BACK_WALL_FACE, BENCH_TOP, DESKS, FUME_CUPBOARDS, ISLANDS, MY_BENCH, PERIMETER, SPINE_SHELF } from "./layout";
 
 type FK =
   | "top"
@@ -563,17 +563,24 @@ function buildIsland(b: Batch<FK>, isl: (typeof ISLANDS)[number], index: number,
   b.box("alu", u(1.125) - 0.015, capY, cz - 0.02, u(1.125) + 0.015, topY, cz + 0.02);
   b.box("alu", x0, topY - 0.06, cz - 0.07, x1, topY, cz + 0.07);
   for (const sd of [-1, 1]) b.down("light", (x0 + x1) / 2, topY - 0.061, cz + sd * 0.042, x1 - x0 - 0.18, 0.03);
-  // The reagent shelf: white, with steel edge lips, low guard rails and brackets at each post
-  const sy = T + 0.56;
-  const sx0 = Math.min(u(0.1), u(2.15));
-  const sx1 = Math.max(u(0.1), u(2.15));
-  b.box("panel", sx0, sy, cz - 0.13, sx1, sy + 0.018, cz + 0.13);
-  for (const sd of [-1, 1]) {
-    b.box("steel", sx0, sy - 0.006, cz + sd * 0.13 - 0.003, sx1, sy + 0.03, cz + sd * 0.13 + 0.003);
-    b.box("steel", sx0, sy + 0.076, cz + sd * 0.124 - 0.003, sx1, sy + 0.082, cz + sd * 0.124 + 0.003);
-    for (let xx = sx0 + 0.25; xx < sx1 - 0.1; xx += 0.5) b.box("steel", xx - 0.003, sy + 0.018, cz + sd * 0.124 - 0.003, xx + 0.003, sy + 0.08, cz + sd * 0.124 + 0.003);
+  // Stage 4B: a working two-tier reagent shelf (glass tiers on aluminium frames, brackets at each
+  // post, a low stainless guard rail along each side). Each side of the island stores its own
+  // reagent bottles on its half of each tier; the bottles themselves are the bench scene's.
+  const sx0 = Math.min(u(SPINE_SHELF.u0), u(SPINE_SHELF.u1));
+  const sx1 = Math.max(u(SPINE_SHELF.u0), u(SPINE_SHELF.u1));
+  const H = SPINE_SHELF.half;
+  for (const ty of SPINE_SHELF.tiers) {
+    const sy = T + ty;
+    b.box("glass", sx0, sy - 0.008, cz - H, sx1, sy, cz + H);
+    for (const sd of [-1, 1]) {
+      b.box("alu", sx0, sy - 0.022, cz + sd * H - 0.007, sx1, sy - 0.006, cz + sd * H + 0.007); // frame edge
+      b.box("steel", sx0, sy + SPINE_SHELF.rail - 0.003, cz + sd * (H - 0.004) - 0.0025, sx1, sy + SPINE_SHELF.rail + 0.002, cz + sd * (H - 0.004) + 0.0025); // guard rail
+      for (const v of [SPINE_SHELF.u0 + 0.02, SPINE_SHELF.post[0] - 0.02, SPINE_SHELF.post[1] + 0.02, SPINE_SHELF.u1 - 0.02])
+        b.box("steel", u(v) - 0.0025, sy, cz + sd * (H - 0.004) - 0.0025, u(v) + 0.0025, sy + SPINE_SHELF.rail, cz + sd * (H - 0.004) + 0.0025);
+    }
+    // brackets under the tier at the end uprights and the mid post
+    for (const v of [0.075, 1.125, 2.175]) b.box("alu", u(v) - 0.01, sy - 0.06, cz - H + 0.01, u(v) + 0.01, sy - 0.008, cz + H - 0.01);
   }
-  for (const v of [0.075, 1.125, 2.175]) b.box("alu", u(v) - 0.01, sy - 0.07, cz - 0.12, u(v) + 0.01, sy, cz + 0.12);
   // Service drop: two conduits (power and data; gas with a yellow band) from a junction box on
   // the top beam up to a collar under the media ceiling's air beam
   const dx = u(0.075);
@@ -581,13 +588,6 @@ function buildIsland(b: Batch<FK>, isl: (typeof ISLANDS)[number], index: number,
   for (const dz of [-0.03, 0.03]) b.cyl("steel", dx, cz + dz, topY + 0.08, 2.875, 0.018, 10);
   b.cyl("gas", dx, cz + 0.03, 2.2, 2.25, 0.0195, 10);
   b.cyl("alu", dx, cz, 2.86, 2.878, 0.075, 16);
-  // Six reagent bottles on the shelf (Stage 4 organises reagents)
-  for (let k = 0; k < 6; k++) {
-    const bx = u(0.35 + k * 0.3);
-    const bz = cz + (k % 2 ? 0.05 : -0.05);
-    b.cyl(k % 3 === 1 ? "bottleA" : "bottleB", bx, bz, sy + 0.018, sy + 0.143, 0.032, 12);
-    b.cyl("socket", bx, bz, sy + 0.143, sy + 0.168, 0.016, 10);
-  }
   // Outlets on both faces of the spine, grouped at each working position (the two stools a side)
   for (const side of [1, -1] as const) {
     const f = cz + side * 0.06;

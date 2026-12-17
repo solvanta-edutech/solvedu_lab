@@ -38,7 +38,22 @@ const GLINT_RANGE = 6.5;
 import { INNER_R, TUBE_H, TubeRack, type TubeLook } from "./tube-rack";
 import { cylinder, levelFor, lipLevel, onsetTilt, weirRateMlS, type Profile } from "../live/tilt";
 import { BENCH_ORIGIN, BENCH_SCALE, BENCH_TOP, colliders, roomAt, SPOTS, type RoomId } from "./layout";
-import { buildWorkstations, categoryOf, facingYaw, HAND_KIT, rotate, worldToLocal as worldToLocalP, WorkstationManager, type ActiveReason, type P2, type SpotKind, type WorkstationDef } from "./workstations";
+import { buildWorkstations, categoryOf, facingYaw, HAND_KIT, rotate, worldToLocal as worldToLocalP, WorkstationManager, type ActiveReason, type Footprint, type P2, type SpotKind, type WorkstationDef } from "./workstations";
+import { capacity, fitsTier, planTidy, shelfPlaceFor, spotKindOf, storageLayout, type Capacity, type ShelfPlace, type TidyInput } from "./storage";
+
+/** What Tidy Bench did, for the learner (Stage 4B). */
+export interface TidyReport {
+  ok: boolean;
+  bench: string;
+  message: string;
+  moved: number;
+  /** Left where they were because there was no free storage place. */
+  left: { id: string; name: string; reason: string }[];
+  /** In use: left alone (locked ones are never moved, even if the learner asks). */
+  inUse: { id: string; name: string; reason: string; locked: boolean }[];
+  /** True when the learner had confirmed moving things in use. */
+  included: boolean;
+}
 
 export type { InfoKey };
 export type ViewMode = "bench" | "walk";
@@ -950,10 +965,21 @@ export class LabScene {
    * Stand a stockroom bottle on bench-tray slot `slot` (0–5), or take it off the bench (null).
    * Its detailed model is fetched the first time it reaches the bench.
    */
-  placeStock(id: string, slot: number | null) {
+  placeStock(id: string, slot: number | null): boolean {
     const g = this.bottles.get(id);
-    if (!g || !this.stockIds.has(id)) return;
-    const home = slot === null ? OFF_BENCH.clone() : this.trayHome(id, slot);
+    if (!g || !this.stockIds.has(id)) return false;
+    const u = `stock:${id}`;
+    // Leaving its old place (shelf place or wall tray slot)
+    this.releaseStockPlace(u);
+    let home: THREE.Vector3;
+    if (slot === null) home = OFF_BENCH.clone();
+    else {
+      const h = this.stockHome(id);
+      if (!h) return false;
+      home = h.pos;
+      if (h.shelf) this.shelf.set(u, h.shelf);
+      if (h.wallSlot !== undefined) this.wallTray[h.wallSlot] = id;
+    }
     this.homes.set(id, home);
     g.position.copy(home);
     g.visible = slot !== null;
@@ -969,6 +995,7 @@ export class LabScene {
       load();
     }
     if (slot === null && this.selectedId === id) this.setSelected(null);
+    return true;
   }
 
   private isStock(id: string) {
@@ -2935,7 +2962,7 @@ export class LabScene {
     for (const u of mine) this.benches.release(u);
     for (const u of mine) {
       const want = ws.layout.spots[this.spotKind(u)];
-      const at = ws.kind === "wall" ? want : this.benches.findFreeSpot(ws.id, want, this.unitRadius(u), [u]) ?? want;
+      const at = ws.kind === "wall" ? want : this.benches.findFreeSpot(ws.id, want, this.unitFootprint(u), [u]) ?? want;
       this.moveUnitTo(u, ws.id, at, true);
     }
     this.setPlace("beaker", this.placeOf.beaker);
@@ -3316,6 +3343,7 @@ export class LabScene {
         g.remove(ghost);
         g.add(model);
         g.userData.height = box.max.y;
+        if (g.userData.itemId) this.bottleResized(`stock:${g.userData.itemId}`);
       },
       undefined,
       () => {
@@ -3728,6 +3756,341 @@ export class LabScene {
     };
   }
 
+  /* ---------- Stage 4B: storage and organisation, a layer over the Stage 4A placement ---------- */
+
+  /** Bottles standing on a reagent shelf: which bench's half, which tier, where along it. */
+  readonly shelf = new Map<string, { ws: string; tier: 0 | 1; x: number; diam: number }>();
+  /** The wall bench's six tray slots (its original layout). */
+  private wallTray: (string | null)[] = TRAY_SLOTS.map(() => null);
+  /** Measured sizes (bench units), cached; re-measured when a bottle's detailed model arrives. */
+  private sizes = new Map<string, { diam: number; h: number; hw: number; hd: number }>();
+  private tidyTweens: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number }[] = [];
+  private capacityDirty = true;
+  /** The last Tidy Bench input (for checks in debug builds and tests). */
+  lastTidyInput: TidyInput | null = null;
+  private caddy: { rim: THREE.Group; stand: THREE.Mesh } | null = null;
+  /** Main says whether a piece of equipment is in use now, and whether moving it could disrupt the experiment. */
+  unitInUse: (u: string) => { reason: string; locked: boolean } | null = () => null;
+  /** Tidy Bench finished (or could not run). */
+  onTidy: (r: TidyReport) => void = () => {};
+  /** How much room the active bench has left (null at the wall bench, the shared area). */
+  onCapacity: (ws: WorkstationDef, c: Capacity | null) => void = () => {};
+
+  /**
+   * An object's real size, measured once from its model's bounding box in its own frame (contact
+   * shadows and invisible hit boxes left out), in bench units.
+   */
+  private measure(u: string): { diam: number; h: number; hw: number; hd: number } {
+    const cached = this.sizes.get(u);
+    if (cached) return cached;
+    const o = this.unitObjs(u)[0];
+    if (!o) return { diam: 0.4, h: 1, hw: 0.2, hd: 0.2 };
+    o.updateMatrixWorld(true);
+    const inv = o.matrixWorld.clone().invert();
+    const box = new THREE.Box3();
+    const tmp = new THREE.Box3();
+    const mtx = new THREE.Matrix4();
+    o.traverse((c) => {
+      const mesh = c as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry || mesh.renderOrder === -1) return;
+      const mat = mesh.material as THREE.Material;
+      if (mat && mat.visible === false) return;
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      tmp.copy(mesh.geometry.boundingBox!).applyMatrix4(mtx.multiplyMatrices(inv, mesh.matrixWorld));
+      box.union(tmp);
+    });
+    if (box.isEmpty()) return { diam: 0.4, h: 1, hw: 0.2, hd: 0.2 };
+    const size = box.getSize(new THREE.Vector3()).multiply(o.scale);
+    const m = { diam: Math.max(size.x, size.z), h: size.y, hw: size.x / 2, hd: size.z / 2 };
+    this.sizes.set(u, m);
+    return m;
+  }
+
+  /** The footprint used for placement checks: the rack's real rectangle, a radius for round things. */
+  private unitFootprint(u: string): Footprint {
+    if (u === "rack") {
+      const m = this.measure(u);
+      return { hw: m.hw + 0.03, hd: m.hd + 0.03 };
+    }
+    return this.unitRadius(u);
+  }
+
+  private shelfPlacesOn(ws: string): ShelfPlace[] {
+    return [...this.shelf.entries()].filter(([, p]) => p.ws === ws).map(([id, p]) => ({ id, tier: p.tier, x: p.x, diam: p.diam }));
+  }
+
+  /** A bottle leaves its shelf place or wall-tray slot (picked up, put away or moved). */
+  private releaseStockPlace(u: string) {
+    this.shelf.delete(u);
+    const slot = this.wallTray.indexOf(u.slice(6));
+    if (slot >= 0) this.wallTray[slot] = null;
+  }
+
+  /** Stand a bottle on a shelf place (animated or at once) and record it there. */
+  private putOnShelf(u: string, ws: string, tier: 0 | 1, x: number, animate: boolean) {
+    const def = this.benches.get(ws);
+    const t = storageLayout(def)!.tiers[tier];
+    const id = u.slice(6);
+    const g = this.bottles.get(id);
+    if (!g) return;
+    const p = this.rootOf({ x, z: t.z }, t.y, ws);
+    this.homes.set(id, p.clone());
+    this.faceBottle(g, facingYaw(def));
+    if (animate) this.tween(g, p);
+    else g.position.copy(p);
+    const m = this.measure(u);
+    this.shelf.set(u, { ws, tier, x, diam: m.diam });
+    this.benches.assign(u, ws, { x, z: t.z }, m.diam / 2, 0, "shelf");
+  }
+
+  /** A bottle's detailed model arrived: if it no longer fits its shelf place, move it to one that does. */
+  private bottleResized(u: string) {
+    this.sizes.delete(u);
+    const sh = this.shelf.get(u);
+    if (!sh) return;
+    const m = this.measure(u);
+    const def = this.benches.get(sh.ws);
+    const lay = storageLayout(def);
+    if (!lay) return;
+    const others = this.shelfPlacesOn(sh.ws).filter((p) => p.id !== u);
+    const mirror = Math.sign(def.layout.sink.x) || 1;
+    const clash = others.some((p) => p.tier === sh.tier && Math.abs(p.x - sh.x) < (p.diam + m.diam) / 2 + 0.06);
+    if (!clash && fitsTier(lay.tiers[sh.tier], m)) {
+      sh.diam = m.diam;
+      return;
+    }
+    const np = shelfPlaceFor(lay, others, { id: u, diam: m.diam, h: m.h }, mirror);
+    if (np) this.putOnShelf(u, sh.ws, np.tier, np.x, true);
+  }
+
+  /**
+   * Is there room at the active bench to set this out (a stockroom bottle, or a piece of
+   * equipment)? The answer says why not, so the item can stay where it is (stockroom, store).
+   */
+  canSetOut(u: string): { ok: boolean; message: string } {
+    const ws = this.benches.activeDef;
+    const ok = { ok: true, message: "" };
+    if (u.startsWith("stock:")) {
+      if (this.shownUnits.has(u)) return ok;
+      const id = u.slice(6);
+      const lay = storageLayout(ws);
+      if (!lay) return this.wallTray.includes(null) ? ok : { ok: false, message: `The ${this.benchName(ws.id)} tray is full (6 bottles). Put a bottle back in the stockroom first, or work at an island bench.` };
+      const m = this.measure(u);
+      const mirror = Math.sign(ws.layout.sink.x) || 1;
+      if (shelfPlaceFor(lay, this.shelfPlacesOn(ws.id), { id: u, diam: m.diam, h: m.h }, mirror)) return ok;
+      if (lay.reagentTray.some((p) => !this.benches.check(ws.id, p, m.diam / 2, [u]))) return ok;
+      return { ok: false, message: `No room for the ${this.itemNames.get(id) ?? "bottle"} on ${this.benchName(ws.id)}: its reagent shelf and tray are full. It stays in the stockroom; put a bottle back first.` };
+    }
+    if (this.shownUnits.has(u) || ws.kind === "wall") return ok;
+    const kind = spotKindOf(u);
+    if (!kind) return ok;
+    if (this.benches.findFreeSpot(ws.id, ws.layout.spots[kind], this.unitFootprint(u), [u])) return ok;
+    return { ok: false, message: `No room for the ${this.unitName(u).toLowerCase()} on ${this.benchName(ws.id)}: the bench is full. It stays in the equipment store until there is space.` };
+  }
+
+  /** Is a piece of equipment in use (and would moving it disrupt the experiment)? */
+  private usage(u: string): { reason: string; locked: boolean } | null {
+    if (this.carry?.unit === u) return { reason: "In your hands", locked: true };
+    const objs = this.unitObjs(u);
+    if (this.kitDrag && objs.includes(this.kitDrag.obj)) return { reason: "Being moved", locked: true };
+    if (u === "beaker" && this.vesselDrag?.id === "beaker") return { reason: "In your hand", locked: true };
+    if (u === "rig" && this.vesselDrag?.id === "flask") return { reason: "The flask is in your hand", locked: true };
+    if (u === "rack" && this.vesselDrag && isTube(this.vesselDrag.id)) return { reason: "A tube is in your hand", locked: true };
+    if (u.startsWith("stock:")) {
+      const g = this.bottles.get(u.slice(6));
+      if ((this.anim && this.anim.group === g) || this.bottleDrag?.itemId === u.slice(6)) return { reason: "Being poured", locked: true };
+    }
+    return this.unitInUse(u);
+  }
+
+  /** The hand kit laid out at a bench, as footprints in its local frame (Tidy keeps clear of them). */
+  private handKitFootprints(ws: WorkstationDef): { x: number; z: number; fp: Footprint }[] {
+    const objs: THREE.Object3D[] = [this.toolTile, this.splintPot, ...this.toolRest.values()];
+    if (this.caddy?.stand.visible) objs.push(this.caddy.stand);
+    if (this.caddy?.rim.visible) objs.push(this.caddy.rim);
+    const out: { x: number; z: number; fp: Footprint }[] = [];
+    const inv = this.root.matrixWorld.clone().invert();
+    for (const o of objs) {
+      if (!o || !o.visible) continue;
+      const b = new THREE.Box3().setFromObject(o).applyMatrix4(inv);
+      if (b.isEmpty()) continue;
+      const c = [
+        this.local({ x: b.min.x, z: b.min.z }, ws.id),
+        this.local({ x: b.max.x, z: b.max.z }, ws.id),
+      ];
+      const x0 = Math.min(c[0].x, c[1].x);
+      const x1 = Math.max(c[0].x, c[1].x);
+      const z0 = Math.min(c[0].z, c[1].z);
+      const z1 = Math.max(c[0].z, c[1].z);
+      out.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, fp: { hw: (x1 - x0) / 2, hd: (z1 - z0) / 2 } });
+    }
+    return out;
+  }
+
+  /**
+   * Tidy Bench: organise the active island bench. A plan is made by the storage layer, checked
+   * again against the Stage 4A records, and only then carried out through the existing move code.
+   * Nothing in use moves (unless the learner confirmed, and never if moving it could disrupt the
+   * experiment); nothing is created, removed, or emptied.
+   */
+  tidy(includeInUse = false): TidyReport {
+    const def = this.benches.activeDef;
+    const name = (id: string) => this.unitName(id);
+    const report = (r: Partial<TidyReport>): TidyReport => {
+      const out: TidyReport = { ok: false, bench: def.id, message: "", moved: 0, left: [], inUse: [], included: includeInUse, ...r };
+      this.onTidy(out);
+      return out;
+    };
+    const lay = storageLayout(def);
+    if (!lay) return report({ message: "The wall bench is the shared area and keeps its own layout. Tidy Bench works at the island benches." });
+    if (this.anim || this.vesselDrag || this.kitDrag || this.bottleDrag || this.carry || this.tidyTweens.length) return report({ message: "Finish what you are doing first, then tidy the bench." });
+    this.layOutHandKit();
+    this.root.updateMatrixWorld(true);
+    const mine = this.benches.objectsOn(def.id);
+    const worktop: TidyInput["worktop"] = [];
+    const bottles: TidyInput["bottles"] = [];
+    for (const u of mine) {
+      const occ = this.benches.occupant(u)!;
+      const use = this.usage(u);
+      const m = this.measure(u);
+      if (u.startsWith("stock:")) {
+        const sh = this.shelf.get(u);
+        bottles.push({ id: u, diam: m.diam, h: m.h, at: sh ? { tier: sh.tier, x: sh.x } : { x: occ.x, z: occ.z }, inUse: use?.reason ?? null, locked: use?.locked });
+      } else {
+        worktop.push({ id: u, x: occ.x, z: occ.z, fp: occ.box ?? occ.r, h: m.h, inUse: use?.reason ?? null, locked: use?.locked });
+      }
+    }
+    const input: TidyInput = { ws: def, layout: lay, worktop, bottles, fixed: this.handKitFootprints(def), includeInUse };
+    this.lastTidyInput = input;
+    const plan = planTidy(input);
+    const inUse = plan.inUse.map((x) => ({ ...x, name: name(x.id), locked: !!this.usage(x.id)?.locked }));
+    // Pre-flight: every worktop move must also pass the Stage 4A placement check (all objects in
+    // this plan set aside, as they are all being placed). If one fails, nothing moves.
+    const scope = mine;
+    for (const mv of plan.moves) {
+      if ("tier" in mv.to) continue;
+      const fp = mv.id.startsWith("stock:") ? this.measure(mv.id).diam / 2 : this.unitFootprint(mv.id);
+      const why = this.benches.check(def.id, mv.to, fp, scope);
+      if (why) return report({ inUse, message: `Tidy stopped before moving anything: the ${name(mv.id).toLowerCase()} would not fit its storage place (${why.message.toLowerCase()})` });
+    }
+    // Carry it out
+    for (const mv of plan.moves) {
+      if ("tier" in mv.to) {
+        this.releaseStockPlace(mv.id);
+        this.putOnShelf(mv.id, def.id, mv.to.tier, mv.to.x, true);
+        continue;
+      }
+      const objs = this.unitObjs(mv.id);
+      const before = objs.map((o) => o.position.clone());
+      if (mv.id.startsWith("stock:")) {
+        this.releaseStockPlace(mv.id);
+        const id = mv.id.slice(6);
+        const p = this.rootOf(mv.to, 0, def.id);
+        this.homes.set(id, p.clone());
+        this.benches.assign(mv.id, def.id, mv.to, this.measure(mv.id).diam / 2);
+        objs[0].position.copy(p);
+      } else this.moveUnitTo(mv.id, def.id, mv.to, false);
+      if (mv.id === "beaker") continue; // the beaker glides to its new place by itself
+      objs.forEach((o, i) => {
+        const to = o.position.clone();
+        o.position.copy(before[i]);
+        this.tween(o, to);
+      });
+    }
+    this.syncUnits();
+    const left = plan.stay.filter((s) => s.reason !== "Already in its place").map((s) => ({ ...s, name: name(s.id) }));
+    const n = plan.moves.length;
+    const msg =
+      (n ? `${def.name} tidied: ${n} item${n === 1 ? "" : "s"} put in ${n === 1 ? "its" : "their"} storage place${n === 1 ? "" : "s"}.` : `${def.name} is already tidy.`) +
+      (inUse.length ? ` ${inUse.length} in use left as ${inUse.length === 1 ? "it is" : "they are"}.` : "") +
+      (left.length ? ` ${left.length} had no free storage place and stayed where ${left.length === 1 ? "it is" : "they are"}.` : "");
+    return report({ ok: true, moved: n, left, inUse, message: msg });
+  }
+
+  private tween(obj: THREE.Object3D, to: THREE.Vector3) {
+    this.tidyTweens = this.tidyTweens.filter((t) => t.obj !== obj);
+    this.tidyTweens.push({ obj, from: obj.position.clone(), to: to.clone(), t: 0 });
+  }
+
+  private stepTidyTweens(dt: number) {
+    if (!this.tidyTweens.length) return;
+    for (const tw of this.tidyTweens) {
+      tw.t = Math.min(1, tw.t + dt / 0.45);
+      const e = tw.t * tw.t * (3 - 2 * tw.t);
+      tw.obj.position.lerpVectors(tw.from, tw.to, e);
+      tw.obj.position.y += Math.sin(Math.PI * e) * 0.25; // a small lift, as a hand would
+    }
+    this.tidyTweens = this.tidyTweens.filter((t) => t.t < 1);
+  }
+
+  /** Recompute how much room the active bench has (after something was placed or moved). */
+  private emitCapacity() {
+    this.capacityDirty = false;
+    const def = this.benches.activeDef;
+    const lay = storageLayout(def);
+    if (!lay) return this.onCapacity(def, null);
+    const top = this.benches.arrangement(def.id).filter((o) => o.level !== "shelf").map((o) => ({ x: o.x, z: o.z, fp: (o.box ?? o.r) as Footprint }));
+    this.onCapacity(def, capacity(def, lay, this.shelfPlacesOn(def.id), top, this.handKitFootprints(def)));
+  }
+
+  /** The current capacity of the active bench (for checks and the HUD). */
+  capacityNow(): Capacity | null {
+    const def = this.benches.activeDef;
+    const lay = storageLayout(def);
+    if (!lay) return null;
+    const top = this.benches.arrangement(def.id).filter((o) => o.level !== "shelf").map((o) => ({ x: o.x, z: o.z, fp: (o.box ?? o.r) as Footprint }));
+    return capacity(def, lay, this.shelfPlacesOn(def.id), top, this.handKitFootprints(def));
+  }
+
+  /**
+   * The hand-kit caddy (learner-owned): a low polymer rim round the tool tile and splint pot, and a
+   * stand for the measuring cylinders. It goes with the kit; at the wall bench the original layout
+   * is kept, so it is hidden there.
+   */
+  private layOutCaddy(ws: WorkstationDef) {
+    if (!this.caddy) {
+      const pp = new THREE.MeshStandardMaterial({ color: "#e9edf0", roughness: 0.45 });
+      const teal = new THREE.MeshStandardMaterial({ color: "#2a9d8f", roughness: 0.5 });
+      const rim = new THREE.Group();
+      const W = 1.62;
+      const D = 0.74;
+      const H = 0.07;
+      const t = 0.035;
+      for (const [w, d, x, z, m] of [
+        [W, t, 0, -D / 2, pp],
+        [W, t, 0, D / 2, teal],
+        [t, D, -W / 2, 0, pp],
+        [t, D, W / 2, 0, pp],
+      ] as const) {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), m);
+        b.position.set(x, H / 2, z);
+        rim.add(b);
+      }
+      rim.userData.handKit = "caddy";
+      const stand = new THREE.Mesh(new THREE.BoxGeometry(1, 0.025, 1), pp);
+      stand.userData.handKit = "cylinder-stand";
+      this.root.add(rim, stand);
+      this.caddy = { rim, stand };
+    }
+    const island = ws.kind === "island";
+    const { rim, stand } = this.caddy;
+    rim.visible = island;
+    rim.position.copy(this.tilePos).add(this.handOff(0.12, 0, 0.0)).setY(0);
+    rim.rotation.y = this.handYaw;
+    // The cylinder stand sits under whichever cylinders the learner has.
+    const cyl = ["cyl10", "cyl25", "cyl50", "cyl100"].map((id) => this.toolRest.get(id)).filter((g): g is THREE.Group => !!g && g.visible);
+    stand.visible = island && cyl.length > 0;
+    if (stand.visible) {
+      const pts = ["cyl10", "cyl25", "cyl50", "cyl100"].map((id) => ws.layout.toolRest[id]).filter(Boolean);
+      const xs = pts.map((p) => p.x);
+      const zs = pts.map((p) => p.z);
+      const c = { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
+      stand.position.copy(this.rootOf(c, 0.0125, ws.id));
+      stand.scale.set(Math.max(...xs) - Math.min(...xs) + 0.5, 1, Math.max(...zs) - Math.min(...zs) + 0.5);
+      stand.rotation.y = this.handYaw;
+    }
+  }
+
   /* ---------- Stage 4A: workstations, equipment ownership and carrying ---------- */
 
   /** Equipment that belongs to the bench it is set out on (shared resources and the hand kit do not). */
@@ -3776,6 +4139,7 @@ export class LabScene {
     this.activeMark.rotation.y = ws.yaw;
     this.layOutHandKit();
     if (this.mode === "bench") this.applyOrbitLimits();
+    this.capacityDirty = true;
     this.onWorkstation(ws, why);
   }
 
@@ -3828,6 +4192,7 @@ export class LabScene {
       g.rotation.y = this.handYaw;
     }
     this.setHeldTool(this.heldTool);
+    this.layOutCaddy(ws);
   }
 
   private unitIds(): string[] {
@@ -3946,15 +4311,17 @@ export class LabScene {
         this.faceBottle(g, yaw);
       }
     }
-    this.benches.assign(u, ws, at, this.unitRadius(u));
+    this.benches.assign(u, ws, at, this.unitFootprint(u));
   }
 
   /** Equipment just collected is set out on the active workstation, on its home spot or the nearest free one. */
   private settleUnit(u: string) {
     let ws = this.benches.activeDef;
     const want = ws.layout.spots[this.spotKind(u)];
-    let at: P2 | null = ws.kind === "wall" ? want : this.benches.findFreeSpot(ws.id, want, this.unitRadius(u), [u]);
+    let at: P2 | null = ws.kind === "wall" ? want : this.benches.findFreeSpot(ws.id, want, this.unitFootprint(u), [u]);
     if (!at) {
+      // Not reached in normal use: main asks canSetOut() before collecting, and refuses when the
+      // bench is full (the item stays in the store). Kept as a last resort, and said aloud.
       const wall = this.benches.list.find((d) => d.kind === "wall")!;
       this.onKitRefused(`No room left on ${this.benchName(ws.id)} for the ${this.unitName(u).toLowerCase()}: it has been set out on ${this.benchName(wall.id)}.`);
       ws = wall;
@@ -4001,14 +4368,32 @@ export class LabScene {
     return new THREE.Vector3(r.x, p.y, r.z);
   }
 
-  /** Where a bottle from the stockroom stands: the active bench's tray, or the nearest free spot there. */
-  private trayHome(id: string, slot: number): THREE.Vector3 {
+  /**
+   * Where a bottle from the stockroom is set out at the active bench. At an island: the first
+   * place on its half of the reagent shelf that fits the bottle's real size, else a free place on
+   * the worktop reagent tray, else nowhere (null: the bench has no room). At the wall bench: its
+   * six tray slots, as before.
+   */
+  private stockHome(id: string): { pos: THREE.Vector3; shelf?: { ws: string; tier: 0 | 1; x: number; diam: number }; wallSlot?: number } | null {
     const ws = this.benches.activeDef;
     const g = this.bottles.get(id);
+    const u = `stock:${id}`;
     if (g) this.faceBottle(g, facingYaw(ws));
-    const want = ws.layout.tray[slot] ?? ws.layout.tray[0];
-    const at = ws.kind === "wall" ? want : this.benches.findFreeSpot(ws.id, want, 0.2, [`stock:${id}`]) ?? want;
-    return this.rootOf(at, 0, ws.id);
+    const lay = storageLayout(ws);
+    if (!lay) {
+      const slot = this.wallTray.indexOf(null);
+      if (slot < 0) return null;
+      return { pos: this.rootOf(ws.layout.tray[slot], 0, ws.id), wallSlot: slot };
+    }
+    const m = this.measure(u);
+    const mirror = Math.sign(ws.layout.sink.x) || 1;
+    const sp = shelfPlaceFor(lay, this.shelfPlacesOn(ws.id), { id: u, diam: m.diam, h: m.h }, mirror);
+    if (sp) {
+      const t = lay.tiers[sp.tier];
+      return { pos: this.rootOf({ x: sp.x, z: t.z }, t.y, ws.id), shelf: { ws: ws.id, tier: sp.tier, x: sp.x, diam: m.diam } };
+    }
+    const tray = lay.reagentTray.find((p) => !this.benches.check(ws.id, p, m.diam / 2, [u]));
+    return tray ? { pos: this.rootOf(tray, 0, ws.id) } : null;
   }
 
   /**
@@ -4027,12 +4412,22 @@ export class LabScene {
         this.shownUnits.add(u);
         if (!u.startsWith("stock:")) this.settleUnit(u);
       }
+      // Stage 4B: a bottle on a reagent shelf belongs to the bench whose half of the shelf it is on.
+      const sh = this.shelf.get(u);
+      if (sh) {
+        const t = storageLayout(this.benches.get(sh.ws))?.tiers[sh.tier];
+        if (t) {
+          this.benches.assign(u, sh.ws, { x: sh.x, z: t.z }, sh.diam / 2, 0, "shelf");
+          continue;
+        }
+      }
       const p = this.unitRest(u);
       if (!p) continue;
       const ws = this.benches.wsAtRoot({ x: p.x, z: p.z });
-      if (ws) this.benches.assign(u, ws, this.local(p, ws), this.unitRadius(u));
+      if (ws) this.benches.assign(u, ws, this.local(p, ws), this.unitFootprint(u));
       else this.benches.release(u);
     }
+    this.capacityDirty = true;
   }
 
   /** Where a scene object is, for the inventory: on a bench, with the learner, or shared. */
@@ -4118,6 +4513,7 @@ export class LabScene {
     // Lifting the beaker off a heater takes it off the heat.
     if (u === "beaker" && this.placeOf.beaker !== "bench") this.onVesselSetDown("beaker", "bench");
     const occ = this.benches.occupant(u);
+    if (u.startsWith("stock:")) this.releaseStockPlace(u);
     this.benches.hold(u);
     this.benches.lock(`carry:${u}`);
     this.carry = { unit: u, name: this.unitName(u), objs, from: { ws: occ?.ws ?? null, local: occ ? { x: occ.x, z: occ.z } : null }, obstacles: this.benchObstacles(objs), aim: null };
@@ -4164,7 +4560,8 @@ export class LabScene {
     const r = this.unitRadius(c.unit);
     const want = this.benches.clampToSurface(ws, this.benches.toLocal(ws, rp), r + 0.01);
     // Nearest spot that is free of other equipment, the sink, and fixed things on the wall bench
-    const free = (p: P2) => !this.benches.check(ws, p, r, [c.unit]) && !this.obstacleAt(this.rootOf(p, 0, ws), r, c.obstacles);
+    const fp = this.unitFootprint(c.unit);
+    const free = (p: P2) => !this.benches.check(ws, p, fp, [c.unit]) && !this.obstacleAt(this.rootOf(p, 0, ws), r, c.obstacles);
     let spot: P2 | null = free(want) ? want : null;
     for (let ring = 1; !spot && ring <= 6; ring++) {
       const rad = ring * 0.15;
@@ -4230,7 +4627,7 @@ export class LabScene {
     const active = this.benches.activeDef;
     tries.push({ ws: active.id, want: active.layout.spots[this.spotKind(c.unit)] ?? { x: 0, z: 0 } });
     for (const t of tries) {
-      const spot = this.benches.findFreeSpot(t.ws, t.want, r, [c.unit]);
+      const spot = this.benches.findFreeSpot(t.ws, t.want, this.unitFootprint(c.unit), [c.unit]);
       if (spot) return this.finishCarry(t.ws, spot);
     }
     this.onKitRefused(`There is no room to put the ${c.name.toLowerCase()} down: set it down on another bench.`);
@@ -4239,8 +4636,7 @@ export class LabScene {
 
   private finishCarry(ws: string, at: P2): boolean {
     const c = this.carry!;
-    const r = this.unitRadius(c.unit);
-    const res = this.benches.place(c.unit, ws, at, r);
+    const res = this.benches.place(c.unit, ws, at, this.unitFootprint(c.unit));
     if (!res.ok) {
       this.onKitRefused(res.message);
       return false;
@@ -4330,6 +4726,7 @@ export class LabScene {
       this.benches.setKitItem(id, want);
     }
     this.setHeldTool(this.heldTool);
+    this.layOutCaddy(this.benches.get(this.benches.kitLaidOutAt));
   }
 
   /** Show the balance and volumetric flask when collected. */
@@ -4812,6 +5209,8 @@ export class LabScene {
     this.stepSolids(dt);
     this.stepSplint(dt);
     if (this.handKitPending) this.layOutHandKit();
+    this.stepTidyTweens(dt);
+    if (this.capacityDirty) this.emitCapacity();
     this.updateInteract();
     this.renderer.render(this.scene, this.camera);
   }

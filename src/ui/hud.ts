@@ -36,7 +36,7 @@ export class Hud {
         <button data-go="fume" title="Fume cupboards">🌬 Fume cupboards</button>
         <button data-go="instruments" title="Clinical and analytical instrument room">🔬 Instruments</button>
       </nav>
-      <div class="hud-ws" id="hud-ws" aria-live="polite"></div>
+      <div class="hud-ws" id="hud-ws"><span id="hud-ws-text" aria-live="polite"></span><span class="hud-ws-cap" id="hud-ws-cap"></span><button id="hud-tidy" type="button" title="Put the equipment on this bench in its storage places">Tidy bench</button></div>
       <div class="hud-tray" id="hud-tray"></div>
       <div class="hud-sw" id="hud-sw" hidden></div>
       <div class="hud-help" id="hud-help">Drag to look · tap the floor to walk there · WASD / arrow keys</div>
@@ -68,11 +68,25 @@ export class Hud {
     if (text !== null) el.textContent = `⏱ ${text}`;
   }
 
+  /** Tidy Bench was pressed (Stage 4B). */
+  onTidy: () => void = () => {};
+
   /** The active workstation, e.g. "Active workstation: Bench 2A". */
   setWorkstation(name: string, detail: string) {
     const el = $("#hud-ws", this.el);
-    el.textContent = `Active workstation: ${name}`;
+    $("#hud-ws-text", this.el).textContent = `Active workstation: ${name}`;
     el.title = detail;
+    const b = $<HTMLButtonElement>("#hud-tidy", this.el);
+    b.onclick = () => this.onTidy();
+  }
+
+  /** How much room the active bench has left; `full` marks it as out of space. Empty hides it. */
+  setCapacity(text: string, full: boolean, tidy: boolean) {
+    const c = $("#hud-ws-cap", this.el);
+    c.textContent = text;
+    c.hidden = !text;
+    $("#hud-ws", this.el).classList.toggle("full", full);
+    $<HTMLButtonElement>("#hud-tidy", this.el).hidden = !tidy;
   }
 
   setTray(text: string) {

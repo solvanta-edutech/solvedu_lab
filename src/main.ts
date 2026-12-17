@@ -25,7 +25,7 @@ import { assetUrl, isFlammable, portionMassG, recordFor, withInventory } from ".
 import { InstrumentPanel } from "./ui/instruments";
 import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
-import { isTube, LabScene, toolFor, TRAY_SLOTS, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type MovableKit, type Place, type VesselId } from "./scene/lab";
+import { isTube, LabScene, toolFor, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type MovableKit, type Place, type VesselId } from "./scene/lab";
 import { Immersive } from "./ui/immersive";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Residue } from "./engine/separation";
 import { APPARATUS, APPARATUS_CATEGORIES } from "./scene/world";
@@ -599,23 +599,26 @@ const flameWarning = (item: Item) =>
   `${item.name} is highly flammable (GHS02). P210: keep away from heat, sparks and open flames. Turn the Bunsen burner off before you open it.`;
 
 /* ---------- stockroom: bottles carried to the bench tray ---------- */
-/** Bench tray: which stockroom bottle stands in each of the 6 slots. */
-const tray: (string | null)[] = TRAY_SLOTS.map(() => null);
-const onTray = (id: string) => tray.includes(id);
+/**
+ * Stockroom bottles set out at a bench. Stage 4B: as many as the bench has room for (an island's
+ * reagent shelf and tray, by the bottles' real sizes; the wall bench's six tray slots).
+ */
+const benchStock = new Set<string>();
+const onTray = (id: string) => benchStock.has(id);
 
 /** Carry a stockroom bottle to your bench. False (with a message) when the tray is full. */
 function takeStock(id: string): boolean {
   if (onTray(id)) return true;
-  const slot = tray.indexOf(null);
   const item = items.find((i) => i.id === id)!;
-  if (slot < 0) {
-    const msg = "Your bench tray is full (6 bottles). Put a bottle back in the stockroom first.";
+  // Stage 4B: is there room at this bench? If not, the bottle stays in the stockroom.
+  const room = scene.canSetOut(`stock:${id}`);
+  if (!room.ok || !scene.placeStock(id, 0)) {
+    const msg = room.message || `No room for the ${item.name} at ${scene.benchName()}. It stays in the stockroom.`;
     note(msg, "warning");
     hud.flash(msg);
     return false;
   }
-  tray[slot] = id;
-  scene.placeStock(id, slot);
+  benchStock.add(id);
   scene.world.setStockOnShelf(id, false);
   recorder.log(t, "fetch-stock", { item: id, chemId: item.chemId });
   note(`${item.name} carried from the stockroom to ${scene.benchName()}.`);
@@ -625,9 +628,7 @@ function takeStock(id: string): boolean {
 }
 
 function returnStock(id: string) {
-  const slot = tray.indexOf(id);
-  if (slot < 0) return;
-  tray[slot] = null;
+  if (!benchStock.delete(id)) return;
   if (selected === id) {
     selected = null;
     scene.setSelected(null);
@@ -653,6 +654,16 @@ const collected = new Set<string>();
 function takeApparatus(id: string) {
   const a = APPARATUS.find((x) => x.id === id)!;
   if (collected.has(id)) return;
+  // Stage 4B: is there room at this bench? If not, it stays in the equipment store.
+  const unit = APPARATUS_UNIT[id];
+  if (unit && ["beaker", "rig", "hotplate", "burner", "bath", "rack"].includes(unit)) {
+    const room = scene.canSetOut(unit);
+    if (!room.ok) {
+      note(room.message, "warning");
+      hud.flash(room.message);
+      return;
+    }
+  }
   if (!scene.world.setApparatusOnBench(id, true)) {
     hud.flash("The side bench is full. Return something to the equipment store first.");
     return;
@@ -984,8 +995,8 @@ function hasInstrument(kind: "burette" | "pipette" | "cylinder" | "thermometer" 
 }
 
 function renderTray() {
-  const bottles = tray.filter(Boolean).length;
-  hud.setTray(`Out of the stores: ${bottles}/6 stockroom bottles · ${collected.size} apparatus`);
+  const bottles = benchStock.size;
+  hud.setTray(`Out of the stores: ${bottles} stockroom bottle${bottles === 1 ? "" : "s"} · ${collected.size} apparatus`);
   scene.setRig({ beaker: collected.has("beaker250"), burette: collected.has("burette"), flask: collected.has("conical"), tile: collected.has("tile") });
   // If the working vessel is not on the bench, switch to one that is.
   scene.setTubes(collected.has("testtubes"));
@@ -1005,7 +1016,7 @@ function renderTray() {
     pipettes: [25, 20].filter((n) => collected.has(`pipette${n}`)),
     cylinders: [10, 25, 50, 100].filter((n) => collected.has(`cyl${n}`)),
   });
-  panel.markOnBench([...tray.filter((x): x is string => !!x)]);
+  panel.markOnBench([...benchStock]);
   renderHeating();
   renderMeters();
   renderSeparation();
@@ -1498,6 +1509,60 @@ scene.onKitMoved = (kit, at) => {
 };
 scene.onKitRefused = (msg) => note(msg, "warning");
 /* Stage 4A: workstations. The learner chooses where to work; equipment stays where it is put. */
+/* Stage 4B: what is in use (so Tidy Bench leaves it alone), Tidy Bench and the bench's room. */
+scene.unitInUse = (u) => {
+  const holds = (id: VesselId) => haveVessel(id) && (vessels[id].volumeMl > 0.05 || hasSolids(vessels[id]));
+  const hot = (id: VesselId) => haveVessel(id) && (vessels[id].tempC >= HOT_TOUCH_C || (glassC.get(id) ?? roomC()) >= HOT_TOUCH_C);
+  switch (u) {
+    case "beaker":
+      if (placeOf.beaker !== "bench") return { reason: `It stands ${PLACE_NAME[placeOf.beaker]}`, locked: true };
+      if (hot("beaker")) return { reason: "It is hot", locked: true };
+      return holds("beaker") ? { reason: "It holds chemicals", locked: false } : null;
+    case "rig":
+      if (placeOf.flask !== "bench") return { reason: `The conical flask stands ${PLACE_NAME[placeOf.flask]}`, locked: true };
+      if (hot("flask")) return { reason: "The conical flask is hot", locked: true };
+      return holds("flask") || (set.burette.itemId !== null && set.burette.remainingCm3 > 0) ? { reason: "The titration set-up holds solution", locked: false } : null;
+    case "rack":
+      return TUBE_IDS.some((t) => holds(t)) ? { reason: "Test tubes hold chemicals", locked: false } : null;
+    case "hotplate":
+      if (placeOf.beaker === "hotplate" || placeOf.flask === "hotplate") return { reason: "A vessel stands on it", locked: true };
+      return hotplateLevel !== "off" ? { reason: "It is switched on", locked: true } : null;
+    case "burner":
+      if (burnerOn) return { reason: "It is lit", locked: true };
+      return placeOf.beaker === "tripod" ? { reason: "The beaker stands on the tripod", locked: true } : null;
+    case "bath":
+      return placeOf.beaker === "bath" || placeOf.flask === "bath" ? { reason: "A vessel stands in it", locked: true } : null;
+    default:
+      return u.startsWith("stock:") && selected === u.slice(6) ? { reason: "It is the reagent you are using", locked: false } : null;
+  }
+};
+scene.onTidy = (r) => {
+  recorder.log(t, "tidy", { bench: r.bench, moved: r.moved, left: r.left.map((x) => x.id), inUse: r.inUse.map((x) => x.id), confirmed: r.included });
+  note(r.message, r.ok ? "info" : "warning");
+  ui.toast(r.message, r.ok ? "info" : "warning");
+  const soft = r.inUse.filter((x) => !x.locked);
+  const fixed = r.inUse.filter((x) => x.locked);
+  if (r.ok && !r.included && soft.length) {
+    const li = (x: { name: string; reason: string }) => `<li><b>${esc(x.name)}</b>: ${esc(x.reason.toLowerCase())}</li>`;
+    hud.showCard(
+      "Tidy the things in use too?",
+      `<p>These were left where they are because they are in use:</p><ul>${soft.map(li).join("")}</ul>` +
+        `<p class="small">Tidying them moves each one whole to its storage place. Nothing in them is changed.</p>` +
+        (fixed.length ? `<p class="small">These will not be moved while they are in use: ${fixed.map((x) => `${esc(x.name)} (${esc(x.reason.toLowerCase())})`).join(", ")}.</p>` : ""),
+      [
+        { label: "Tidy them too", primary: true, run: () => (hud.hideCard(), scene.tidy(true)) },
+        { label: "Leave them", run: () => hud.hideCard() },
+      ],
+    );
+  }
+};
+scene.onCapacity = (ws, c) => {
+  if (!c) return hud.setCapacity("", false, false);
+  const full = c.shelfRoom === 0 && c.trayRoom === 0;
+  const text = `Shelf: room for ${c.shelfRoom}${c.worktopRoom ? "" : " · storage full"}${c.experimentClear ? "" : " · work area crowded"}`;
+  hud.setCapacity(text, full || !c.worktopRoom, true);
+  void ws;
+};
 scene.onUnitMoved = (unit, name, from, to) => {
   recorder.log(t, "move-apparatus", { unit, from, to });
   ui.toast(`${name} set down on ${scene.benchName(to)}`);
@@ -2599,6 +2664,7 @@ scene.onWorkstation = (ws, why) => {
   if (why === "approach") scene.ix.notify(`Active workstation: ${ws.name}`);
 };
 hud.setWorkstation(scene.benches.activeDef.name, scene.benches.activeDef.detail);
+hud.onTidy = () => scene.tidy(false);
 scene.onPlace = (room, mode) => {
   document.body.classList.toggle("walking", mode === "walk");
   if (mode === "walk") ui.close();
