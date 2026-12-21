@@ -27,6 +27,7 @@ import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
 import { isTube, LabScene, toolFor, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type MovableKit, type Place, type VesselId } from "./scene/lab";
 import { Immersive } from "./ui/immersive";
+import { isTyping, isWriting, keyIntent } from "./input/keys";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Residue } from "./engine/separation";
 import { APPARATUS, APPARATUS_CATEGORIES } from "./scene/world";
 import { ROOMS, STOCK_UNITS } from "./scene/layout";
@@ -2786,24 +2787,39 @@ setHints.addEventListener("change", applySettings);
 setMotion.addEventListener("change", applySettings);
 applySettings();
 
+/* What the keys do at the bench. While the learner's hand is on something (a held glass, an open tap)
+ * the keys wait: a second input must not add, undo or turn anything under it. The scene handles the
+ * keys that act on what is in view (E, F and Q). */
 window.addEventListener("keydown", (e) => {
-  const el = e.target as HTMLElement | null;
-  if (el?.closest?.("input, textarea, select")) return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
-    e.preventDefault();
-    inventory?.toggle();
-  } else if (e.key.toLowerCase() === "i") {
-    e.preventDefault();
-    inventory?.toggle();
-  } else if (e.key.toLowerCase() === "f" && selected && scene.mode === "bench") {
-    scene.focusSelected();
-  } else if ((e.key === "[" || e.key === "]") && selected) {
-    scene.rotateSelected(e.key === "[" ? -15 : 15);
-  } else if (e.key === "Escape" && !ui.current && !inventory?.isOpen && selected) {
-    selected = null;
-    scene.setSelected(null);
-    panel.setSelected(null);
-    contextBar?.hide();
+  const intent = keyIntent(e);
+  if (scene.gestures.handsBusy || (intent === "undo" ? isWriting(e.target) : isTyping(e.target))) return;
+  switch (intent) {
+    case "inventory":
+      e.preventDefault();
+      inventory?.toggle();
+      break;
+    case "inspect":
+      if (selected && scene.mode === "bench") scene.focusSelected();
+      break;
+    case "turn-left":
+      if (selected) scene.rotateSelected(-15);
+      break;
+    case "turn-right":
+      if (selected) scene.rotateSelected(15);
+      break;
+    case "add":
+      if (selected && !(e.target instanceof HTMLButtonElement)) void add();
+      break;
+    case "undo":
+      e.preventDefault();
+      undo();
+      break;
+    case "dismiss":
+      if (ui.current || inventory?.isOpen || !selected) break;
+      selected = null;
+      scene.setSelected(null);
+      panel.setSelected(null);
+      contextBar?.hide();
   }
 });
 
@@ -2914,14 +2930,6 @@ $<HTMLSelectElement>("task").addEventListener("change", () => renderTestBox());
 
 $("undo").addEventListener("click", undo);
 $("reset-experiment").addEventListener("click", resetExperiment);
-window.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target instanceof HTMLTextAreaElement)) {
-    e.preventDefault();
-    undo();
-  } else if (e.key === "Enter" && selected && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLSelectElement)) {
-    add();
-  }
-});
 renderPPE();
 renderGreen();
 renderTask();

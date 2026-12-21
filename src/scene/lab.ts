@@ -3,6 +3,8 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { GestureController, listenForGestures, type Gesture, type Point, type PointerSample } from "../input/gestures";
+import { isTyping, keyIntent } from "../input/keys";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Item, Readings } from "../engine/types";
 import { assetUrl, recordFor } from "../data/inventory";
@@ -297,8 +299,6 @@ export class LabScene {
   readonly walker: Walker;
   mode: ViewMode = "bench";
   private stockIds = new Set<string>();
-  private dragging = false;
-  private lastDrag = { x: 0, y: 0 };
   /** Called when the walker enters another room, and when the mode changes. */
   onPlace: (room: RoomId | undefined, mode: ViewMode) => void = () => {};
   /** Called when a stockroom bottle or store apparatus is tapped while walking. */
@@ -343,7 +343,6 @@ export class LabScene {
   benchHold: (t: BenchTarget, down: boolean) => void = () => {};
   /** Name and action shown when pointing at something on the bench (depends on what is in hand). */
   describeBench: (t: BenchTarget) => { name: string; verb: string } | null = () => null;
-  private press: { target: BenchTarget; timer: number; held: boolean } | null = null;
   private toolRest = new Map<string, THREE.Group>();
   private stations = new Map<"balance" | "volflask", THREE.Group>();
   private boatSolid?: THREE.Mesh;
@@ -357,7 +356,7 @@ export class LabScene {
    */
   canPourInto: (id: VesselId) => boolean = () => true;
   onDragPour: (itemId: string, into: VesselId) => boolean = () => false;
-  private bottleDrag: { itemId: string; g: THREE.Group; downX: number; downY: number; moved: boolean; target: VesselId | null; tool?: SolidTool } | null = null;
+  private bottleDrag: { itemId: string; g: THREE.Group; moved: boolean; target: VesselId | null; tool?: SolidTool } | null = null;
   private pourGuide?: THREE.Group;
   /** Game-style prompts, glints, reticle and pick-up feed over the canvas. */
   readonly ix: InteractOverlay;
@@ -375,7 +374,6 @@ export class LabScene {
   naTrailColor: string | null = null;
   private hoverFocus: Focus | null = null;
   private locked = false;
-  private swallowClick = false;
   private ixTick = 0;
   private readonly finePointer = window.matchMedia("(pointer: fine)").matches;
   private beakerTarget = BEAKER_POS.clone();
@@ -410,7 +408,6 @@ export class LabScene {
   private copper!: THREE.Mesh;
   private anim: PourAnim | null = null;
   private dummy = new THREE.Object3D();
-  private downAt = { x: 0, y: 0 };
   private ring!: THREE.Mesh;
   private infoObjs: THREE.Object3D[] = [];
   /** Stage 7: the wall air conditioner and the room thermometer/barometer beside it. */
@@ -512,7 +509,7 @@ export class LabScene {
     this.rack.group.scale.setScalar(1 / S);
     this.root.add(this.rack.group);
     this.initWorkstations();
-    this.bindPointer();
+    this.bindInput();
     this.resize();
     window.addEventListener("resize", () => this.resize());
   }
@@ -1116,7 +1113,7 @@ export class LabScene {
     if (preset === "selected" && this.focusSelected()) return;
     this.benchView = null;
     this.meniscusFocus = false;
-    this.controls.enabled = true;
+    this.freeCamera();
     this.controls.maxPolarAngle = preset === "overhead" ? 1.56 : 1.48;
     this.controls.minDistance = preset === "glassware" ? 0.45 * S : 1.2 * S;
     let pos: THREE.Vector3;
@@ -1151,7 +1148,7 @@ export class LabScene {
     if (!g || !g.visible) return false;
     this.benchView = null;
     this.meniscusFocus = false;
-    this.controls.enabled = true;
+    this.freeCamera();
     this.controls.maxPolarAngle = 1.48;
     const box = new THREE.Box3().setFromObject(g);
     const c = box.getCenter(new THREE.Vector3());
@@ -1181,6 +1178,7 @@ export class LabScene {
       this.benchView = null;
       this.controls.minDistance = 1.2 * S;
     }
+    this.gestures.cancel("abort"); // whatever is in the hand at the bench goes back
     this.mode = mode;
     this.hoverFocus = null;
     this.ix.setFocus(null);
@@ -1205,7 +1203,7 @@ export class LabScene {
     } else {
       this.walker.enabled = false;
       this.walker.cancelGlide();
-      this.controls.enabled = true;
+      this.freeCamera();
       this.applyOrbitLimits();
       this.resize();
       const [pos, target] = this.benchCam();
@@ -1678,7 +1676,7 @@ export class LabScene {
   private splintLife = 0;
   private splintBoost = 0;
   private splintDrag: {
-    downX: number; downY: number; moved: boolean; target: VesselId | null; inFlame: boolean; flameT: number; depth: number;
+    moved: boolean; target: VesselId | null; inFlame: boolean; flameT: number; depth: number;
     shakeT: number; lastX: number; lastY: number; lastMs: number; done: number;
   } | null = null;
   private popBurst?: { m: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>; t: number };
@@ -1750,143 +1748,130 @@ export class LabScene {
     return this.root.worldToLocal(this.flame.localToWorld(new THREE.Vector3(0, 0.12, 0)));
   }
 
-  private bindSplintDrag(el: HTMLCanvasElement) {
+  /** A splint from the pot: light it in the flame, shake it to a glow, hold it at a mouth to test the gas. */
+  private grabSplint(): Gesture {
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hitPt = new THREE.Vector3();
-    el.addEventListener("pointerdown", (e) => {
-      if (this.splintDrag?.done) {
-        // Reaching for a new splint: the used one goes in the bin now.
-        this.splint.visible = false;
-        this.splintDrag = null;
-      }
-      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag || this.vesselDrag || this.splintDrag) return;
-      const hit = this.pick(e);
-      if (!hit?.userData.splints) return;
-      this.splintDrag = { downX: e.clientX, downY: e.clientY, moved: false, target: null, depth: 0, inFlame: false, flameT: 0, shakeT: 0, lastX: e.clientX, lastY: e.clientY, lastMs: performance.now(), done: 0 };
-      this.controls.enabled = false;
-    });
-    el.addEventListener("pointermove", (e) => {
-      const d = this.splintDrag;
-      if (!d || d.done) return;
-      if (!d.moved) {
-        if (Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 8) return;
-        d.moved = true;
-        this.setSplintState("fresh");
-        this.splint.visible = true;
-      }
-      // Shaking a lit splint blows the flame out and leaves a glowing tip, as you would by hand.
-      // Browsers merge pointer moves into one per frame, so measure the whole path the hand took.
-      const now = performance.now();
-      const ms = Math.max(1, now - d.lastMs);
-      const pts = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
-      let path = 0;
-      let px = d.lastX;
-      let py = d.lastY;
-      for (const c of pts.length ? pts : [e]) {
-        path += Math.hypot(c.clientX - px, c.clientY - py);
-        px = c.clientX;
-        py = c.clientY;
-      }
-      const speed = (path / ms) * 1000;
-      if (this.splintState === "lit" && !d.inFlame && speed > 1200) {
-        d.shakeT += ms / 1000;
-        if (d.shakeT > 0.25) {
-          this.setSplintState("glowing");
-          d.shakeT = 0;
-          const at = this.rootScreen(this.splint.position);
-          if (at) this.onSplintFx("blown", at.x, at.y);
-        }
-      } else d.shakeT = Math.max(0, d.shakeT - (ms / 1000) * 0.5);
-      d.lastX = e.clientX;
-      d.lastY = e.clientY;
-      d.lastMs = now;
-
-      // In the burner flame?
-      const flameAt = this.rootScreen(this.flameRoot());
-      d.inFlame = !!flameAt && this.burner.visible && Math.hypot(flameAt.x - e.clientX, flameAt.y - e.clientY) < 70;
-      // Or at a vessel's mouth?
-      let best: VesselId | null = null;
-      if (!d.inFlame) {
-        let bestD = 110;
-        for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
-          if (!this.canPourInto(id)) continue;
-          const at = this.vesselScreen(id);
-          if (!at) continue;
-          const dist = Math.hypot(at.x - e.clientX, at.y - e.clientY);
-          if (dist < bestD) {
-            bestD = dist;
-            best = id;
-          }
-        }
-      }
-      d.target = best;
-      if (d.inFlame) {
-        this.splint.position.copy(this.flameRoot()).add(new THREE.Vector3(0, -0.04, 0));
-      } else if (best) {
-        // Tip just inside the mouth; move down to lower it towards the liquid.
-        const v = this.vesselAt(best);
-        const mouth = this.vesselScreen(best)!;
-        const surf = this.rootScreen(new THREE.Vector3(v.pos.x, this.surfaceRootY(best) + 0.05, v.pos.z));
-        const span = surf ? Math.max(20, surf.y - mouth.y) : 60;
-        d.depth = Math.min(1, Math.max(0, (e.clientY - mouth.y) / span));
-        const yTop = v.top - 0.03;
-        const yLow = Math.min(yTop, this.surfaceRootY(best) + 0.05);
-        this.splint.position.set(v.pos.x, yTop + (yLow - yTop) * d.depth, v.pos.z);
-      } else {
-        const benchWorld = this.root.localToWorld(new THREE.Vector3(0, 0, 0));
-        plane.constant = -benchWorld.y;
-        this.ray(e);
-        if (this.raycaster.ray.intersectPlane(plane, hitPt)) {
-          const p = this.root.worldToLocal(hitPt.clone());
-          this.splint.position.set(p.x, 0.6, p.z);
-        }
-      }
-      this.splint.rotation.set(0, 0, 0.5);
-      const name = best ? this.vesselName(best) : "Bunsen burner";
-      const verb = d.inFlame
-        ? this.flame.visible ? (this.splintState === "lit" ? "Lit. Take it out, or shake it to leave a glowing tip" : "Hold it in the flame to light it") : "The burner is off: light it first"
-        : best
-          ? this.splintState === "lit" ? `Let go to test the gas with the lighted splint${d.depth > 0.15 ? " (lowered in)" : ". Move down to lower it in"}`
-          : this.splintState === "glowing" ? `Let go to test the gas with the glowing splint${d.depth > 0.15 ? " (lowered in)" : ""}`
-          : this.splintState === "out" ? "This splint has gone out: take a fresh one"
-          : "Light the splint in the burner flame first"
-          : null;
-      this.hoverFocus = verb ? { id: `splint-${name}-${verb}`, obj: d.inFlame ? this.burner : this.vesselObject(best!), key: d.inFlame ? "Hold" : "Release", name, verb, run: () => {} } : null;
-      el.style.cursor = "grabbing";
-    });
-    const finish = (e: PointerEvent) => {
-      const d = this.splintDrag;
-      if (!d || d.done) return;
-      this.hoverFocus = null;
-      if (this.mode === "bench") this.controls.enabled = true;
-      if (!d.moved) {
-        this.splintDrag = null;
-        return; // a tap: the pot tells you what it is
-      }
-      this.endDragUp(e);
-      if (d.target && (this.splintState === "lit" || this.splintState === "glowing")) {
-        const r = this.onSplintTest(d.target, this.splintState, d.depth);
-        if (r) {
-          const v = this.vesselAt(d.target);
-          const mouth = new THREE.Vector3(v.pos.x, v.top, v.pos.z);
-          const at = this.rootScreen(mouth);
-          if (r.outcome === "pop") {
-            this.startPop(mouth);
-            if (at) this.onSplintFx("pop", at.x, at.y);
-          } else if (r.outcome === "brighter") this.splintBoost = 1.2;
-          if (r.splint === "out" && at) this.onSplintFx("out", at.x, at.y);
-          if (r.splint === "lit" && this.splintState === "glowing" && at) this.onSplintFx("lit", at.x, at.y);
-          this.setSplintState(r.splint);
-          d.done = 1.4; // leave it at the mouth a moment so the result can be seen
-          return;
-        }
-      }
+    const putAway = () => {
       // Not used for a test: a used splint goes in the bin.
+      this.hoverFocus = null;
       this.splint.visible = false;
       this.splintDrag = null;
     };
-    el.addEventListener("pointerup", finish, { capture: true });
-    el.addEventListener("pointercancel", finish);
+    return {
+      owner: "object",
+      start: (p) => {
+        this.splintDrag = { moved: true, target: null, depth: 0, inFlame: false, flameT: 0, shakeT: 0, lastX: p.x, lastY: p.y, lastMs: performance.now(), done: 0 };
+        this.setSplintState("fresh");
+        this.splint.visible = true;
+      },
+      drag: (p) => {
+        const d = this.splintDrag;
+        if (!d) return;
+        // Shaking a lit splint blows the flame out and leaves a glowing tip, as you would by hand.
+        // Browsers merge pointer moves into one per frame, so measure the whole path the hand took.
+        const now = performance.now();
+        const ms = Math.max(1, now - d.lastMs);
+        let path = 0;
+        let px = d.lastX;
+        let py = d.lastY;
+        for (const c of p.path) {
+          path += Math.hypot(c.x - px, c.y - py);
+          px = c.x;
+          py = c.y;
+        }
+        const speed = (path / ms) * 1000;
+        if (this.splintState === "lit" && !d.inFlame && speed > 1200) {
+          d.shakeT += ms / 1000;
+          if (d.shakeT > 0.25) {
+            this.setSplintState("glowing");
+            d.shakeT = 0;
+            const at = this.rootScreen(this.splint.position);
+            if (at) this.onSplintFx("blown", at.x, at.y);
+          }
+        } else d.shakeT = Math.max(0, d.shakeT - (ms / 1000) * 0.5);
+        d.lastX = p.x;
+        d.lastY = p.y;
+        d.lastMs = now;
+
+        // In the burner flame?
+        const flameAt = this.rootScreen(this.flameRoot());
+        d.inFlame = !!flameAt && this.burner.visible && Math.hypot(flameAt.x - p.x, flameAt.y - p.y) < 70;
+        // Or at a vessel's mouth?
+        let best: VesselId | null = null;
+        if (!d.inFlame) {
+          let bestD = 110;
+          for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
+            if (!this.canPourInto(id)) continue;
+            const at = this.vesselScreen(id);
+            if (!at) continue;
+            const dist = Math.hypot(at.x - p.x, at.y - p.y);
+            if (dist < bestD) {
+              bestD = dist;
+              best = id;
+            }
+          }
+        }
+        d.target = best;
+        if (d.inFlame) {
+          this.splint.position.copy(this.flameRoot()).add(new THREE.Vector3(0, -0.04, 0));
+        } else if (best) {
+          // Tip just inside the mouth; move down to lower it towards the liquid.
+          const v = this.vesselAt(best);
+          const mouth = this.vesselScreen(best)!;
+          const surf = this.rootScreen(new THREE.Vector3(v.pos.x, this.surfaceRootY(best) + 0.05, v.pos.z));
+          const span = surf ? Math.max(20, surf.y - mouth.y) : 60;
+          d.depth = Math.min(1, Math.max(0, (p.y - mouth.y) / span));
+          const yTop = v.top - 0.03;
+          const yLow = Math.min(yTop, this.surfaceRootY(best) + 0.05);
+          this.splint.position.set(v.pos.x, yTop + (yLow - yTop) * d.depth, v.pos.z);
+        } else {
+          const benchWorld = this.root.localToWorld(new THREE.Vector3(0, 0, 0));
+          plane.constant = -benchWorld.y;
+          this.ray(p);
+          if (this.raycaster.ray.intersectPlane(plane, hitPt)) {
+            const at = this.root.worldToLocal(hitPt.clone());
+            this.splint.position.set(at.x, 0.6, at.z);
+          }
+        }
+        this.splint.rotation.set(0, 0, 0.5);
+        const name = best ? this.vesselName(best) : "Bunsen burner";
+        const verb = d.inFlame
+          ? this.flame.visible ? (this.splintState === "lit" ? "Lit. Take it out, or shake it to leave a glowing tip" : "Hold it in the flame to light it") : "The burner is off: light it first"
+          : best
+            ? this.splintState === "lit" ? `Let go to test the gas with the lighted splint${d.depth > 0.15 ? " (lowered in)" : ". Move down to lower it in"}`
+            : this.splintState === "glowing" ? `Let go to test the gas with the glowing splint${d.depth > 0.15 ? " (lowered in)" : ""}`
+            : this.splintState === "out" ? "This splint has gone out: take a fresh one"
+            : "Light the splint in the burner flame first"
+            : null;
+        this.hoverFocus = verb ? { id: `splint-${name}-${verb}`, obj: d.inFlame ? this.burner : this.vesselObject(best!), key: d.inFlame ? "Hold" : "Release", name, verb, run: () => {} } : null;
+        this.renderer.domElement.style.cursor = "grabbing";
+      },
+      release: () => {
+        const d = this.splintDrag;
+        if (!d) return;
+        this.hoverFocus = null;
+        if (d.target && (this.splintState === "lit" || this.splintState === "glowing")) {
+          const r = this.onSplintTest(d.target, this.splintState, d.depth);
+          if (r) {
+            const v = this.vesselAt(d.target);
+            const mouth = new THREE.Vector3(v.pos.x, v.top, v.pos.z);
+            const at = this.rootScreen(mouth);
+            if (r.outcome === "pop") {
+              this.startPop(mouth);
+              if (at) this.onSplintFx("pop", at.x, at.y);
+            } else if (r.outcome === "brighter") this.splintBoost = 1.2;
+            if (r.splint === "out" && at) this.onSplintFx("out", at.x, at.y);
+            if (r.splint === "lit" && this.splintState === "glowing" && at) this.onSplintFx("lit", at.x, at.y);
+            this.setSplintState(r.splint);
+            d.done = 1.4; // leave it at the mouth a moment so the result can be seen
+            return;
+          }
+        }
+        putAway();
+      },
+      cancel: putAway,
+    };
   }
 
   private startPop(at: THREE.Vector3) {
@@ -2006,7 +1991,7 @@ export class LabScene {
   onLabelRequest: (id: VesselId, at: { x: number; y: number }) => void = () => {};
 
   private marker!: THREE.Group;
-  private markerDrag: { downX: number; downY: number; moved: boolean; target: VesselId | null } | null = null;
+  private markerDrag: { moved: boolean; target: VesselId | null } | null = null;
   private glassLabels = new Map<VesselId, THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>>();
 
   private markerRest() {
@@ -2082,69 +2067,64 @@ export class LabScene {
     this.glassLabels.set(id, m);
   }
 
-  private bindMarkerDrag(el: HTMLCanvasElement) {
+  /** The marker pen: carry it to a glass and let go to write on it. */
+  private grabMarker(): Gesture {
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hitPt = new THREE.Vector3();
-    el.addEventListener("pointerdown", (e) => {
-      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag || this.vesselDrag || this.splintDrag || this.markerDrag) return;
-      const hit = this.pick(e);
-      if (!hit?.userData.marker) return;
-      this.markerDrag = { downX: e.clientX, downY: e.clientY, moved: false, target: null };
-      this.controls.enabled = false;
-    });
-    el.addEventListener("pointermove", (e) => {
-      const d = this.markerDrag;
-      if (!d) return;
-      if (!d.moved && Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 8) return;
-      d.moved = true;
-      let best: VesselId | null = null;
-      let bestD = 110;
-      for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
-        if (!this.canPourInto(id)) continue;
-        const spot = this.labelSpot(id);
-        const w = this.liftObject(id).localToWorld(spot.at.clone());
-        const at = this.rootScreen(this.root.worldToLocal(w));
-        if (!at) continue;
-        const dist = Math.hypot(at.x - e.clientX, at.y - e.clientY);
-        if (dist < bestD) {
-          bestD = dist;
-          best = id;
-        }
-      }
-      d.target = best;
-      if (best) {
-        // Nib on the glass where the label goes.
-        const spot = this.labelSpot(best);
-        const w = this.liftObject(best).localToWorld(spot.at.clone().add(new THREE.Vector3(0, 0, 0.002)));
-        this.marker.position.copy(this.root.worldToLocal(w));
-        this.marker.rotation.set(0, -0.5, 0.45);
-      } else {
-        plane.constant = -this.root.localToWorld(new THREE.Vector3(0, 0, 0)).y;
-        this.ray(e);
-        if (this.raycaster.ray.intersectPlane(plane, hitPt)) {
-          const p = this.root.worldToLocal(hitPt.clone());
-          this.marker.position.set(p.x, 0.5, p.z);
-        }
-        this.marker.rotation.set(0, 0, 0.45);
-      }
-      this.hoverFocus = best ? { id: `label-${best}`, obj: this.vesselObject(best), key: "Release", name: this.vesselName(best), verb: "Let go to write a label on it", run: () => {} } : null;
-      el.style.cursor = "grabbing";
-    });
-    const finish = (e: PointerEvent) => {
-      const d = this.markerDrag;
-      if (!d) return;
+    const putBack = () => {
       this.markerDrag = null;
       this.hoverFocus = null;
-      if (this.mode === "bench") this.controls.enabled = true;
-      if (!d.moved) return; // a tap: the marker says what it is
-      this.endDragUp(e);
-      const target = d.target;
       this.marker.position.copy(this.markerRest());
       this.marker.rotation.set(0, 0, 0);
-      if (target) this.onLabelRequest(target, { x: e.clientX, y: e.clientY });
     };
-    el.addEventListener("pointerup", finish, { capture: true });
-    el.addEventListener("pointercancel", finish);
+    return {
+      owner: "object",
+      start: () => {
+        this.markerDrag = { moved: true, target: null };
+      },
+      drag: (p) => {
+        const d = this.markerDrag;
+        if (!d) return;
+        let best: VesselId | null = null;
+        let bestD = 110;
+        for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
+          if (!this.canPourInto(id)) continue;
+          const spot = this.labelSpot(id);
+          const w = this.liftObject(id).localToWorld(spot.at.clone());
+          const at = this.rootScreen(this.root.worldToLocal(w));
+          if (!at) continue;
+          const dist = Math.hypot(at.x - p.x, at.y - p.y);
+          if (dist < bestD) {
+            bestD = dist;
+            best = id;
+          }
+        }
+        d.target = best;
+        if (best) {
+          // Nib on the glass where the label goes.
+          const spot = this.labelSpot(best);
+          const w = this.liftObject(best).localToWorld(spot.at.clone().add(new THREE.Vector3(0, 0, 0.002)));
+          this.marker.position.copy(this.root.worldToLocal(w));
+          this.marker.rotation.set(0, -0.5, 0.45);
+        } else {
+          plane.constant = -this.root.localToWorld(new THREE.Vector3(0, 0, 0)).y;
+          this.ray(p);
+          if (this.raycaster.ray.intersectPlane(plane, hitPt)) {
+            const at = this.root.worldToLocal(hitPt.clone());
+            this.marker.position.set(at.x, 0.5, at.z);
+          }
+          this.marker.rotation.set(0, 0, 0.45);
+        }
+        this.hoverFocus = best ? { id: `label-${best}`, obj: this.vesselObject(best), key: "Release", name: this.vesselName(best), verb: "Let go to write a label on it", run: () => {} } : null;
+        this.renderer.domElement.style.cursor = "grabbing";
+      },
+      release: (p) => {
+        const target = this.markerDrag?.target;
+        putBack();
+        if (target) this.onLabelRequest(target, { x: p.x, y: p.y });
+      },
+      cancel: putBack,
+    };
   }
 
   /* ---------- sodium on water ---------- */
@@ -2374,22 +2354,12 @@ export class LabScene {
     return first;
   }
 
-  private bindShards(el: HTMLCanvasElement) {
-    let down: { id: VesselId; x: number; y: number } | null = null;
-    el.addEventListener("pointerdown", (e) => {
-      if (this.mode !== "bench" || this.vesselDrag || this.bottleDrag || this.splintDrag || this.markerDrag) return;
-      this.ray(e);
-      const hits = this.raycaster.intersectObjects([...this.shards.values()], true);
-      down = hits[0] ? { id: hits[0].object.userData.shards as VesselId, x: e.clientX, y: e.clientY } : null;
-      if (down) e.stopImmediatePropagation();
-    }, { capture: true });
-    el.addEventListener("pointerup", (e) => {
-      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8) {
-        this.endDragUp(e);
-        this.onShardsTap(down.id);
-      }
-      down = null;
-    }, { capture: true });
+  /** Broken glass under a press, if any: it lies in front of everything else for the hand. */
+  private shardsUnder(p: Point): VesselId | null {
+    if (!this.shards.size) return null;
+    this.ray(p);
+    const hit = this.raycaster.intersectObjects([...this.shards.values()], true)[0];
+    return hit ? (hit.object.userData.shards as VesselId) : null;
   }
 
   /* ---------- picking up glassware and pouring it into another vessel ---------- */
@@ -2410,8 +2380,6 @@ export class LabScene {
     id: VesselId;
     obj: THREE.Object3D;
     homePos: THREE.Vector3;
-    downX: number;
-    downY: number;
     moved: boolean;
     target: PourTarget | null;
     tilt: number;
@@ -2498,166 +2466,156 @@ export class LabScene {
     return id === "beaker" ? "Beaker" : id === "flask" ? "Conical flask" : `Test tube ${Number(id.slice(4)) + 1}`;
   }
 
-  private bindVesselDrag(el: HTMLCanvasElement) {
+  /**
+   * Glassware in the hand: carry it, tip it over another vessel to pour, stand it somewhere, or let
+   * go past the bench edge and it falls.
+   */
+  private grabVessel(id: VesselId): Gesture {
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hitPt = new THREE.Vector3();
-    el.addEventListener("pointerdown", (e) => {
-      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag || this.vesselDrag || this.kitDrag) return;
-      const hit = this.pick(e);
-      let t = hit && this.targetOf(hit);
-      // A press on a heater with a vessel standing on it picks up the vessel, as a hand would.
-      const standing = hit && this.vesselStandingOn(hit);
-      if (standing) t = { kind: "vessel", id: standing };
-      if (!t || t.kind !== "vessel" || this.canHold(t)) return;
-      const obj = this.liftObject(t.id);
-      if (!obj || !shown(obj)) return;
-      this.vesselDrag = {
-        id: t.id, obj, homePos: obj.position.clone(), downX: e.clientX, downY: e.clientY, moved: false, target: null,
-        tilt: 0, lastY: e.clientY, carry: new THREE.Vector3(), pending: 0, since: 0, rate: 0, pouredInto: new Set(), releasing: 0,
-      };
-      this.controls.enabled = false;
-    });
-    el.addEventListener("pointermove", (e) => {
-      const d = this.vesselDrag;
-      if (!d || d.releasing) return;
-      if (!d.moved) {
-        if (Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 8) return;
-        const why = this.canLiftVessel(d.id);
-        if (why) {
-          this.vesselDrag = null;
-          if (this.mode === "bench") this.controls.enabled = true;
-          this.onLiftRefused(why);
-          return;
-        }
-        d.moved = true;
-        d.homePos = d.obj.position.clone();
-        this.setHeld(d.id, true);
-      }
-      // Is it over another vessel's mouth? Once over one, it stays there while you tip it
-      // (sliding up and down is the tipping); move well away sideways to leave.
-      let best: PourTarget | null = null;
-      // Where on the bench the pointer is: a heater right under it wins over a vessel's mouth
-      // nearby, so the beaker can be stood on a hot plate parked beside the test-tube rack.
-      const ground = this.groundPoint(e, plane, hitPt);
-      const overHeater = !d.target && ground ? this.setDownAt(d, ground) : null;
-      const heaterUnder = !!overHeater && "place" in overHeater && overHeater.place !== "bench";
-      // An empty vessel is being moved, not poured: no pour targets for it.
-      const empty = !(this.vesselVolume(d.id) > 0.05) && !this.vesselHasSolids(d.id);
-      const candidates: PourTarget[] = empty ? [] : [...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((id) => id !== d.id && this.canPourInto(id)), "sink", "waste"];
-      if (d.target) {
-        // Over a vessel already: sliding up and down tips, so follow whichever mouth is nearest
-        // sideways (the tubes in the rack stand close together); move well away to leave.
-        let bestDx = 170;
-        for (const id of candidates) {
-          const at = this.targetScreen(id);
-          if (!at || at.y - e.clientY > 260 || e.clientY - at.y > 60) continue;
-          const dx = Math.abs(at.x - e.clientX) - (id === d.target ? 6 : 0); // a little stickiness
-          if (dx < bestDx) {
-            bestDx = dx;
-            best = id;
-          }
-        }
-      }
-      if (!best) {
-        let bestD = heaterUnder ? 45 : 120;
-        for (const id of candidates) {
-          const at = this.targetScreen(id);
-          if (!at) continue;
-          const dist = Math.hypot(at.x - e.clientX, at.y - e.clientY);
-          if (dist < bestD) {
-            bestD = dist;
-            best = id;
-          }
-        }
-      }
-      if (best !== d.target) {
-        // Arriving over a vessel: tip it to just short of pouring, as a careful hand does.
-        d.tilt = best ? Math.max(0, onsetTilt(this.realProfile(d.id), this.vesselVolume(d.id) * 1e-6) - 0.07) : 0;
-        d.target = best;
-      } else if (best) {
-        d.tilt = Math.min(1.75, Math.max(0, d.tilt + (d.lastY - e.clientY) * 0.0025)); // slide up to tip further
-      }
-      d.lastY = e.clientY;
-      if (!best) {
-        // Carried at pouring height over the bench, under the pointer.
-        if (ground) {
-          // In the active workstation's frame: off its surface, a vessel let go of falls.
-          const surf = this.benches.activeDef.surface;
-          const l = this.local(ground);
-          d.offBench = l.x < surf.minX || l.x > surf.maxX || l.z < surf.minZ || l.z > surf.maxZ;
-          // Past the edge you can only reach so far: an arm's length out from the bench.
-          const reach = 0.7;
-          l.x = Math.min(surf.maxX + reach, Math.max(surf.minX - reach, l.x));
-          l.z = Math.min(surf.maxZ + reach, Math.max(surf.minZ - reach, l.z));
-          const p = this.rootOf(l);
-          // Held a hand's height above where it rested (not above where it is now, or it would climb).
-          d.carry.set(p.x, (d.id === "beaker" ? d.homePos.y : 0) + 0.45, p.z);
-          d.setDown = d.offBench ? null : this.setDownAt(d, p);
-        }
-      } else {
-        d.offBench = false;
-        d.setDown = null;
-      }
-      const sd = d.setDown;
-      this.hoverFocus = !best && d.offBench
-        ? { id: `drop-${d.id}`, obj: d.obj, key: "Careful", name: this.vesselName(d.id), verb: "Past the edge of the bench: let go here and it falls", run: () => {} }
-        : !best && sd && "place" in sd
-        ? {
-            id: `set-${d.id}-${sd.place}`,
-            obj: sd.place === "hotplate" ? this.hotplate : sd.place === "tripod" ? this.tripod : sd.place === "bath" ? this.bath : d.obj,
-            key: "Set down",
-            name: sd.place === "hotplate" ? "Hot plate" : sd.place === "tripod" ? "Tripod and gauze" : sd.place === "bath" ? "Water bath" : d.id === "flask" ? "Under the burette" : "Bench",
-            verb: `Let go to stand the ${this.vesselName(d.id).toLowerCase()} here`,
-            run: () => {},
-          }
-        : !best && sd && "blocked" in sd
-        ? { id: `noroom-${d.id}`, obj: d.obj, key: "No room", name: this.vesselName(d.id), verb: sd.blocked, run: () => {} }
-        : best
-        ? {
-            id: `pour-${best}`,
-            obj: isDrain(best) ? (best === "sink" ? (this.benches.activeDef.kind === "wall" ? this.sinkBasin : this.sinkAnchor) : this.wasteCan) : this.vesselObject(best),
-            key: "Tip",
-            name: best === "sink" ? "Sink" : best === "waste" ? "Chemical waste" : this.vesselName(best),
-            verb: isDrain(best) ? "Slide up to empty it. Tip right over and solids slide out too. Let go to set down" : "Slide up to pour, down to stop. Let go to set down",
-            run: () => {},
-          }
-        : null;
-      el.style.cursor = "grabbing";
-    });
-    el.addEventListener(
-      "wheel",
-      (e) => {
-        const d = this.vesselDrag;
-        if (!d?.moved || !d.target || d.releasing) return;
-        e.preventDefault();
-        d.tilt = Math.min(1.75, Math.max(0, d.tilt - e.deltaY * 0.0012));
-      },
-      { passive: false },
-    );
-    const finish = (e: PointerEvent) => {
-      const d = this.vesselDrag;
-      if (!d || d.releasing) return;
+    /** Stop pouring and hand over what has already run out. */
+    const stopPouring = (d: NonNullable<typeof this.vesselDrag>) => {
       this.hoverFocus = null;
-      if (this.mode === "bench") this.controls.enabled = true;
-      if (!d.moved) {
-        this.vesselDrag = null;
-        return; // a tap: leave it to the tap handler
-      }
-      this.endDragUp(e);
       this.flushVesselPour(d);
       for (const to of d.pouredInto) this.onVesselPourEnd(d.id, to);
       d.releasing = 0.0001;
       d.releaseFrom = { pos: d.obj.position.clone(), tilt: d.tilt };
-      const sd = d.setDown;
-      if (!d.target && !d.offBench && sd && "place" in sd && (d.id === "beaker" || d.id === "flask") && this.trySetDown(d, sd)) return;
-      if (!d.target && d.offBench) {
-        // Let go of in mid-air past the bench: it falls.
-        d.falling = { vel: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.4, 0.5), spin: new THREE.Vector3(3 + Math.random() * 3, Math.random() * 2, 2 + Math.random() * 3) };
-      }
-      d.target = null;
     };
-    el.addEventListener("pointerup", finish, { capture: true });
-    el.addEventListener("pointercancel", finish);
+    return {
+      owner: "object",
+      start: (p) => {
+        const obj = this.liftObject(id);
+        const why = this.canLiftVessel(id);
+        if (why) {
+          this.onLiftRefused(why);
+          return false;
+        }
+        this.vesselDrag = {
+          id, obj, homePos: obj.position.clone(), moved: true, target: null,
+          tilt: 0, lastY: p.y, carry: new THREE.Vector3(), pending: 0, since: 0, rate: 0, pouredInto: new Set(), releasing: 0,
+        };
+        this.setHeld(id, true);
+      },
+      drag: (pt) => {
+        const d = this.vesselDrag;
+        if (!d || d.releasing) return;
+        // Is it over another vessel's mouth? Once over one, it stays there while you tip it
+        // (sliding up and down is the tipping); move well away sideways to leave.
+        let best: PourTarget | null = null;
+        // Where on the bench the pointer is: a heater right under it wins over a vessel's mouth
+        // nearby, so the beaker can be stood on a hot plate parked beside the test-tube rack.
+        const ground = this.groundPoint(pt, plane, hitPt);
+        const overHeater = !d.target && ground ? this.setDownAt(d, ground) : null;
+        const heaterUnder = !!overHeater && "place" in overHeater && overHeater.place !== "bench";
+        // An empty vessel is being moved, not poured: no pour targets for it.
+        const empty = !(this.vesselVolume(d.id) > 0.05) && !this.vesselHasSolids(d.id);
+        const candidates: PourTarget[] = empty ? [] : [...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((id) => id !== d.id && this.canPourInto(id)), "sink", "waste"];
+        if (d.target) {
+          // Over a vessel already: sliding up and down tips, so follow whichever mouth is nearest
+          // sideways (the tubes in the rack stand close together); move well away to leave.
+          let bestDx = 170;
+          for (const id of candidates) {
+            const at = this.targetScreen(id);
+            if (!at || at.y - pt.y > 260 || pt.y - at.y > 60) continue;
+            const dx = Math.abs(at.x - pt.x) - (id === d.target ? 6 : 0); // a little stickiness
+            if (dx < bestDx) {
+              bestDx = dx;
+              best = id;
+            }
+          }
+        }
+        if (!best) {
+          let bestD = heaterUnder ? 45 : 120;
+          for (const id of candidates) {
+            const at = this.targetScreen(id);
+            if (!at) continue;
+            const dist = Math.hypot(at.x - pt.x, at.y - pt.y);
+            if (dist < bestD) {
+              bestD = dist;
+              best = id;
+            }
+          }
+        }
+        if (best !== d.target) {
+          // Arriving over a vessel: tip it to just short of pouring, as a careful hand does.
+          d.tilt = best ? Math.max(0, onsetTilt(this.realProfile(d.id), this.vesselVolume(d.id) * 1e-6) - 0.07) : 0;
+          d.target = best;
+        } else if (best) {
+          d.tilt = Math.min(1.75, Math.max(0, d.tilt + (d.lastY - pt.y) * 0.0025)); // slide up to tip further
+        }
+        d.lastY = pt.y;
+        if (!best) {
+          // Carried at pouring height over the bench, under the pointer.
+          if (ground) {
+            // In the active workstation's frame: off its surface, a vessel let go of falls.
+            const surf = this.benches.activeDef.surface;
+            const l = this.local(ground);
+            d.offBench = l.x < surf.minX || l.x > surf.maxX || l.z < surf.minZ || l.z > surf.maxZ;
+            // Past the edge you can only reach so far: an arm's length out from the bench.
+            const reach = 0.7;
+            l.x = Math.min(surf.maxX + reach, Math.max(surf.minX - reach, l.x));
+            l.z = Math.min(surf.maxZ + reach, Math.max(surf.minZ - reach, l.z));
+            const p = this.rootOf(l);
+            // Held a hand's height above where it rested (not above where it is now, or it would climb).
+            d.carry.set(p.x, (d.id === "beaker" ? d.homePos.y : 0) + 0.45, p.z);
+            d.setDown = d.offBench ? null : this.setDownAt(d, p);
+          }
+        } else {
+          d.offBench = false;
+          d.setDown = null;
+        }
+        const sd = d.setDown;
+        this.hoverFocus = !best && d.offBench
+          ? { id: `drop-${d.id}`, obj: d.obj, key: "Careful", name: this.vesselName(d.id), verb: "Past the edge of the bench: let go here and it falls", run: () => {} }
+          : !best && sd && "place" in sd
+          ? {
+              id: `set-${d.id}-${sd.place}`,
+              obj: sd.place === "hotplate" ? this.hotplate : sd.place === "tripod" ? this.tripod : sd.place === "bath" ? this.bath : d.obj,
+              key: "Set down",
+              name: sd.place === "hotplate" ? "Hot plate" : sd.place === "tripod" ? "Tripod and gauze" : sd.place === "bath" ? "Water bath" : d.id === "flask" ? "Under the burette" : "Bench",
+              verb: `Let go to stand the ${this.vesselName(d.id).toLowerCase()} here`,
+              run: () => {},
+            }
+          : !best && sd && "blocked" in sd
+          ? { id: `noroom-${d.id}`, obj: d.obj, key: "No room", name: this.vesselName(d.id), verb: sd.blocked, run: () => {} }
+          : best
+          ? {
+              id: `pour-${best}`,
+              obj: isDrain(best) ? (best === "sink" ? (this.benches.activeDef.kind === "wall" ? this.sinkBasin : this.sinkAnchor) : this.wasteCan) : this.vesselObject(best),
+              key: "Tip",
+              name: best === "sink" ? "Sink" : best === "waste" ? "Chemical waste" : this.vesselName(best),
+              verb: isDrain(best) ? "Slide up to empty it. Tip right over and solids slide out too. Let go to set down" : "Slide up to pour, down to stop. Let go to set down",
+              run: () => {},
+            }
+          : null;
+        this.renderer.domElement.style.cursor = "grabbing";
+      },
+      wheel: (deltaY) => {
+        const d = this.vesselDrag;
+        if (!d || !d.target || d.releasing) return false;
+        d.tilt = Math.min(1.75, Math.max(0, d.tilt - deltaY * 0.0012));
+        return true;
+      },
+      release: () => {
+        const d = this.vesselDrag;
+        if (!d || d.releasing) return;
+        stopPouring(d);
+        const sd = d.setDown;
+        if (!d.target && !d.offBench && sd && "place" in sd && (d.id === "beaker" || d.id === "flask") && this.trySetDown(d, sd)) return;
+        if (!d.target && d.offBench) {
+          // Let go of in mid-air past the bench: it falls.
+          d.falling = { vel: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.4, 0.5), spin: new THREE.Vector3(3 + Math.random() * 3, Math.random() * 2, 2 + Math.random() * 3) };
+        }
+        d.target = null;
+      },
+      // The touch or the window was lost, not the learner's grip: it goes back, wherever it was held.
+      cancel: () => {
+        const d = this.vesselDrag;
+        if (!d || d.releasing) return;
+        stopPouring(d);
+        d.target = null;
+      },
+    };
   }
 
   /* ---------- Stage 7: carrying glassware to a new place, sliding the heaters along the bench ---------- */
@@ -2670,7 +2628,7 @@ export class LabScene {
   canMoveKit: (kit: MovableKit) => string | null = () => null;
   onKitMoved: (kit: MovableKit, at: { x: number; z: number }) => void = () => {};
   onKitRefused: (message: string) => void = () => {};
-  private kitDrag: { kit: MovableKit; obj: THREE.Object3D; from: THREE.Vector3; downX: number; downY: number; moved: boolean; ok: boolean; obstacles: THREE.Box3[] } | null = null;
+  private kitDrag: { kit: MovableKit; obj: THREE.Object3D; from: THREE.Vector3; moved: boolean; ok: boolean; obstacles: THREE.Box3[] } | null = null;
   private kitReturn: { obj: THREE.Object3D; to: THREE.Vector3; t: number; from: THREE.Vector3 } | null = null;
 
   private kitObject(kit: MovableKit): THREE.Object3D {
@@ -2723,10 +2681,10 @@ export class LabScene {
   }
 
   /** The point on the bench top (bench units) under the pointer, or null. */
-  private groundPoint(e: PointerEvent, plane: THREE.Plane, hitPt: THREE.Vector3): THREE.Vector3 | null {
+  private groundPoint(p: Point, plane: THREE.Plane, hitPt: THREE.Vector3): THREE.Vector3 | null {
     plane.normal.set(0, 1, 0);
     plane.constant = -this.root.localToWorld(new THREE.Vector3(0, 0, 0)).y;
-    this.ray(e);
+    this.ray(p);
     if (!this.raycaster.ray.intersectPlane(plane, hitPt)) return null;
     return this.root.worldToLocal(hitPt.clone()).setY(0);
   }
@@ -2773,72 +2731,73 @@ export class LabScene {
     return true;
   }
 
+  /** Which heater an object belongs to (the tripod goes with the burner). */
+  private kitOf(hit: THREE.Object3D): MovableKit | null {
+    for (let o: THREE.Object3D | null = hit; o; o = o.parent) {
+      if (o === this.hotplate) return "hotplate";
+      if (o === this.bath) return "bath";
+      if (o === this.burner || o === this.tripod) return "burner";
+    }
+    return null;
+  }
+
   /** Slide the hot plate, the Bunsen burner (with its tripod) or the water bath along the bench. */
-  private bindKitDrag(el: HTMLCanvasElement) {
+  private grabKit(kit: MovableKit): Gesture {
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hitPt = new THREE.Vector3();
-    el.addEventListener("pointerdown", (e) => {
-      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag || this.vesselDrag || this.kitDrag) return;
-      const hit = this.pick(e);
-      if (!hit) return;
-      let o: THREE.Object3D | null = hit;
-      while (o && o !== this.hotplate && o !== this.burner && o !== this.bath && o !== this.tripod) o = o.parent;
-      if (!o) return;
-      const kit: MovableKit = o === this.hotplate ? "hotplate" : o === this.bath ? "bath" : "burner";
-      const obj = this.kitObject(kit);
-      this.kitDrag = { kit, obj, from: obj.position.clone(), downX: e.clientX, downY: e.clientY, moved: false, ok: true, obstacles: [] };
-      this.controls.enabled = false;
-    });
-    el.addEventListener("pointermove", (e) => {
-      const d = this.kitDrag;
-      if (!d) return;
-      if (!d.moved) {
-        if (Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 10) return;
-        const why = this.canMoveKit(d.kit);
-        if (why) {
-          this.kitDrag = null;
-          if (this.mode === "bench") this.controls.enabled = true;
-          this.onKitRefused(why);
-          return;
-        }
-        d.moved = true;
-        d.obstacles = this.benchObstacles([d.obj, ...(d.kit === "burner" ? [this.tripod] : [])]);
-      }
-      plane.constant = -this.root.localToWorld(new THREE.Vector3()).y;
-      this.ray(e);
-      if (!this.raycaster.ray.intersectPlane(plane, hitPt)) return;
-      const r = this.footprint(d.kit);
-      const cl = this.benches.clampToSurface(this.benches.active, this.local(this.root.worldToLocal(hitPt.clone())), r + 0.01);
-      const p = this.rootOf(cl);
-      d.obj.position.set(p.x, 0, p.z);
-      if (d.kit === "burner") this.tripod.position.copy(this.burner.position);
-      const why = this.clearSpot(p, r, d.obstacles);
-      d.ok = !why;
-      const name = d.kit === "hotplate" ? "Hot plate" : d.kit === "burner" ? "Bunsen burner" : "Water bath";
-      this.hoverFocus = why
-        ? { id: `kit-no-${d.kit}`, obj: d.obj, key: "No room", name, verb: why, run: () => {} }
-        : { id: `kit-${d.kit}`, obj: d.obj, key: "Move", name, verb: "Let go to put it down here", run: () => {} };
-      el.style.cursor = "grabbing";
-    });
-    const finish = (e: PointerEvent) => {
-      const d = this.kitDrag;
-      if (!d) return;
-      this.kitDrag = null;
-      if (this.mode === "bench") this.controls.enabled = true;
-      if (!d.moved) return; // a tap: leave it to the tap handler
-      this.endDragUp(e);
-      this.hoverFocus = null;
-      if (this.mode === "bench") this.controls.enabled = true;
-      if (!d.ok) {
-        this.kitReturn = { obj: d.obj, from: d.obj.position.clone(), to: d.from, t: 0 };
-        return;
-      }
-      if (d.kit === "hotplate") this.hotplateHome.copy(d.obj.position);
-      this.syncUnits();
-      this.onKitMoved(d.kit, { x: d.obj.position.x, z: d.obj.position.z });
+    const slideBack = (d: NonNullable<typeof this.kitDrag>) => {
+      this.kitReturn = { obj: d.obj, from: d.obj.position.clone(), to: d.from, t: 0 };
     };
-    el.addEventListener("pointerup", finish, { capture: true });
-    el.addEventListener("pointercancel", finish);
+    return {
+      owner: "object",
+      start: () => {
+        const why = this.canMoveKit(kit);
+        if (why) {
+          this.onKitRefused(why);
+          return false;
+        }
+        const obj = this.kitObject(kit);
+        // Caught while still sliding back: its place is where it was going.
+        const from = this.kitReturn?.obj === obj ? this.kitReturn.to : obj.position.clone();
+        if (this.kitReturn?.obj === obj) this.kitReturn = null;
+        this.kitDrag = { kit, obj, from, moved: true, ok: true, obstacles: this.benchObstacles([obj, ...(kit === "burner" ? [this.tripod] : [])]) };
+      },
+      drag: (pt) => {
+        const d = this.kitDrag;
+        if (!d) return;
+        plane.constant = -this.root.localToWorld(new THREE.Vector3()).y;
+        this.ray(pt);
+        if (!this.raycaster.ray.intersectPlane(plane, hitPt)) return;
+        const r = this.footprint(d.kit);
+        const cl = this.benches.clampToSurface(this.benches.active, this.local(this.root.worldToLocal(hitPt.clone())), r + 0.01);
+        const p = this.rootOf(cl);
+        d.obj.position.set(p.x, 0, p.z);
+        if (d.kit === "burner") this.tripod.position.copy(this.burner.position);
+        const why = this.clearSpot(p, r, d.obstacles);
+        d.ok = !why;
+        const name = d.kit === "hotplate" ? "Hot plate" : d.kit === "burner" ? "Bunsen burner" : "Water bath";
+        this.hoverFocus = why
+          ? { id: `kit-no-${d.kit}`, obj: d.obj, key: "No room", name, verb: why, run: () => {} }
+          : { id: `kit-${d.kit}`, obj: d.obj, key: "Move", name, verb: "Let go to put it down here", run: () => {} };
+        this.renderer.domElement.style.cursor = "grabbing";
+      },
+      release: () => {
+        const d = this.kitDrag;
+        this.kitDrag = null;
+        this.hoverFocus = null;
+        if (!d) return;
+        if (!d.ok) return slideBack(d);
+        if (kit === "hotplate") this.hotplateHome.copy(d.obj.position);
+        this.syncUnits();
+        this.onKitMoved(kit, { x: d.obj.position.x, z: d.obj.position.z });
+      },
+      cancel: () => {
+        const d = this.kitDrag;
+        this.kitDrag = null;
+        this.hoverFocus = null;
+        if (d) slideBack(d);
+      },
+    };
   }
 
   /** A heater let go of where there is no room slides back to where it was. */
@@ -3353,123 +3312,134 @@ export class LabScene {
     );
   }
 
-  /**
-   * End a drag's pointer-up here so a tap handler does not also act on it, while still letting the
-   * camera controls see it. Without that they keep the button "held", and later mouse movement
-   * turns the camera, or a second press reads as a two-finger pinch.
-   */
-  private endDragUp(e: PointerEvent) {
-    (this.controls as unknown as { _onPointerUp?: (ev: PointerEvent) => void })._onPointerUp?.(e);
-    e.stopImmediatePropagation();
+  /* ---------- one hand on the lab: what is under the first press owns the whole gesture ---------- */
+
+  /** Every press on the 3D lab (Stage B1): see input/gestures.ts for the rules of ownership. */
+  readonly gestures = new GestureController((p) => this.claim(p));
+
+  /** The camera follows the pointer only at the bench, and never while the learner's hand is on something. */
+  private freeCamera(allowed = true) {
+    this.controls.enabled = allowed && this.mode === "bench" && !this.gestures.handsBusy;
   }
 
-  private bindPointer() {
+  /**
+   * What is under a press, and what it does. The order is the order the hand meets things: broken
+   * glass, then a part that is worked where it stands (a tap, a bottle pouring into a held
+   * cylinder), then anything that can be picked up. All the rest, and empty space, is the camera's.
+   */
+  private claim(p: PointerSample): Gesture | null {
+    const main = p.button === 0;
+    if (this.mode === "walk") return main ? this.lookAround(p) : null;
+    if (!main) return { owner: "camera" };
+    if (this.splintDrag?.done) {
+      // Reaching for something else: the used splint goes in the bin now.
+      this.splint.visible = false;
+      this.splintDrag = null;
+    }
+    const shards = this.shardsUnder(p);
+    if (shards) return { owner: "operate", tap: () => this.onShardsTap(shards) };
+    const hit = this.pick(p);
+    // Turning the view leaves behind whatever the mouse was over, so E does not act on it unseen.
+    const start = () => void (this.hoverFocus = null);
+    if (!hit) return { owner: "camera", start };
+    const tap = () => this.tapTarget(hit);
+    const t = this.targetOf(hit);
+    if (t && this.canHold(t)) {
+      return { owner: "operate", tap, hold: this.busy ? undefined : { begin: () => this.benchHold(t, true), end: () => this.benchHold(t, false) } };
+    }
+    const grab = this.grabUnder(hit, t);
+    if (!grab) return { owner: "camera", tap, start };
+    // One thing at a time: a pour is playing, or a glass is still on its way back to the bench
+    // (which leaves the other hand free for a bottle).
+    const occupied = this.busy || (!!this.vesselDrag && t?.kind !== "item");
+    return occupied ? { owner: "object", tap, start: () => false } : { ...grab, tap };
+  }
+
+  /** How the thing under a press is picked up, or null if it stays where it is. */
+  private grabUnder(hit: THREE.Object3D, t: BenchTarget | null): Gesture | null {
+    const u = hit.userData;
+    const bottle = u.itemId ? this.bottles.get(u.itemId) : undefined;
+    if (bottle && shown(bottle)) return this.grabBottle(u.itemId, bottle);
+    // A press on a heater with a vessel standing on it picks up the vessel, as a hand would.
+    const vessel = this.vesselStandingOn(hit) ?? (t?.kind === "vessel" ? t.id : null);
+    if (vessel && shown(this.liftObject(vessel))) return this.grabVessel(vessel);
+    const kit = this.kitOf(hit);
+    if (kit) return this.grabKit(kit);
+    if (u.splints) return this.grabSplint();
+    if (u.marker) return this.grabMarker();
+    return null;
+  }
+
+  /** Walking: a drag turns the head, a tap uses what is in view or walks there. */
+  private lookAround(first: PointerSample): Gesture {
     const el = this.renderer.domElement;
-    this.bindBottleDrag(el);
-    this.bindVesselDrag(el);
-    this.bindKitDrag(el);
-    this.bindSplintDrag(el);
-    this.bindMarkerDrag(el);
-    this.bindShards(el);
-    el.addEventListener("pointerdown", (e) => {
-      this.downAt = { x: e.clientX, y: e.clientY };
-      this.lastDrag = { x: e.clientX, y: e.clientY };
-      this.dragging = true;
-      // Desktop walking: the first click captures the mouse for free look, like a first-person game.
-      if (this.mode === "walk" && this.finePointer && e.pointerType === "mouse" && !this.locked) {
-        this.swallowClick = true;
-        void Promise.resolve(el.requestPointerLock?.()).catch(() => (this.swallowClick = false));
-      }
-    });
-    window.addEventListener("pointerup", () => (this.dragging = false));
-    el.addEventListener("pointerup", (e) => {
-      if (this.swallowClick) {
-        this.swallowClick = false;
-        if (this.locked) return;
-      }
-      if (this.locked) {
-        // Mouse is captured: act on what the reticle is on, or walk towards that spot.
-        if (this.ix.focus) this.ix.focus.run();
-        else {
-          this.centreRay();
-          this.walkAct(this.worldHit());
-        }
-        return;
-      }
-      if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 8) return; // it was a drag
-      if (this.mode === "walk") {
-        this.ray(e);
-        return this.walkAct(this.worldHit());
-      }
-      const hit = this.pick(e);
-      if (hit) this.tapTarget(hit);
-    });
-    // Press and hold on the bench (open the burette tap, pour into a measuring cylinder...).
-    el.addEventListener("pointerdown", (e) => {
-      if (this.mode !== "bench" || this.busy) return;
-      const hit = this.pick(e);
-      const t = hit && this.targetOf(hit);
-      if (!t || !this.canHold(t)) return;
-      this.controls.enabled = false; // holding is not a camera drag
-      const press = { target: t, held: false, timer: 0 };
-      press.timer = window.setTimeout(() => {
-        press.held = true;
-        this.benchHold(t, true);
-      }, 220);
-      this.press = press;
-    });
-    const endPress = () => {
-      const p = this.press;
-      if (!p) return false;
-      this.press = null;
-      clearTimeout(p.timer);
-      if (this.mode === "bench") this.controls.enabled = true;
-      if (p.held) this.benchHold(p.target, false);
-      return p.held;
+    // Desktop: the first click captures the mouse for free look, like a first-person game.
+    const capturing = this.finePointer && first.kind === "mouse" && !this.locked;
+    if (capturing) void Promise.resolve(el.requestPointerLock?.()).catch(() => {});
+    const last = { x: first.x, y: first.y };
+    /** With the mouse captured: act on what the reticle is on, or walk towards that spot. */
+    const actOnReticle = () => {
+      if (capturing) return; // this was the click that captured it
+      if (this.ix.focus) return this.ix.focus.run();
+      this.centreRay();
+      this.walkAct(this.worldHit());
     };
-    el.addEventListener("pointerup", (e) => {
-      if (endPress()) this.endDragUp(e);
-    }, { capture: true });
-    el.addEventListener("pointercancel", endPress);
-    el.addEventListener("pointerleave", () => void endPress());
-    el.addEventListener("pointermove", (e) => {
-      if (this.locked) {
-        this.walker.look(e.movementX, e.movementY);
-        return;
-      }
-      if (this.bottleDrag?.moved || this.vesselDrag?.moved || this.kitDrag?.moved || this.splintDrag?.moved || this.markerDrag?.moved) return; // carrying a bottle or vessel: the drag owns the prompt and cursor
-      if (this.mode === "walk" && this.dragging) {
-        this.walker.look(e.clientX - this.lastDrag.x, e.clientY - this.lastDrag.y);
-        this.lastDrag = { x: e.clientX, y: e.clientY };
+    return {
+      owner: "look",
+      track: (p) => {
+        if (this.locked) return this.walker.look(p.dx, p.dy);
+        this.walker.look(p.x - last.x, p.y - last.y);
+        last.x = p.x;
+        last.y = p.y;
         el.style.cursor = "grabbing";
-        return;
-      }
-      if (this.mode === "walk") {
-        el.style.cursor = "crosshair";
-        return;
-      }
-      const hit = this.pick(e);
-      this.hoverFocus = hit && e.pointerType === "mouse" ? this.benchFocus(hit) : null;
-      el.style.cursor = hit ? "pointer" : "grab";
+      },
+      tap: (p) => {
+        if (this.locked) return actOnReticle();
+        this.ray(p);
+        this.walkAct(this.worldHit());
+      },
+      release: () => {
+        if (this.locked) actOnReticle();
+      },
+    };
+  }
+
+  /** The mouse is over the lab with nothing in hand: say what it is over. */
+  private hover(p: PointerSample) {
+    const el = this.renderer.domElement;
+    if (this.locked) return this.walker.look(p.dx, p.dy);
+    if (this.mode === "walk") {
+      el.style.cursor = "crosshair";
+      return;
+    }
+    const hit = this.pick(p);
+    this.hoverFocus = hit && p.kind === "mouse" ? this.benchFocus(hit) : null;
+    el.style.cursor = hit ? "pointer" : "grab";
+  }
+
+  private bindInput() {
+    const el = this.renderer.domElement;
+    listenForGestures(el, this.gestures, {
+      cameraMay: (allowed) => this.freeCamera(allowed),
+      hover: (p) => this.hover(p),
+      leave: () => (this.hoverFocus = null),
     });
-    el.addEventListener("pointerleave", () => (this.hoverFocus = null));
     document.addEventListener("pointerlockchange", () => {
       this.locked = document.pointerLockElement === el;
       this.host.classList.toggle("looking", this.locked);
       this.onLookLock(this.locked);
     });
     window.addEventListener("keydown", (e) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.("input, textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
-      const k = e.key.toLowerCase();
+      if (isTyping(e.target) || this.gestures.handsBusy) return;
+      const intent = keyIntent(e);
       const f = this.ix.focus;
-      if (k === "e" && f) {
+      if (intent === "use" && f) {
         e.preventDefault();
         f.run();
-      } else if (k === "f" && f?.inspect) {
+      } else if (intent === "inspect" && f?.inspect) {
         e.preventDefault();
         f.inspect();
-      } else if (k === "q" && this.mode === "bench") {
+      } else if (intent === "stand-up" && this.mode === "bench") {
         e.preventDefault();
         this.setMode("walk");
       }
@@ -3482,95 +3452,88 @@ export class LabScene {
    * it is over, and a dashed line runs from its mouth to the vessel's mouth. A press that does
    * not move is still a tap, so tap-to-pick-up keeps working.
    */
-  private bindBottleDrag(el: HTMLCanvasElement) {
+  private grabBottle(id: string, g: THREE.Group): Gesture {
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hitPt = new THREE.Vector3();
-    el.addEventListener("pointerdown", (e) => {
-      if (this.mode !== "bench" || this.busy || this.anim || this.bottleDrag) return;
-      const hit = this.pick(e);
-      const id = hit?.userData.itemId as string | undefined;
-      const g = id ? this.bottles.get(id) : undefined;
-      if (!id || !g || !shown(g)) return;
-      const t = this.targetOf(hit!);
-      if (t && this.canHold(t)) return; // e.g. holding a cylinder: that press pours into it
-      const info = this.itemInfo.get(id);
-      if (info?.kind === "solid") {
-        // A solid is never tipped from its jar: the spatula or forceps takes a portion and you carry that.
-        const tool = toolFor(info);
-        this.bottleDrag = { itemId: id, g: this.tools[tool], downX: e.clientX, downY: e.clientY, moved: false, target: null, tool };
-      } else this.bottleDrag = { itemId: id, g, downX: e.clientX, downY: e.clientY, moved: false, target: null };
-      this.controls.enabled = false;
-    });
-    el.addEventListener("pointermove", (e) => {
+    const info = this.itemInfo.get(id);
+    // A solid is never tipped from its jar: the spatula or forceps takes a portion and you carry that.
+    const tool = info?.kind === "solid" ? toolFor(info) : undefined;
+    const letGo = () => {
       const d = this.bottleDrag;
-      if (!d) return;
-      if (!d.moved && Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < 8) return;
-      if (!d.moved && d.tool) this.loadTool(d.tool, this.itemInfo.get(d.itemId)!);
-      d.moved = true;
-      const home = d.tool ? new THREE.Vector3(0, 0, 0) : this.homes.get(d.itemId)!;
-      // Carry the bottle on a level plane at bench height, lifted to pouring height.
-      const parent = d.g.parent!;
-      const benchWorld = parent.localToWorld(home.clone());
-      plane.constant = -benchWorld.y;
-      this.ray(e);
-      if (!this.raycaster.ray.intersectPlane(plane, hitPt)) return;
-      const local = parent.worldToLocal(hitPt.clone());
-      d.g.position.set(local.x, home.y + 0.5, local.z);
-      // The vessel it pours into is the one whose mouth is nearest the pointer on screen: that is
-      // what the eye aims at. (The bench-plane point lies behind a tall vessel's mouth.)
-      let best: VesselId | null = null;
-      let bestD = 120; // px
-      for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
-        if (!this.canPourInto(id)) continue;
-        const at = this.vesselScreen(id);
-        if (!at) continue;
-        const dist = Math.hypot(at.x - e.clientX, at.y - e.clientY);
-        if (dist < bestD) {
-          bestD = dist;
-          best = id;
-        }
-      }
-      if (d.tool) {
-        // The tool's tip is its origin: hold it over the mouth, handle rising to the right.
-        if (best) {
-          const v = this.vesselAt(best);
-          d.g.position.set(v.pos.x, v.top + 0.16, v.pos.z);
-        }
-        d.g.rotation.set(0, 0, 0.35);
-        this.showPourGuide(d.g, best, d.g.position.clone());
-      } else {
-        if (best) {
-          // Hold the bottle at the rim, leaning over so its mouth is just above the target's mouth.
-          const v = this.vesselAt(best);
-          d.g.position.set(v.pos.x + 0.42, v.top + 0.12, v.pos.z);
-        }
-        d.g.rotation.z = best ? 1.05 : 0;
-        this.showPourGuide(d.g, best);
-      }
-      d.target = best;
-      this.hoverFocus = best
-        ? { id: `drop-${best}`, obj: this.vesselObject(best), key: "Release", name: this.vesselName(best), verb: d.tool ? `Let go to drop it in (${d.tool})` : "Let go to pour", run: () => {} }
-        : null;
-      el.style.cursor = "grabbing";
-    });
-    const finish = (e: PointerEvent) => {
-      const d = this.bottleDrag;
-      if (!d) return;
       this.bottleDrag = null;
-      this.showPourGuide(d.g, null);
       this.hoverFocus = null;
-      if (this.mode === "bench") this.controls.enabled = true;
-      if (!d.moved) return; // a tap: leave it to the tap handler
-      this.endDragUp(e);
-      const back = () => {
-        if (d.tool) return this.restTool(d.tool);
-        d.g.position.copy(this.homes.get(d.itemId)!);
-        d.g.rotation.z = 0;
-      };
-      if (!d.target || !this.onDragPour(d.itemId, d.target)) back();
+      if (d) this.showPourGuide(d.g, null);
+      return d;
     };
-    el.addEventListener("pointerup", finish, { capture: true });
-    el.addEventListener("pointercancel", finish);
+    const putBack = (d: NonNullable<typeof this.bottleDrag>) => {
+      if (d.tool) return this.restTool(d.tool);
+      d.g.position.copy(this.homes.get(d.itemId)!);
+      d.g.rotation.z = 0;
+    };
+    return {
+      owner: "object",
+      start: () => {
+        this.bottleDrag = { itemId: id, g: tool ? this.tools[tool] : g, moved: true, target: null, tool };
+        if (tool) this.loadTool(tool, info!);
+      },
+      drag: (p) => {
+        const d = this.bottleDrag;
+        if (!d) return;
+        const home = d.tool ? new THREE.Vector3(0, 0, 0) : this.homes.get(d.itemId)!;
+        // Carry the bottle on a level plane at bench height, lifted to pouring height.
+        const parent = d.g.parent!;
+        const benchWorld = parent.localToWorld(home.clone());
+        plane.constant = -benchWorld.y;
+        this.ray(p);
+        if (!this.raycaster.ray.intersectPlane(plane, hitPt)) return;
+        const local = parent.worldToLocal(hitPt.clone());
+        d.g.position.set(local.x, home.y + 0.5, local.z);
+        // The vessel it pours into is the one whose mouth is nearest the pointer on screen: that is
+        // what the eye aims at. (The bench-plane point lies behind a tall vessel's mouth.)
+        let best: VesselId | null = null;
+        let bestD = 120; // px
+        for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
+          if (!this.canPourInto(id)) continue;
+          const at = this.vesselScreen(id);
+          if (!at) continue;
+          const dist = Math.hypot(at.x - p.x, at.y - p.y);
+          if (dist < bestD) {
+            bestD = dist;
+            best = id;
+          }
+        }
+        if (d.tool) {
+          // The tool's tip is its origin: hold it over the mouth, handle rising to the right.
+          if (best) {
+            const v = this.vesselAt(best);
+            d.g.position.set(v.pos.x, v.top + 0.16, v.pos.z);
+          }
+          d.g.rotation.set(0, 0, 0.35);
+          this.showPourGuide(d.g, best, d.g.position.clone());
+        } else {
+          if (best) {
+            // Hold the bottle at the rim, leaning over so its mouth is just above the target's mouth.
+            const v = this.vesselAt(best);
+            d.g.position.set(v.pos.x + 0.42, v.top + 0.12, v.pos.z);
+          }
+          d.g.rotation.z = best ? 1.05 : 0;
+          this.showPourGuide(d.g, best);
+        }
+        d.target = best;
+        this.hoverFocus = best
+          ? { id: `drop-${best}`, obj: this.vesselObject(best), key: "Release", name: this.vesselName(best), verb: d.tool ? `Let go to drop it in (${d.tool})` : "Let go to pour", run: () => {} }
+          : null;
+        this.renderer.domElement.style.cursor = "grabbing";
+      },
+      release: () => {
+        const d = letGo();
+        if (d && (!d.target || !this.onDragPour(d.itemId, d.target))) putBack(d);
+      },
+      cancel: () => {
+        const d = letGo();
+        if (d) putBack(d);
+      },
+    };
   }
 
   /**
@@ -4886,14 +4849,14 @@ export class LabScene {
     this.ix.placeGlints(this.glintPts, this.camera, w, h);
   }
 
-  private ray(e: PointerEvent) {
+  private ray(p: Point) {
     const r = this.renderer.domElement.getBoundingClientRect();
-    this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.pointer.set(((p.x - r.left) / r.width) * 2 - 1, -((p.y - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
   }
 
-  private pick(e: PointerEvent): THREE.Object3D | null {
-    this.ray(e);
+  private pick(p: Point): THREE.Object3D | null {
+    this.ray(p);
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
     const kit = [this.hotplate, this.tripod, this.bath, this.probes.ph, this.probes.cond].filter((g) => g.visible);
     const tools = [...this.toolRest.values(), ...this.stations.values()].filter((g) => g.visible);

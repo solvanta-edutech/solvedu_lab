@@ -85,6 +85,10 @@ Python tool versions for the inventory are pinned in `chemicals/requirements.txt
   Unknown combinations produce a "no verified data" warning instead of an invented result.
 - `src/scene/lab.ts`: draws the engine's readings (liquid level and colour, bubbles from gas rate,
   precipitate particles, shrinking ribbon and chips). It contains no chemistry.
+- `src/input/gestures.ts`: decides who owns a press on the 3D lab (the camera, an object, a part that
+  is worked in place, or the walker's head) and turns it into intentions. It knows nothing about
+  apparatus or chemistry. See `docs/STAGE_B1_INPUT.md`.
+- `src/input/keys.ts`: one table from keys to intentions.
 - `src/engine/recorder.ts`: logs every select, pour, test and reset with a timestamp. Exportable
   as JSON today; it becomes the evidence for teacher-set timed tests.
 - `src/ui/inventory.ts`: the searchable chemicals/equipment drawer. Rows come from the existing
@@ -154,6 +158,17 @@ until a chemistry teacher signs it off.
 3. Offline install (service worker + PWA manifest)
 4. Teacher verification workflow for every reaction entry
 5. Solvanta login and class integration
+
+## Unreleased: one hand on the lab (Stage B1)
+
+All mouse, touch, pen and trackpad presses on the 3D lab now go through one gesture controller. The design, the input map and the list of replaced handlers are in `docs/STAGE_B1_INPUT.md`.
+
+- **Whatever is under the first press owns the whole gesture.** The camera cannot turn while something is in the hand, and turning the camera cannot pick anything up.
+- **A second finger cannot move, drop or replace what the first one holds**, or press a button meanwhile. Only a camera gesture takes a second finger in (a pinch).
+- **Losing the input is not letting go.** If a touch is cancelled, the window loses focus or a mouse release is missed, the object goes safely back: no pour, no broken glass, and an open burette tap closes.
+- **Keys wait while the hand is busy**, so Enter, Ctrl+Z or Q cannot change the bench under a held glass.
+- **Fixed on the way:** Enter in a text box (a burette reading, the stock search) no longer also pours the selected reagent, and Ctrl+Z in a one-line text box undoes the typing rather than the experiment.
+- **Tests:** `tests/gestures.test.ts` (rules and browser events), and `tests/browser/` for real mouse and multi-touch input.
 
 ## v0.31: storage and Tidy Bench at the island workstations (lab redesign, Stage 4B)
 
