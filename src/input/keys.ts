@@ -34,6 +34,9 @@ export const isTyping = (target: EventTarget | null): boolean => within(target, 
 export const isWriting = (target: EventTarget | null): boolean =>
   within(target, "textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button])");
 
+/** Enter already works the control in focus (a button, a link, a fold-out heading). */
+export const isPressable = (target: EventTarget | null): boolean => within(target, "button, summary, a[href]");
+
 export function keyIntent(e: KeyPress): KeyIntent | null {
   const key = e.key.toLowerCase();
   // Some keyboards need AltGr (seen as Ctrl + Alt) to type a bracket.

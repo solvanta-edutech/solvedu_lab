@@ -27,7 +27,7 @@ import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
 import { isTube, LabScene, toolFor, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type MovableKit, type Place, type VesselId } from "./scene/lab";
 import { Immersive } from "./ui/immersive";
-import { isTyping, isWriting, keyIntent } from "./input/keys";
+import { isPressable, isTyping, isWriting, keyIntent } from "./input/keys";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Residue } from "./engine/separation";
 import { APPARATUS, APPARATUS_CATEGORIES } from "./scene/world";
 import { ROOMS, STOCK_UNITS } from "./scene/layout";
@@ -2808,7 +2808,7 @@ window.addEventListener("keydown", (e) => {
       if (selected) scene.rotateSelected(15);
       break;
     case "add":
-      if (selected && !(e.target instanceof HTMLButtonElement)) void add();
+      if (selected && !isPressable(e.target)) void add();
       break;
     case "undo":
       e.preventDefault();

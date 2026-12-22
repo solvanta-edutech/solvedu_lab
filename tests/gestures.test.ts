@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DRAG_PX, GestureController, HOLD_MS, listenForGestures, type Gesture, type PointerSample } from "../src/input/gestures";
-import { keyIntent } from "../src/input/keys";
+import { isPressable, keyIntent } from "../src/input/keys";
 
 const at = (id: number, x = 0, y = 0, kind: PointerSample["kind"] = "touch"): PointerSample => ({ id, kind, button: 0, x, y, dx: 0, dy: 0, path: [{ x, y }] });
 
@@ -287,6 +287,30 @@ describe("B1 browser events", () => {
     expect(log[log.length - 1]).toBe("cancel blur");
   });
 
+  it("a mouse pressed while a finger turns the view is kept from the camera, which stays with the finger", () => {
+    const { ev, c, camera } = setup(recorder("camera").g);
+    const stopPropagation = vi.fn();
+    ev("pointerdown", { pointerType: "touch", stopPropagation });
+    expect(stopPropagation).not.toHaveBeenCalled();
+    ev("pointerdown", { pointerId: 9, stopPropagation });
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(camera).toEqual([true]); // never switched off under the finger
+    expect(c.owns(1)).toBe(true);
+  });
+
+  it("letting go of the main button is a release, even with another button down", () => {
+    const { g, log } = recorder("object");
+    const { ev, c } = setup(g);
+    ev("pointerdown");
+    ev("pointermove", { clientX: FAR, button: -1 });
+    ev("pointermove", { clientX: FAR, button: 2, buttons: 3 }); // the right button goes down as well
+    expect(c.owner).toBe("object");
+    ev("pointermove", { clientX: FAR, button: 0, buttons: 2 }); // the main one comes up
+    expect(log[log.length - 1]).toBe("release 1");
+    ev("pointerup", { button: 2, buttons: 0 });
+    expect(log.filter((l) => l.startsWith("release"))).toHaveLength(1);
+  });
+
   it("a second finger cannot press a button while the hand is busy", () => {
     const { ev, win } = setup(recorder("object").g);
     const click = () => {
@@ -307,6 +331,13 @@ describe("B1 keys", () => {
   it("every key keeps its meaning, whatever the case", () => {
     expect(["e", "F", "q", "I", "[", "]", "Enter", "Escape"].map((k) => press(k))).toEqual(["use", "inspect", "stand-up", "inventory", "turn-left", "turn-right", "add", "dismiss"]);
     expect(press("w")).toBeNull(); // walking keys belong to the walker
+  });
+  it("Enter is left to a control that answers to it", () => {
+    const inside = (...tags: string[]) => ({ closest: (sel: string) => tags.some((t) => sel.split(", ").includes(t)) || null }) as unknown as EventTarget;
+    expect(isPressable(inside("summary"))).toBe(true);
+    expect(isPressable(inside("button"))).toBe(true);
+    expect(isPressable(inside("canvas"))).toBe(false);
+    expect(isPressable(null)).toBe(false);
   });
   it("leaves the browser its own shortcuts", () => {
     expect(press("z", { ctrlKey: true })).toBe("undo");

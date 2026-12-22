@@ -52,7 +52,7 @@ browser event ─► PointerSample ─► GestureController ─► Gesture (from
 | `operate` | A tap, a hold, broken glass | Ignored |
 | `look` | Walking | Ignored (the joystick is separate) |
 
-**Release and cancel are different.** Release: the learner let go here, so a bottle pours and glass held past the edge falls. Cancel: the input was lost, so the object goes back. Liquid that has already left a tilted glass stays poured.
+**Release and cancel are different.** Release: the learner let go here, so a bottle pours and glass held past the edge falls. Cancel: the input was lost, so the object goes back. Liquid that has already reached the other vessel stays poured; what is still on its way over the lip stays in the glass.
 
 **Input counts as lost** when the browser cancels the pointer, pointer capture is lost, the window loses focus or is hidden, the mouse moves with no button down, or a first finger lands while an older one is still thought to be held.
 
@@ -64,6 +64,20 @@ browser event ─► PointerSample ─► GestureController ─► Gesture (from
 - Keys wait while the hand is busy (Q no longer leaves the bench mid-carry).
 - Enter in a text box no longer pours. Ctrl+Z in a one-line text box undoes the typing.
 - Heaters start to slide after 8 px, like everything else (was 10).
+
+- Enter on a fold-out heading or a link works that control and does not also pour (it already left buttons alone).
+
+## Found and fixed in the final verification
+
+| Defect | Seen in v0.31 | Test |
+|---|---|---|
+| Cancelling in the middle of a held pour moved up to 0.5 mL more | Yes | `tests/cancel.test.ts`; browser test 20 |
+| Enter on a fold-out heading also poured the selected reagent | Yes | `tests/gestures.test.ts` |
+| Letting go of the left button while another was down kept hold of the object | Yes | `tests/gestures.test.ts` |
+| A heater caught while Tidy was moving it, then cancelled, stayed in mid-air | Yes | `tests/cancel.test.ts` |
+| A mouse press while a finger turned the view froze the view until the finger lifted | No, new in B1 | `tests/gestures.test.ts` |
+
+Left for later, because they are not about who owns a press: a beaker lifted off a hot plate goes on heating in the hand; Escape on a card also clears the selected reagent; Enter pours while walking; if the receiving glass cracks, the drawn stream runs on until the pointer moves (nothing is lost).
 
 ## For B2
 

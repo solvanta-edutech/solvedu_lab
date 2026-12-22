@@ -128,7 +128,7 @@ export class GestureController {
     this.active = next;
     if (gesture.hold) {
       next.timer = setTimeout(() => {
-        if (this.active !== next || next.phase === "started") return;
+        if (this.active !== next || next.phase !== "pressed") return;
         next.phase = "holding";
         gesture.hold!.begin();
       }, HOLD_MS);
@@ -249,7 +249,13 @@ export function listenForGestures(canvas: HTMLCanvasElement, gestures: GestureCo
     if (e.isPrimary && e.pointerType === "touch" && gestures.byTouch) cancelAll("lost");
     if (e.target !== canvas) return;
     gestures.down(sample(e));
-    const camera = gestures.owner === "camera" && gestures.owns(e.pointerId);
+    if (gestures.owner === "camera" && !gestures.owns(e.pointerId)) {
+      // A mouse pressed while a finger turns the view: it is not part of the gesture, so the camera
+      // controls must not hear it (they would drop the finger), and the finger keeps the view.
+      e.stopPropagation();
+      return;
+    }
+    const camera = gestures.owner === "camera";
     hooks.cameraMay(camera);
     if (camera) cameraIds.add(e.pointerId);
     else if (gestures.handsBusy && gestures.owns(e.pointerId)) {
@@ -266,6 +272,8 @@ export function listenForGestures(canvas: HTMLCanvasElement, gestures: GestureCo
     if (gestures.owns(e.pointerId)) {
       // A mouse that moves with no button down: its release happened where we could not hear it.
       if (e.pointerType === "mouse" && e.buttons === 0) cancelAll("lost");
+      // With another button still down, the browser reports letting go of the main one as a move.
+      else if (e.pointerType === "mouse" && e.button === 0 && !(e.buttons & 1) && gestures.handsBusy) return gestures.up(sample(e));
       else return gestures.move(sample(e));
     }
     if (!gestures.owner && e.target === canvas) hooks.hover(sample(e));

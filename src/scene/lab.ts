@@ -2612,6 +2612,7 @@ export class LabScene {
       cancel: () => {
         const d = this.vesselDrag;
         if (!d || d.releasing) return;
+        d.pending = 0; // what was about to run over the lip stays in the glass
         stopPouring(d);
         d.target = null;
       },
@@ -2757,9 +2758,11 @@ export class LabScene {
           return false;
         }
         const obj = this.kitObject(kit);
-        // Caught while still sliding back: its place is where it was going.
-        const from = this.kitReturn?.obj === obj ? this.kitReturn.to : obj.position.clone();
+        // Caught while still sliding back, or while being tidied: its place is where it was going.
+        const tidying = this.tidyTweens.find((t) => t.obj === obj);
+        const from = this.kitReturn?.obj === obj ? this.kitReturn.to : (tidying?.to ?? obj.position).clone();
         if (this.kitReturn?.obj === obj) this.kitReturn = null;
+        this.tidyTweens = this.tidyTweens.filter((t) => t.obj !== obj);
         this.kitDrag = { kit, obj, from, moved: true, ok: true, obstacles: this.benchObstacles([obj, ...(kit === "burner" ? [this.tripod] : [])]) };
       },
       drag: (pt) => {

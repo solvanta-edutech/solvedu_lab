@@ -722,9 +722,42 @@ def t19_release_over_header(L):
     return "drag ended; beaker fell past the far edge and broke" if broke else f"drag ended, beaker at {f(pos)}"
 
 
+def t20_blur_mid_pour(L):
+    """Losing the window in the middle of a pour moves no more liquid."""
+    L.kit("beaker250", "conical")
+    for _ in range(3):
+        need(L.pour_bottle("water")[0], "could not put water in the beaker")
+        if L.vol() >= 60:
+            break
+    home = L.pos()
+    L.down(L.find("beaker"))
+    m = L.mouth("flask")
+    L.move(m, 10)
+    L.wait_held("vesselDrag")
+    # In one step of the page, with liquid on its way over the lip: read, lose the window, read again.
+    L.js("""()=>{window.__cut=null;const look=()=>{const d=__lab.vesselDrag;
+      if(d&&!d.releasing&&d.pending>0.005){const a=__t.vol('flask'),b=__t.vol('beaker'),p=d.pending;
+        window.dispatchEvent(new Event('blur'));
+        window.__cut={pending:p,flask:__t.vol('flask')-a,beaker:__t.vol('beaker')-b};return}
+      requestAnimationFrame(look)};look()}""")
+    y = m["y"]
+    while y > m["y"] - 230 and not L.js("window.__cut"):
+        y -= 12
+        L.page.mouse.move(m["x"], y)
+        L.frames(2)
+    need(L.poll(lambda: L.js("window.__cut"), 8), "the pour never started")
+    cut, after = L.js("window.__cut"), L.vol("flask")
+    check(cut["flask"] == 0 and cut["beaker"] == 0, f"cancelling poured {cut['flask']:.3f} mL")
+    ok = L.poll(lambda: not L.held() and dist(L.pos(), home) < 0.05, 8)
+    check(ok, f"beaker did not go home: {f(L.pos())}")
+    check(L.vol("flask") == after, "liquid went on moving after the window was lost")
+    L.up()
+    return f"{cut['pending']:.3f} mL on its way stayed in the beaker, which went home"
+
+
 TESTS = [t01_empty_drag_orbits, t02_beaker_drag, t03_bottle_pour, t04_hotplate_slide, t05_marker_and_splint, t06_held_pour_and_wheel, t07_wheel_zoom,
          t08_burette_tap, t09_click_selects_bottle, t10_touch_second_finger_empty, t11_touch_second_finger_on_bottle, t12_touchcancel_past_edge,
-         t13_touchcancel_bottle, t14_blur_while_holding, t15_blur_while_tap_held, t16_touch_pinch_and_orbit, t17_walk_mode, t18_keys_and_mode_while_holding, t19_release_over_header]
+         t13_touchcancel_bottle, t14_blur_while_holding, t15_blur_while_tap_held, t16_touch_pinch_and_orbit, t17_walk_mode, t18_keys_and_mode_while_holding, t19_release_over_header, t20_blur_mid_pour]
 TOUCH = {10, 11, 12, 13, 16, 17}
 
 
@@ -766,11 +799,11 @@ def main():
                 lab.close()
             report(num, name, status, detail, time.time() - t)
         browser.close()
-    if not ONLY or 20 in ONLY:
+    if not ONLY or 21 in ONLY:
         if results:
-            report(20, "no_page_errors", "FAIL" if errors else "PASS", "; ".join(errors)[:600] or f"none in {len(results)} tests", 0)
+            report(21, "no_page_errors", "FAIL" if errors else "PASS", "; ".join(errors)[:600] or f"none in {len(results)} tests", 0)
         else:
-            report(20, "no_page_errors", "SKIP", "no other test ran", 0)
+            report(21, "no_page_errors", "SKIP", "no other test ran", 0)
     n = save()
     print(f"{n['PASS']} passed, {n['FAIL']} failed, {n['SKIP']} skipped in {time.time() - t0:.0f} s -> {OUT}")
     sys.exit(1 if n["FAIL"] else 0)
