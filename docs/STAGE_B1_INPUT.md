@@ -29,7 +29,7 @@ Other input, unchanged unless noted:
 | `src/scene/walk.ts` | WASD and arrow keys, held down | Unchanged |
 | `src/scene/lab.ts` keydown | E, F, Q | Reads `keys.ts` |
 | `src/main.ts` keydown (two listeners) | I, F, [, ], Esc, Enter, Ctrl+Z | One listener, reads `keys.ts` |
-| `src/ui/immersive.ts`, `src/ui/inventory.ts` | Tab and Esc for panels; press outside to close | Unchanged |
+| `src/ui/immersive.ts`, `src/ui/inventory.ts` | Tab and Esc for panels; press outside to close | Esc marks the event as used |
 
 What the practicals need from input: bottle drag or tap then Enter (all), press and hold on the burette tap (`tit`, `hotox`), tools by tap and by hold (`std`, `hotox`), splint drag (`h2`), heaters and vessel placement (`hotox`).
 
@@ -76,8 +76,12 @@ browser event ─► PointerSample ─► GestureController ─► Gesture (from
 | Letting go of the left button while another was down kept hold of the object | Yes | `tests/gestures.test.ts` |
 | A heater caught while Tidy was moving it, then cancelled, stayed in mid-air | Yes | `tests/cancel.test.ts` |
 | A mouse press while a finger turned the view froze the view until the finger lifted | No, new in B1 | `tests/gestures.test.ts` |
+| Enter poured the selected reagent while walking | Yes | `tests/gestures.test.ts`; browser test 21 |
+| Escape on a card, the drawer or an info card also cleared the selected reagent | Yes | `tests/gestures.test.ts`; browser test 22 |
 
-Left for later, because they are not about who owns a press: a beaker lifted off a hot plate goes on heating in the hand; Escape on a card also clears the selected reagent; Enter pours while walking; if the receiving glass cracks, the drawn stream runs on until the pointer moves (nothing is lost).
+`benchOwnsKey` in `src/input/keys.ts` decides whether a key reaches the bench. Whatever uses Escape first marks the event as used. Escape now also closes the info card, which it did not do before.
+
+Left for later, because they are not about who owns a press: a beaker lifted off a hot plate goes on heating in the hand; if the receiving glass cracks, the drawn stream runs on until the pointer moves (nothing is lost).
 
 ## For B2
 

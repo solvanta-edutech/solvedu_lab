@@ -4,7 +4,7 @@ Real mouse, keyboard and multi-touch input against a built lab. They are run by 
 
 ```bash
 npm run build && npx vite preview --port 4173
-python3 tests/browser/gestures.py http://localhost:4173        # 21 gesture-ownership tests (add numbers to run only those)
+python3 tests/browser/gestures.py http://localhost:4173        # 23 gesture-ownership tests (add numbers to run only those)
 python3 tests/browser/practicals.py http://localhost:4173      # the 9 practicals, walking, carrying, Tidy Bench, keys
 ```
 

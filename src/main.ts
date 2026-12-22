@@ -27,7 +27,7 @@ import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
 import { isTube, LabScene, toolFor, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type MovableKit, type Place, type VesselId } from "./scene/lab";
 import { Immersive } from "./ui/immersive";
-import { isPressable, isTyping, isWriting, keyIntent } from "./input/keys";
+import { benchOwnsKey, keyIntent } from "./input/keys";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Residue } from "./engine/separation";
 import { APPARATUS, APPARATUS_CATEGORIES } from "./scene/world";
 import { ROOMS, STOCK_UNITS } from "./scene/layout";
@@ -2792,7 +2792,7 @@ applySettings();
  * keys that act on what is in view (E, F and Q). */
 window.addEventListener("keydown", (e) => {
   const intent = keyIntent(e);
-  if (scene.gestures.handsBusy || (intent === "undo" ? isWriting(e.target) : isTyping(e.target))) return;
+  if (!intent || !benchOwnsKey(intent, { mode: scene.mode, handsBusy: scene.gestures.handsBusy, target: e.target, handled: e.defaultPrevented })) return;
   switch (intent) {
     case "inventory":
       e.preventDefault();
@@ -2808,14 +2808,14 @@ window.addEventListener("keydown", (e) => {
       if (selected) scene.rotateSelected(15);
       break;
     case "add":
-      if (selected && !isPressable(e.target)) void add();
+      if (selected) void add();
       break;
     case "undo":
       e.preventDefault();
       undo();
       break;
     case "dismiss":
-      if (ui.current || inventory?.isOpen || !selected) break;
+      if (hud.closeCard() || ui.current || inventory?.isOpen || !selected) break;
       selected = null;
       scene.setSelected(null);
       panel.setSelected(null);

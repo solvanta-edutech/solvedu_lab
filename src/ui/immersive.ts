@@ -38,7 +38,9 @@ export class Immersive {
     });
     $("readout").onclick = () => this.toggle("vessel");
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && this.current) this.close();
+      if (e.key !== "Escape" || !this.current) return;
+      this.close();
+      e.preventDefault(); // used up here: the bench must not also put down the reagent
     });
     this.watchObservations();
     this.setupFullscreen();

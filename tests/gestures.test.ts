@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DRAG_PX, GestureController, HOLD_MS, listenForGestures, type Gesture, type PointerSample } from "../src/input/gestures";
-import { isPressable, keyIntent } from "../src/input/keys";
+import { benchOwnsKey, isPressable, keyIntent, type KeyContext } from "../src/input/keys";
 
 const at = (id: number, x = 0, y = 0, kind: PointerSample["kind"] = "touch"): PointerSample => ({ id, kind, button: 0, x, y, dx: 0, dy: 0, path: [{ x, y }] });
 
@@ -338,6 +338,30 @@ describe("B1 keys", () => {
     expect(isPressable(inside("button"))).toBe(true);
     expect(isPressable(inside("canvas"))).toBe(false);
     expect(isPressable(null)).toBe(false);
+  });
+  describe("which keys reach the bench", () => {
+    const inside = (tag: string) => ({ closest: (sel: string) => sel.split(", ").includes(tag) || null }) as unknown as EventTarget;
+    const at = (o: Partial<KeyContext> = {}): KeyContext => ({ mode: "bench", handsBusy: false, target: null, handled: false, ...o });
+    it("Enter pours at the bench and never while walking", () => {
+      expect(benchOwnsKey("add", at())).toBe(true);
+      expect(benchOwnsKey("add", at({ mode: "walk" }))).toBe(false);
+      expect(benchOwnsKey("add", at({ target: inside("summary") }))).toBe(false);
+    });
+    it("Escape that closed a card goes no further; otherwise it puts the reagent down, walking or not", () => {
+      expect(benchOwnsKey("dismiss", at({ handled: true }))).toBe(false);
+      expect(benchOwnsKey("dismiss", at())).toBe(true);
+      expect(benchOwnsKey("dismiss", at({ mode: "walk" }))).toBe(true);
+    });
+    it("the other keys keep their rules", () => {
+      for (const k of ["inventory", "inspect", "turn-left", "turn-right", "undo"] as const) {
+        expect(benchOwnsKey(k, at())).toBe(true);
+        expect(benchOwnsKey(k, at({ mode: "walk", handled: true }))).toBe(true);
+        expect(benchOwnsKey(k, at({ handsBusy: true }))).toBe(false);
+        expect(benchOwnsKey(k, at({ target: inside("textarea") }))).toBe(false);
+      }
+      expect(benchOwnsKey("undo", at({ target: inside("select") }))).toBe(true); // a list has no undo of its own
+      expect(benchOwnsKey("add", at({ target: inside("select") }))).toBe(false);
+    });
   });
   it("leaves the browser its own shortcuts", () => {
     expect(press("z", { ctrlKey: true })).toBe("undo");

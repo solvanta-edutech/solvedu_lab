@@ -755,9 +755,58 @@ def t20_blur_mid_pour(L):
     return f"{cut['pending']:.3f} mL on its way stayed in the beaker, which went home"
 
 
+def t21_enter_while_walking(L):
+    """Enter pours at the bench, and does nothing while walking."""
+    L.kit("beaker250")
+    L.js("__edu.select('water')")
+    need(L.poll(lambda: L.js("__lab.selectedId") == "water", 5), "water not selected")
+    pours = "__edu.recorder.events.filter(e=>e.type==='pour').length"
+    L.js("document.activeElement&&document.activeElement.blur()")
+    L.js("__lab.setMode('walk')"); L.frames(3)
+    need(L.js("__t.walk()")["mode"] == "walk", "not walking")
+    n, v0 = L.js(pours), L.vol()
+    for _ in range(3):
+        L.page.keyboard.press("Enter"); L.frames(3)
+    time.sleep(2)
+    check(L.vol() == v0 and L.js(pours) == n, f"Enter poured while walking ({v0} -> {L.vol()} mL)")
+    check(L.js("__lab.selectedId") == "water", "walking lost the selected reagent")
+    L.js("__lab.setMode('bench')"); L.frames(3); L.settle_cam()
+    L.page.keyboard.press("Enter")
+    check(L.poll(lambda: L.vol() > v0 + 1, 20), "Enter no longer pours at the bench")
+    return f"nothing poured while walking; +{L.vol() - v0:.0f} mL back at the bench"
+
+
+def t22_escape_closes_one_thing(L):
+    """Escape closes the card in front and leaves the selected reagent; with nothing open it puts the reagent down."""
+    L.kit("beaker250")
+    L.js("__edu.select('water')")
+    sel = lambda: L.js("__lab.selectedId")
+    need(L.poll(lambda: sel() == "water", 5), "water not selected")
+    blur = lambda: L.js("document.activeElement&&document.activeElement.blur()")
+    esc = lambda: (L.page.keyboard.press("Escape"), L.frames(3))
+    L.js("document.querySelector('#dock [data-open=\"safety\"]').click()"); L.frames(2); blur()
+    need(not L.js("document.getElementById('panel').hidden"), "the card did not open")
+    esc()
+    check(L.js("document.getElementById('panel').hidden"), "Escape did not close the card")
+    check(sel() == "water", "closing a card cleared the selected reagent")
+    L.page.keyboard.press("i"); L.frames(2); blur()
+    need(not L.js("document.getElementById('inventory').hidden"), "the drawer did not open")
+    esc()
+    check(L.js("document.getElementById('inventory').hidden"), "Escape did not close the drawer")
+    check(sel() == "water", "closing the drawer cleared the selected reagent")
+    L.js("__lab.onWorldPick('stock','hcl')"); L.frames(2); blur()
+    need(not L.js("document.getElementById('hud-card').hidden"), "the info card did not open")
+    esc()
+    check(L.js("document.getElementById('hud-card').hidden"), "Escape did not close the info card")
+    check(sel() == "water", "closing the info card cleared the selected reagent")
+    esc()
+    check(not sel(), "Escape with nothing open no longer puts the reagent down")
+    return "card, drawer and info card closed one at a time; reagent put down last"
+
+
 TESTS = [t01_empty_drag_orbits, t02_beaker_drag, t03_bottle_pour, t04_hotplate_slide, t05_marker_and_splint, t06_held_pour_and_wheel, t07_wheel_zoom,
          t08_burette_tap, t09_click_selects_bottle, t10_touch_second_finger_empty, t11_touch_second_finger_on_bottle, t12_touchcancel_past_edge,
-         t13_touchcancel_bottle, t14_blur_while_holding, t15_blur_while_tap_held, t16_touch_pinch_and_orbit, t17_walk_mode, t18_keys_and_mode_while_holding, t19_release_over_header, t20_blur_mid_pour]
+         t13_touchcancel_bottle, t14_blur_while_holding, t15_blur_while_tap_held, t16_touch_pinch_and_orbit, t17_walk_mode, t18_keys_and_mode_while_holding, t19_release_over_header, t20_blur_mid_pour, t21_enter_while_walking, t22_escape_closes_one_thing]
 TOUCH = {10, 11, 12, 13, 16, 17}
 
 
@@ -799,11 +848,11 @@ def main():
                 lab.close()
             report(num, name, status, detail, time.time() - t)
         browser.close()
-    if not ONLY or 21 in ONLY:
+    if not ONLY or 23 in ONLY:
         if results:
-            report(21, "no_page_errors", "FAIL" if errors else "PASS", "; ".join(errors)[:600] or f"none in {len(results)} tests", 0)
+            report(23, "no_page_errors", "FAIL" if errors else "PASS", "; ".join(errors)[:600] or f"none in {len(results)} tests", 0)
         else:
-            report(21, "no_page_errors", "SKIP", "no other test ran", 0)
+            report(23, "no_page_errors", "SKIP", "no other test ran", 0)
     n = save()
     print(f"{n['PASS']} passed, {n['FAIL']} failed, {n['SKIP']} skipped in {time.time() - t0:.0f} s -> {OUT}")
     sys.exit(1 if n["FAIL"] else 0)

@@ -128,7 +128,9 @@ export class InventoryDrawer {
       this.close();
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && this.isOpen) this.close();
+      if (e.key !== "Escape" || !this.isOpen) return;
+      this.close();
+      e.preventDefault(); // used up here: the bench must not also put down the reagent
     });
     this.render();
   }

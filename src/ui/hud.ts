@@ -120,6 +120,14 @@ export class Hud {
     c.hidden = false;
   }
 
+  /** Close the info card if it is open; true if it was. */
+  closeCard(): boolean {
+    const c = $("#hud-card", this.el);
+    if (c.hidden) return false;
+    this.hideCard();
+    return true;
+  }
+
   hideCard() {
     $("#hud-card", this.el).hidden = true;
   }

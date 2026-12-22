@@ -37,6 +37,28 @@ export const isWriting = (target: EventTarget | null): boolean =>
 /** Enter already works the control in focus (a button, a link, a fold-out heading). */
 export const isPressable = (target: EventTarget | null): boolean => within(target, "button, summary, a[href]");
 
+/** What the lab is doing when a key is pressed. */
+export interface KeyContext {
+  mode: "bench" | "walk";
+  /** The hand is on something: a held glass, an open tap. */
+  handsBusy: boolean;
+  target: EventTarget | null;
+  /** Something in front of the bench (a card, the drawer) has already used this key press. */
+  handled: boolean;
+}
+
+/**
+ * Whether a key press belongs to the bench. Whatever is in front of the learner comes first: the hand,
+ * a form control, a card; then walking, where nothing may be poured. The bench gets what is left.
+ */
+export function benchOwnsKey(intent: KeyIntent, at: KeyContext): boolean {
+  if (at.handsBusy) return false;
+  if (intent === "undo" ? isWriting(at.target) : isTyping(at.target)) return false;
+  if (intent === "add") return at.mode === "bench" && !isPressable(at.target);
+  if (intent === "dismiss") return !at.handled;
+  return true;
+}
+
 export function keyIntent(e: KeyPress): KeyIntent | null {
   const key = e.key.toLowerCase();
   // Some keyboards need AltGr (seen as Ctrl + Alt) to type a bracket.
