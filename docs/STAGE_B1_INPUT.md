@@ -79,7 +79,7 @@ browser event ─► PointerSample ─► GestureController ─► Gesture (from
 | Enter poured the selected reagent while walking | Yes | `tests/gestures.test.ts`; browser test 21 |
 | Escape on a card, the drawer or an info card also cleared the selected reagent | Yes | `tests/gestures.test.ts`; browser test 22 |
 
-`benchOwnsKey` in `src/input/keys.ts` decides whether a key reaches the bench. Whatever uses Escape first marks the event as used. Escape now also closes the info card, which it did not do before.
+`benchOwnsKey` in `src/input/keys.ts` decides whether a key reaches the bench. Whatever uses Escape first marks the event as used. Escape now also closes the info card, which it did not do before. A pour button left in focus does not answer Enter while walking, and loses the focus when the learner stands up. Escape closes the enlarged label wherever the focus is, and still clears a search box.
 
 Left for later, because they are not about who owns a press: a beaker lifted off a hot plate goes on heating in the hand; if the receiving glass cracks, the drawn stream runs on until the pointer moves (nothing is lost).
 

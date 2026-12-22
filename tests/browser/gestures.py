@@ -773,7 +773,19 @@ def t21_enter_while_walking(L):
     L.js("__lab.setMode('bench')"); L.frames(3); L.settle_cam()
     L.page.keyboard.press("Enter")
     check(L.poll(lambda: L.vol() > v0 + 1, 20), "Enter no longer pours at the bench")
-    return f"nothing poured while walking; +{L.vol() - v0:.0f} mL back at the bench"
+    v1 = L.vol()
+    # The Add button on the context bar stays in view while walking, and keeps the focus after a click.
+    add = "[...document.querySelectorAll('#ctx-actions button')].find(b=>b.textContent.trim()==='Add')"
+    L.poll(lambda: not L.js("!!__lab.busy"), 15)
+    L.js("__edu.select('water')"); need(L.poll(lambda: L.js(f"!!{add}"), 5), "no Add button")
+    L.js(f"{add}.focus()"); L.page.keyboard.press("q"); L.frames(3)
+    need(L.js("__t.walk()")["mode"] == "walk", "Q did not stand up")
+    for how in ("left in focus", "focused again"):
+        L.page.keyboard.press("Enter"); L.page.keyboard.press("Space") if how == "left in focus" else None
+        L.frames(3); L.js(f"{add}&&{add}.focus()")
+    L.page.keyboard.press("Enter"); time.sleep(2)
+    check(L.vol() == v1, f"the Add button poured from Enter while walking ({v1} -> {L.vol()} mL)")
+    return f"nothing poured while walking, by key or by the button in focus; +{v1 - v0:.0f} mL at the bench"
 
 
 def t22_escape_closes_one_thing(L):
@@ -799,9 +811,25 @@ def t22_escape_closes_one_thing(L):
     esc()
     check(L.js("document.getElementById('hud-card').hidden"), "Escape did not close the info card")
     check(sel() == "water", "closing the info card cleared the selected reagent")
+    # The enlarged label, with the focus moved off it by a click on the picture.
+    L.js("__edu.select('hcl')"); need(L.poll(lambda: sel() == "hcl", 5), "acid not selected")
+    L.js("document.querySelector('#dock [data-open=\"reagent\"]').click()"); L.frames(2)
+    need(L.poll(lambda: L.js("!!document.querySelector('#panel .label-img')"), 5), "no label in the reagent card")
+    L.js("document.querySelector('#panel .label-img').click()"); blur(); L.frames(2)
+    box = "(b=>!!b&&!b.hasAttribute('hidden'))(document.getElementById('lightbox'))"
+    need(L.js(box), "the label did not enlarge")
     esc()
+    check(not L.js(box), "Escape did not close the enlarged label")
+    check(not L.js("document.getElementById('panel').hidden"), "Escape closed the card behind the label too")
+    esc()
+    check(L.js("document.getElementById('panel').hidden") and sel() == "hcl", "closing the card cleared the selected reagent")
+    # Escape in the drawer's search box still clears the search.
+    L.page.keyboard.press("i"); L.page.click("#inv-q"); L.page.keyboard.type("acid"); esc()
+    check(L.js("document.getElementById('inventory').hidden") and L.js("document.getElementById('inv-q').value") == "", "Escape left the old search in the drawer")
+    check(sel() == "hcl", "Escape in the search box cleared the selected reagent")
+    blur(); esc()
     check(not sel(), "Escape with nothing open no longer puts the reagent down")
-    return "card, drawer and info card closed one at a time; reagent put down last"
+    return "card, drawer, info card and enlarged label closed one at a time; reagent put down last"
 
 
 TESTS = [t01_empty_drag_orbits, t02_beaker_drag, t03_bottle_pour, t04_hotplate_slide, t05_marker_and_splint, t06_held_pour_and_wheel, t07_wheel_zoom,

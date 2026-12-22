@@ -5,6 +5,7 @@
  * records and `apparatus.json`. Collection, selection and return are delegated to the same
  * functions the 3D bench already uses, so the drawer cannot drift from the simulation.
  */
+import { isTyping } from "../input/keys";
 import type { Item } from "../engine/types";
 import type { Apparatus } from "../scene/world";
 import { recordFor } from "../data/inventory";
@@ -130,7 +131,8 @@ export class InventoryDrawer {
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || !this.isOpen) return;
       this.close();
-      e.preventDefault(); // used up here: the bench must not also put down the reagent
+      // Used up here: the bench must not also put down the reagent. (In a search box, Escape also clears the text.)
+      if (!isTyping(e.target)) e.preventDefault();
     });
     this.render();
   }

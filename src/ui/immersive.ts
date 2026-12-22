@@ -5,6 +5,8 @@
  * button in the dock. The guided practical sits in its own small card that
  * collapses to the current step, and each new observation shows briefly as a toast.
  */
+import { isTyping } from "../input/keys";
+
 export type CardKey =
   | "safety"
   | "reagent"
@@ -40,7 +42,8 @@ export class Immersive {
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || !this.current) return;
       this.close();
-      e.preventDefault(); // used up here: the bench must not also put down the reagent
+      // Used up here: the bench must not also put down the reagent. (In a search box, Escape also clears the text.)
+      if (!isTyping(e.target)) e.preventDefault();
     });
     this.watchObservations();
     this.setupFullscreen();

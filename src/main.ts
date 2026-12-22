@@ -2668,7 +2668,10 @@ hud.setWorkstation(scene.benches.activeDef.name, scene.benches.activeDef.detail)
 hud.onTidy = () => scene.tidy(false);
 scene.onPlace = (room, mode) => {
   document.body.classList.toggle("walking", mode === "walk");
-  if (mode === "walk") ui.close();
+  if (mode === "walk") {
+    ui.close();
+    pourButton(document.activeElement)?.blur(); // or the next Enter or Space would press it from across the room
+  }
   const name = ROOMS.find((r) => r.id === room)?.name ?? "Corridor";
   hud.setPlace(mode === "bench" ? scene.benches.activeDef.name : name, mode === "walk");
   const walk = $("lb-walk");
@@ -2790,8 +2793,11 @@ applySettings();
 /* What the keys do at the bench. While the learner's hand is on something (a held glass, an open tap)
  * the keys wait: a second input must not add, undo or turn anything under it. The scene handles the
  * keys that act on what is in view (E, F and Q). */
+const pourButton = (el: EventTarget | null) => (el as HTMLElement | null)?.closest?.<HTMLElement>("#add, #ctx-actions .primary") ?? null;
 window.addEventListener("keydown", (e) => {
   const intent = keyIntent(e);
+  // A pour button still in focus would answer Enter by itself, wherever the learner is.
+  if (intent === "add" && scene.mode === "walk" && pourButton(e.target)) e.preventDefault();
   if (!intent || !benchOwnsKey(intent, { mode: scene.mode, handsBusy: scene.gestures.handsBusy, target: e.target, handled: e.defaultPrevented })) return;
   switch (intent) {
     case "inventory":

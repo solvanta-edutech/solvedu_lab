@@ -288,11 +288,12 @@ function openLightbox(src: string, alt: string) {
     document.body.appendChild(box);
     const close = () => box!.setAttribute("hidden", "");
     box.querySelector(".lb-close")!.addEventListener("click", close);
-    box.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
+    // Heard before anything else, wherever the focus is: the enlarged label covers the whole lab.
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || box!.hasAttribute("hidden")) return;
       close();
       e.stopPropagation(); // it closes the enlarged label only, not the card behind it or the bench's selection
-    });
+    }, { capture: true });
     box.querySelector(".lb-zoom")!.addEventListener("click", (e) => {
       const b = e.currentTarget as HTMLButtonElement;
       const full = b.getAttribute("aria-pressed") !== "true";
