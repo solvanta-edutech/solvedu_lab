@@ -8,3 +8,6 @@ chemicals/tools/__pycache__/
 
 # Built web lab, copied in by app/tool/sync_web.sh
 app/assets/web/
+tests/browser/*.json
+tests/browser/*.png
+__pycache__/
