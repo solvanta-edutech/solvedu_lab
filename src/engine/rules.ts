@@ -2,11 +2,11 @@
 // When two substances meet, classifyPair() decides what the lab may say:
 //   covered      — an explicit experiment (reactions.json) or a known no-reaction pair: silent,
 //                  the reaction itself will speak (or not) on the next tick.
-//   no_reaction   — a verified general rule says nothing happens: a result in itself, stated
+//   no_reaction   — a general rule says nothing happens: a result in itself, stated
 //                  with its reason ("No reaction: …").
-//   predicts      — a verified general rule says the substances WOULD react, but this bench has
+//   predicts      — a general rule says the substances WOULD react, but this bench has
 //                  no coded experiment for it: name the rule, then refuse to fake the result.
-//   not_simulated — nothing covers the pair: the plain "no verified data" warning.
+//   not_simulated — nothing covers the pair: the plain "no modelled data" warning.
 // Rules never invent quantities, colours or rates — only what rules.json states.
 // Pure module: it classifies pairs; chemistry.ts decides how to note the verdict.
 
@@ -53,11 +53,11 @@ function equilibriumPair(a: Species, b: Species, data: ReactionData): boolean {
 }
 
 /**
- * Classify the pair (a, b) against the verified experiments first, then the general rules
+ * Classify the pair (a, b) against the modelled experiments first, then the general rules
  * in rules.json, and fall back to `not_simulated` when nothing covers it. Never invents.
  */
 export function classifyPair(a: Species, b: Species, data: ReactionData, rules: RulesData = rulesData): PairVerdict {
-  // 1. Verified experiments and known no-reaction pairs win over any general rule.
+  // 1. Modelled experiments and known no-reaction pairs win over any general rule.
   if (equilibriumPair(a, b, data)) return { kind: "covered" };
   if (data.reactions.some((r) => a in r.reactants && b in r.reactants)) return { kind: "covered" };
   if (data.noReaction.some(([x, y]) => (x === a && y === b) || (x === b && y === a))) return { kind: "covered" };

@@ -28,7 +28,7 @@
           {
             "type": "added",
             "ruleId": "action.add",
-            "why": "Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies."
+            "why": "Mixing puts the reagents in the same vessel, so every modelled reaction in reactions.json and every rule in rules.json that matches now applies."
           },
           {
             "type": "reaction",
@@ -70,7 +70,7 @@
           {
             "type": "added",
             "ruleId": "action.add",
-            "why": "Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies."
+            "why": "Mixing puts the reagents in the same vessel, so every modelled reaction in reactions.json and every rule in rules.json that matches now applies."
           },
           {
             "type": "no_reaction",
@@ -107,17 +107,17 @@
           {
             "type": "added",
             "ruleId": "action.add",
-            "why": "Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies."
+            "why": "Mixing puts the reagents in the same vessel, so every modelled reaction in reactions.json and every rule in rules.json that matches now applies."
           },
           {
             "type": "predicted",
             "ruleId": "activity-above",
-            "why": "Standard school activity (reactivity) series. EduLabs lists only the entries its own reagents need: Mg(s) is the one elemental metal on the bench, and the iron/copper/manganese salts are the ions it can meet. EduLabs has no verified experiment for this pair, so it shows no result."
+            "why": "Standard school activity (reactivity) series. EduLabs lists only the entries its own reagents need: Mg(s) is the one elemental metal on the bench, and the iron/copper/manganese salts are the ions it can meet. EduLabs has no modelled experiment for this pair, so it shows no result."
           },
           {
             "type": "predicted",
             "ruleId": "mg-nh4",
-            "why": "Ammonium salts are acidic (pH ~5); magnesium sits above (H) in the activity series. EduLabs has no verified experiment for this pair, so it shows no result."
+            "why": "Ammonium salts are acidic (pH ~5); magnesium sits above (H) in the activity series. EduLabs has no modelled experiment for this pair, so it shows no result."
           }
         ]
       }
@@ -144,12 +144,12 @@
           {
             "type": "added",
             "ruleId": "action.add",
-            "why": "Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies."
+            "why": "Mixing puts the reagents in the same vessel, so every modelled reaction in reactions.json and every rule in rules.json that matches now applies."
           },
           {
             "type": "not_simulated",
             "ruleId": "not-simulated",
-            "why": "EduLabs only states outcomes its verified data covers. Nothing in reactions.json or rules.json matches this pair, and the lab never invents a result."
+            "why": "EduLabs only states outcomes its modelled data covers. Nothing in reactions.json or rules.json matches this pair, and the lab never invents a result."
           }
         ]
       }
@@ -311,12 +311,12 @@
           {
             "type": "added",
             "ruleId": "action.add",
-            "why": "Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies."
+            "why": "Mixing puts the reagents in the same vessel, so every modelled reaction in reactions.json and every rule in rules.json that matches now applies."
           },
           {
             "type": "unsupported",
             "ruleId": "model.unmodelled",
-            "why": "This substance is outside EduLabs's verified model set, so its reactions and pH are withheld rather than guessed."
+            "why": "This substance is outside the set of substances EduLabs models, so its reactions and pH are withheld rather than guessed."
           }
         ]
       }

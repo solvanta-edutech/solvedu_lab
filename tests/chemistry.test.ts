@@ -85,7 +85,7 @@ describe("chemistry engine", () => {
     expect(v.volumeMl).toBe(20);
   });
 
-  it("says so when a combination has no verified data", () => {
+  it("says so when a combination has no modelled data", () => {
     const v = createVessel();
     const mystery: Item = {
       id: "x",
@@ -98,7 +98,7 @@ describe("chemistry engine", () => {
     };
     addItem(v, item("hcl"), data, 0);
     addItem(v, mystery, data, 0);
-    expect(v.observations.some((o) => o.kind === "warning" && /no verified data/.test(o.text))).toBe(true);
+    expect(v.observations.some((o) => o.kind === "warning" && /no modelled data/.test(o.text))).toBe(true);
   });
 });
 
@@ -208,7 +208,7 @@ describe("Batch 2 redox set (stockroom)", () => {
     expect(v.unmodelled).toEqual(["Oxalic acid 0.05 M"]);
     expect(v.observations.some((o) => o.kind === "warning" && /does not model Oxalic acid 0.05 M/.test(o.text))).toBe(true);
     // No invented chemistry: no pair warnings are raised for the unmodelled pour itself.
-    expect(v.observations.filter((o) => /no verified data/.test(o.text))).toHaveLength(0);
+    expect(v.observations.filter((o) => /no modelled data/.test(o.text))).toHaveLength(0);
   });
 
   it("colours permanganate purple, then pale pink when very dilute", () => {
@@ -239,10 +239,10 @@ describe("Batch 2 redox set (stockroom)", () => {
     addItem(v, item("h2so4b"), data, 0);
     addItem(v, item("ki"), data, 1);
     expect(v.observations.some((o) => /K\+ with/.test(o.text))).toBe(false);
-    expect(v.observations.some((o) => /no verified data/.test(o.text))).toBe(false); // I- + H+: known no-reaction
+    expect(v.observations.some((o) => /no modelled data/.test(o.text))).toBe(false); // I- + H+: known no-reaction
     // Cu2+ + I- really reacts (CuI + I2) but is not coded yet, so the engine says so.
     addItem(v, item("cuso4"), data, 2);
-    expect(v.observations.some((o) => /no verified data for Cu2\+ with I-/.test(o.text))).toBe(true);
+    expect(v.observations.some((o) => /no modelled data for Cu2\+ with I-/.test(o.text))).toBe(true);
   });
 });
 

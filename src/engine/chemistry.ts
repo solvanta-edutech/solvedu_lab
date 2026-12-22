@@ -203,13 +203,13 @@ function warnIfUnsupported(v: Vessel, item: Item, before: Species[], data: React
           params: { a, b },
         });
       } else if (verdict.kind === "predicts") {
-        note(v, t, `${verdict.reason} EduLabs has no verified experiment for this combination yet, so no result is shown.`, "warning", {
+        note(v, t, `${verdict.reason} EduLabs has no modelled experiment for this combination yet, so no result is shown.`, "warning", {
           type: "predicted",
           ruleId: verdict.ruleId,
           params: { a, b },
         });
       } else if (verdict.kind === "not_simulated") {
-        note(v, t, `EduLabs has no verified data for ${a} with ${b} yet, so no result is shown.`, "warning", {
+        note(v, t, `EduLabs has no modelled data for ${a} with ${b} yet, so no result is shown.`, "warning", {
           type: "not_simulated",
           ruleId: "not-simulated",
           params: { a, b },

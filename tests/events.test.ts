@@ -53,7 +53,7 @@ describe("explain() turns a typed event into plain English", () => {
   it("a prediction cites the rule and refuses to fake a result", () => {
     const why = explain(ev("predicted", "activity-above"));
     expect(why).toContain(ruleBasis("activity-above")!);
-    expect(why).toContain("no verified experiment");
+    expect(why).toContain("no modelled experiment");
   });
 
   it("the uncovered fallback explains the model boundary", () => {

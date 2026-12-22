@@ -24,7 +24,7 @@ export interface Item {
   /** Where the bottle sits: lower or upper shelf tier, on the bench, or in the stockroom (fetched when picked). */
   shelf?: "lower" | "upper" | "bench" | "stock";
   /**
-   * False when the engine has no verified model of this substance yet (e.g. a weak acid or a redox
+   * False when the engine has no model of this substance yet (e.g. a weak acid or a redox
    * reagent before its reactions are added). Its label and handling still work; the pH reading is
    * withheld rather than shown wrongly.
    */
@@ -113,11 +113,11 @@ export type EventType =
   | "centrifuged"
   | "separated"
   | "distilled"
-  | "reaction" // a verified experiment from reactions.json fired
+  | "reaction" // a modelled experiment from reactions.json fired
   | "observation" // a modelled phenomenon (boiling, fizzing, …)
   | "measured" // a gas/branch test result
   | "no_reaction" // a general rule concluded that nothing happens
-  | "predicted" // a rule predicts a reaction, but no verified experiment exists
+  | "predicted" // a rule predicts a reaction, but no modelled experiment exists
   | "not_simulated" // nothing covers this pair: never invent a result
   | "unsupported" // a substance outside the engine's modelled set
   | "indicator"
