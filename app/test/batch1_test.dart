@@ -192,7 +192,7 @@ void main() {
       expect(pH(v).isNaN, isTrue);
       expect(v.unmodelled, ['Oxalic acid 0.05 M']);
       expect(v.observations.any((o) => o.kind == ObsKind.warning && o.text.contains('does not model Oxalic acid 0.05 M')), isTrue);
-      expect(v.observations.where((o) => o.text.contains('no verified data')), isEmpty);
+      expect(v.observations.where((o) => o.text.contains('no modelled data')), isEmpty);
       // Undo keeps the flag with the copy.
       expect(v.copy().unmodelled, ['Oxalic acid 0.05 M']);
     });
@@ -217,10 +217,10 @@ void main() {
       addItem(v, item('h2so4b'), 0);
       addItem(v, item('ki'), 1);
       expect(v.observations.any((o) => o.text.contains('K+ with')), isFalse);
-      expect(v.observations.any((o) => o.text.contains('no verified data')), isFalse); // I- + H+: no reaction
+      expect(v.observations.any((o) => o.text.contains('no modelled data')), isFalse); // I- + H+: no reaction
       // Cu2+ + I- really reacts (CuI + I2) but is not coded yet, so the engine says so.
       addItem(v, item('cuso4'), 2);
-      expect(v.observations.any((o) => o.text.contains('no verified data for Cu2+ with I-')), isTrue);
+      expect(v.observations.any((o) => o.text.contains('no modelled data for Cu2+ with I-')), isTrue);
     });
   });
 

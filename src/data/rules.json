@@ -51,7 +51,7 @@
     { "id": "oh-nh4", "pair": ["OH-", "NH4+"], "outcome": "predicts", "reason": "ammonium ions react with alkali to release ammonia.", "_basis": "NH4+ + OH- -> NH3 + H2O; warming drives the ammonia off (classic test)." },
     { "id": "mno4-s2o3", "pair": ["MnO4-", "S2O3^2-"], "outcome": "predicts", "reason": "permanganate oxidises thiosulphate: the purple colour would fade.", "_basis": "Classic redox: permanganate is reduced to colourless Mn2+ while oxidising thiosulphate to sulphate." },
     { "id": "i-fe3", "pair": ["I-", "Fe3+"], "outcome": "predicts", "reason": "iron(III) oxidises iodide to iodine: the solution would turn brown.", "_basis": "2Fe3+ + 2I- -> 2Fe2+ + I2; E(Fe3+/Fe2+) = +0.77 V > E(I2/I-) = +0.54 V." },
-    { "id": "mg-mno4", "pair": ["Mg(s)", "MnO4-"], "outcome": "predicts", "reason": "permanganate would oxidise magnesium metal.", "_basis": "Permanganate is a strong oxidant; magnesium a strong reductant — the bench has no verified run of this." },
+    { "id": "mg-mno4", "pair": ["Mg(s)", "MnO4-"], "outcome": "predicts", "reason": "permanganate would oxidise magnesium metal.", "_basis": "Permanganate is a strong oxidant; magnesium a strong reductant — the bench has no recorded modelled run of this." },
     { "id": "mg-i2", "pair": ["Mg(s)", "I2(aq)"], "outcome": "predicts", "reason": "iodine would oxidise magnesium metal to magnesium ions.", "_basis": "Halogen + metal: 2e transfer to I2; not coded as an experiment here." },
     { "id": "mg-nh4", "pair": ["Mg(s)", "NH4+"], "outcome": "predicts", "reason": "acidic ammonium ions would react slowly with magnesium, releasing ammonia.", "_basis": "Ammonium salts are acidic (pH ~5); magnesium sits above (H) in the activity series." }
   ]

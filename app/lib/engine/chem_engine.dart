@@ -487,7 +487,7 @@ void _warnIfUnsupported(
       } else if (verdict.kind == 'predicts') {
         v.note(
             t,
-            '${verdict.reason} EduLabs has no verified experiment for this '
+            '${verdict.reason} EduLabs has no modelled experiment for this '
                 'combination yet, so no result is shown.',
             kind: ObsKind.warning,
             type: 'predicted',
@@ -496,7 +496,7 @@ void _warnIfUnsupported(
       } else if (verdict.kind == 'not_simulated') {
         v.note(
             t,
-            'EduLabs has no verified data for $a with $b yet, so no result '
+            'EduLabs has no modelled data for $a with $b yet, so no result '
                 'is shown.',
             kind: ObsKind.warning,
             type: 'not_simulated',

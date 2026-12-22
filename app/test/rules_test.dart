@@ -1,6 +1,6 @@
 // Stage 5 (Dart mirror): data-driven general rules — classifyPair() must decide
 // every reachable pair from verified data (labData + rules.json) and fall back to
-// not_simulated — the plain "no verified data" warning — when nothing covers it.
+// not_simulated — the plain "no modelled data" warning — when nothing covers it.
 // Exact counterpart of tests/rules.test.ts, including the shared fixture
 // fixtures/scenarios/rules.json, so both engines must agree on the notes they raise.
 //
@@ -166,7 +166,7 @@ void main() {
   });
 
   group('every reachable pair gets exactly one honest verdict', () {
-    // The five deliberate gaps: real chemistry, no verified experiment in this lab,
+    // The five deliberate gaps: real chemistry, no modelled experiment in this lab,
     // and no simple school rule that states the outcome without inventing details.
     const knownGaps = <String>{
       'Cu2+|I-',
@@ -224,7 +224,7 @@ void main() {
       expect(v.observations.every(
               (o) => o.kind != ObsKind.warning || !o.text.startsWith('No reaction:')),
           isTrue);
-      expect(hasNote(v, 'no verified data'), isFalse);
+      expect(hasNote(v, 'no modelled data'), isFalse);
     });
 
     test('a rule prediction warns and refuses to fake the result', () {
@@ -235,9 +235,9 @@ void main() {
       expect(hasNote(v, 'The activity series says Mg is more reactive than Fe'), isTrue);
       expect(
           hasNote(v,
-              'EduLabs has no verified experiment for this combination yet, so no result is shown.'),
+              'EduLabs has no modelled experiment for this combination yet, so no result is shown.'),
           isTrue);
-      expect(hasNote(v, 'no verified data'), isFalse);
+      expect(hasNote(v, 'no modelled data'), isFalse);
       // Nothing happened chemically: the rules changed no state.
       expect(v.species['Mg(s)'], 0.004);
       expect(v.species['Fe2+'], 0.001);
@@ -249,7 +249,7 @@ void main() {
       v.species['I-'] = 0.005;
       addItem(v, item('cuso4'), 0);
       expect(
-          hasNote(v, 'EduLabs has no verified data for Cu2+ with I- yet, so no result is shown.'),
+          hasNote(v, 'EduLabs has no modelled data for Cu2+ with I- yet, so no result is shown.'),
           isTrue);
       expect(hasNote(v, 'No reaction:'), isFalse);
     });
@@ -260,7 +260,7 @@ void main() {
       a.species['H+'] = 0.01;
       addItem(a, item('ki'), 0); // H+ + I- is a known no-reaction pair
       expect(hasNote(a, 'No reaction:'), isFalse);
-      expect(hasNote(a, 'no verified data'), isFalse);
+      expect(hasNote(a, 'no modelled data'), isFalse);
 
       final b = Vessel();
       b.volumeMl = 50;
@@ -268,7 +268,7 @@ void main() {
       b.species['Cl-'] = 0.01;
       addItem(b, item('cacl2'), 0); // expands to spectator ions only
       expect(hasNote(b, 'No reaction:'), isFalse);
-      expect(hasNote(b, 'no verified data'), isFalse);
+      expect(hasNote(b, 'no modelled data'), isFalse);
     });
   });
 

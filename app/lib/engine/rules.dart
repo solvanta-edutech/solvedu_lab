@@ -428,7 +428,7 @@ const String rulesJson = r'''
    ],
    "outcome": "predicts",
    "reason": "permanganate would oxidise magnesium metal.",
-   "_basis": "Permanganate is a strong oxidant; magnesium a strong reductant — the bench has no verified run of this."
+   "_basis": "Permanganate is a strong oxidant; magnesium a strong reductant — the bench has no recorded modelled run of this."
   },
   {
    "id": "mg-i2",

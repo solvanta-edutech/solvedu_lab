@@ -101,7 +101,7 @@ void main() {
       addItem(v, mystery, 0);
       expect(
           v.observations.any((o) =>
-              o.kind == ObsKind.warning && o.text.contains('no verified data')),
+              o.kind == ObsKind.warning && o.text.contains('no modelled data')),
           isTrue);
     });
 
