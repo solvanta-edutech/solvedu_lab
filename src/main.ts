@@ -3,14 +3,15 @@ import "./lab-shell.css";
 import itemsJson from "./data/items.json";
 import instJson from "./data/instruments.json";
 import dataJson from "./data/reactions.json";
-import { ChemistryBridge, type Outcome } from "./engine/bridge";
+import type { Outcome } from "./engine/bridge";
 import { readings } from "./engine/chemistry";
-import { boilingPointC, getRoom, pressureAtAltitude, setRoom } from "./engine/room";
+import { boilingPointC, getRoom, pressureAtAltitude } from "./engine/room";
+import { differences, LabSession, replay, TICK_S } from "./engine/session";
 import { judgeDisposal, type DisposalVerdict, type Drain } from "./engine/disposal";
 import { EventLog } from "./engine/events";
 import { Recorder } from "./engine/recorder";
 import type { Item, Observation, ReactionData } from "./engine/types";
-import { VesselRegistry, type VesselId, type VesselView } from "./engine/vessels";
+import type { VesselId, VesselView } from "./engine/vessels";
 import { PRACTICALS, stepContext, type TaskFlags } from "./features/practicals";
 import { markTitration } from "./features/marking";
 import { Effects } from "./live/effects";
@@ -44,8 +45,12 @@ const data = dataJson as unknown as ReactionData;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** Stage B3: every vessel in the lab, and the one way to change what is in one (engine/bridge.ts). */
-const registry = new VesselRegistry();
-const bridge = new ChemistryBridge(registry, data, () => t);
+const DEBUG = new URLSearchParams(location.search);
+/** Everything left to chance follows from this one number, which is in the session log. (?debug&seed=N repeats a session.) */
+const SEED = DEBUG.has("debug") && DEBUG.has("seed") ? Number(DEBUG.get("seed")) >>> 0 : (Date.now() >>> 0) % 1_000_000;
+/** The clock, the vessels, the one way into the engine, and the journal of what was done. */
+const session = new LabSession(data, SEED);
+const { registry, bridge } = session;
 /** What is in each vessel now, by id: only to read. Undo and washing put a new object in, so keep a vessel's id, not its object. */
 const vessels = registry.contents;
 const vesselName = (id: VesselId) => registry.name(id);
@@ -79,14 +84,23 @@ const ppe: Record<PPEKey, boolean> = { goggles: false, coat: false, gloves: fals
 let safetySlips = 0;
 let burnerOn = false;
 const green: GreenTally = { liquidMl: 0, portions: 0, drops: 0, wasteMl: 0, wasteSolids: 0 };
-interface UndoStep {
-  id: VesselId;
-  green: GreenTally;
-  vessels: { id: VesselId; vessel: VesselView }[];
+/** What the bench holds besides the contents of its vessels (those are the session's, in session.ts). */
+interface BenchState {
   measuring: MeasuringState;
   titration: ReturnType<TitrationExperiment["saveState"]> | null;
   volFlask: { mixed: boolean; spoiled: boolean };
   boat: { item: Item | null; massG: number };
+}
+const benchState = (): BenchState => ({
+  measuring: instruments.saveState(),
+  titration: titrationExperiment?.saveState() ?? null,
+  volFlask: { mixed: volMixed, spoiled: volSpoiled },
+  boat: { ...boat },
+});
+interface UndoStep extends BenchState {
+  id: VesselId;
+  green: GreenTally;
+  vessels: { id: VesselId; vessel: VesselView }[];
   /** Which run of a practical the readings belong to. */
   epoch: number;
   /** Set where the step also clears the practical's checklist. */
@@ -110,10 +124,7 @@ function snapshot(also: (VesselId | null | undefined)[] = [], withTask = false) 
     id: activeId,
     green: { ...green },
     vessels: ids.map((id) => ({ id, vessel: bridge.copy(id) })),
-    measuring: instruments.saveState(),
-    titration: titrationExperiment?.saveState() ?? null,
-    volFlask: { mixed: volMixed, spoiled: volSpoiled },
-    boat: { ...boat },
+    ...benchState(),
     epoch,
     ...(withTask ? { task: { flags: { ...task.flags }, complete: task.complete, startIdx: task.startIdx } } : {}),
   });
@@ -154,9 +165,9 @@ function sayNotAdded(id: VesselId, r: Outcome<unknown>) {
 function undo() {
   if (scene.busy || !undoStack.length) return;
   // Nothing may go on running into what is being put back.
-  clearInterval(flowTimer);
+  closeTap();
   tapRun = null;
-  if (topUp) clearInterval(topUp.timer);
+  topUp?.stop();
   topUp = null;
   const u = undoStack.pop()!;
   const failed = u.vessels.map((o) => bridge.restore(o.id, o.vessel)).find((r) => !r.ok);
@@ -229,10 +240,9 @@ function resetExperiment() {
     hud.flash("Wait for the current action to finish.");
     return;
   }
-  clearInterval(flowTimer);
-  flowTimer = 0;
+  closeTap();
   if (cylFill) {
-    clearInterval(cylFill.timer);
+    cylFill.stop();
     cylFill = null;
   }
   if (held) putDown();
@@ -339,16 +349,6 @@ function roomC() {
 function roomGoalC() {
   return lab.acSetC ?? labPlace().outsideC;
 }
-/**
- * One sim tick for the room: the air drifts towards its goal (time constant 40 s, much quicker
- * than a real room so a lesson can see it). Standard conditions hold the room at exactly 25 °C.
- */
-function roomTick(dt: number) {
-  const now = roomC();
-  const goal = roomGoalC();
-  if (now === goal) return;
-  setRoom({ tempC: Math.abs(goal - now) < 0.02 ? goal : now + (goal - now) * (1 - Math.exp(-dt / 40)) });
-}
 function renderRoom() {
   const r = getRoom();
   scene.setRoomDisplay({ tempC: r.tempC, kPa: r.kPa, boilC: boilingPointC(), acSetC: lab.acSetC, place: labPlace().name });
@@ -358,9 +358,9 @@ function setLabPlace(id: string, quiet = false) {
   lab.place = p.id;
   if (p.id === "standard") {
     lab.acSetC = null;
-    setRoom({ tempC: 25, kPa: 101.325 });
+    session.setRoom(roomGoalC(), { tempC: 25, kPa: 101.325 });
   } else {
-    setRoom({ kPa: Math.round(pressureAtAltitude(p.m) * 10) / 10 });
+    session.setRoom(roomGoalC(), { kPa: Math.round(pressureAtAltitude(p.m) * 10) / 10 });
   }
   const sel = document.getElementById("set-place") as HTMLSelectElement | null;
   if (sel) sel.value = p.id;
@@ -383,6 +383,7 @@ function stepAircon() {
   }
   const i = AC_STEPS.indexOf(lab.acSetC as (typeof AC_STEPS)[number]);
   lab.acSetC = AC_STEPS[(i + 1) % AC_STEPS.length];
+  session.setRoom(roomGoalC());
   recorder.log(t, "aircon", { setC: lab.acSetC });
   ui.toast(lab.acSetC === null ? `Air conditioner off: the room warms towards ${labPlace().outsideC} °C outside` : `Air conditioner set to ${lab.acSetC} °C`);
   renderRoom();
@@ -657,7 +658,11 @@ recorder.extra = () => ({
   safetySlips,
   green: { ...green },
   practical: task.id ? { id: task.id, complete: task.complete } : null,
+  /** Stage B5: the whole session, to play back, and where the rest of the bench stands now. */
+  session: session.record(),
+  bench: benchState(),
 });
+recorder.tick = () => session.clock.tick;
 
 /** Every action event carries the same lab context, so a teacher can reconstruct a mistake. */
 recorder.context = () => ({
@@ -665,6 +670,9 @@ recorder.context = () => ({
   ppe: { ...ppe },
   safetySlips,
   activeVessel: activeId,
+  roomC: Math.round(roomC() * 10) / 10,
+  roomKPa: getRoom().kPa,
+  vesselC: Math.round(vessel().tempC * 10) / 10,
   volumes: Object.fromEntries(
     registry.ids().map((id) => [id, Math.round(vessels[id].volumeMl * 100) / 100]),
   ),
@@ -1443,7 +1451,7 @@ const instruments = new InstrumentPanel(items, {
   },
   buretteHeadroom: () => vessels.flask.capacityMl - vessels.flask.volumeMl,
   eyeLevel: () => scene.atEyeLevel,
-});
+}, SEED);
 const set = instruments.set;
 phMeter = new PhMeter(set.seed);
 recorder.log(0, "instruments", { seed: set.seed });
@@ -2213,21 +2221,21 @@ wireCameraPresets();
 
 /* ---------- guided HCl/NaOH titration (real flask + real burette readings) ---------- */
 /** Fast-forward the simulation for the 30 s end-point hold. Chemistry is still stepped. */
+/** One tick of the simulation, lived through or skipped. */
+function simulateTick() {
+  applyHeat();
+  session.tick();
+  t = session.clock.t;
+  for (const id of registry.ids()) eventLog(id).capture(vessels[id], session.clock.tick);
+}
+
 function advanceSimulation(seconds: number): boolean {
   if (scene.busy) {
     ui.toast("Wait for the current pour or run to finish before fast-forwarding.", "warning");
     return false;
   }
-  const steps = Math.max(1, Math.round(seconds / SIM_DT));
-  for (let i = 0; i < steps; i++) {
-    t += SIM_DT;
-    applyHeat();
-    roomTick(SIM_DT);
-    for (const id of registry.ids()) {
-      bridge.step(id, SIM_DT);
-      eventLog(id).capture(vessels[id], Math.round(t / SIM_DT));
-    }
-  }
+  const steps = Math.max(1, Math.round(seconds / TICK_S));
+  for (let i = 0; i < steps; i++) simulateTick();
   ui.toast(`Waited ${seconds} s. The solution was left to stand.`);
   return true;
 }
@@ -2424,8 +2432,9 @@ type Held =
 let held: Held | null = null;
 const toolName = (id: string) => (id.startsWith("pipette") ? `${id.slice(7)} cm³ pipette` : `${id.slice(3)} cm³ measuring cylinder`);
 const itemOf = (id: string | null) => (id ? items.find((i) => i.id === id) : undefined);
-let cylFill: { item: Item; t0: number; ml: number; timer: number } | null = null;
-let flowTimer = 0;
+let cylFill: { item: Item; ml: number; stop: () => void } | null = null;
+/** Closes the burette tap if it is held open. */
+let closeTap: () => void = () => {};
 
 function putDown() {
   if (held) {
@@ -2486,7 +2495,7 @@ const BOAT_G = 1.85; // mass of the empty weighing boat
 const boat: { item: Item | null; massG: number } = { item: null, massG: 0 };
 let volMixed = false;
 let volSpoiled = false;
-let topUp: { timer: number; water: Item } | null = null;
+let topUp: { stop: () => void; water: Item } | null = null;
 const molarMass = (item: Item) => recordFor(item)?.molecular_weight ?? 0;
 const balanceText = () => {
   const r = set.balance.reading(BOAT_G + boat.massG);
@@ -2713,7 +2722,7 @@ function stationTap(id: "balance" | "volflask"): boolean {
       if (boat.item && boat.item.id !== item.id) return ui.toast("The boat already holds a different solid: tip it out first.", "warning"), true;
       snapshot();
       const portion = portionMassG(item) ?? 0.3;
-      const m = portion * (0.75 + 0.5 * Math.random()); // one spatula is never exactly the same
+      const m = portion * (0.75 + 0.5 * session.chance.next()); // one spatula is never exactly the same
       boat.item = item;
       boat.massG += m;
       recorder.log(t, "weigh", { item: item.id, addedG: +m.toFixed(4), reading: balanceText() });
@@ -2816,23 +2825,19 @@ scene.benchHold = (bt, down) => {
     if (down) {
       const water = itemOf(selected)!;
       snapshot(); // one hold is one step
-      topUp = { water, timer: 0 };
-      let last = performance.now();
-      topUp.timer = window.setInterval(() => {
+      const TICKS = 2;
+      topUp = { water, stop: session.clock.every(TICKS, () => {
         if (!topUp) return;
-        const now = performance.now();
-        const dt = Math.min(0.5, (now - last) / 1000);
-        last = now;
         const gap = set.flaskTrueCm3 - vessels.volflask.volumeMl;
         // Pour quickly into the bulb, slower up the neck, then drops from the wash bottle near the mark.
         const rate = gap > 12 ? 20 : gap > 2 ? 2 : 0.15; // cm³ per second
-        bridge.addMeasured("volflask", topUp.water, rate * dt, { quiet: true });
+        bridge.addMeasured("volflask", topUp.water, rate * TICKS * TICK_S, { quiet: true });
         if (vessels.volflask.volumeMl - set.flaskTrueCm3 > 0.05) volSpoiled = true;
         renderVolFlask();
         renderHand();
-      }, 120);
+      }) };
     } else if (topUp) {
-      clearInterval(topUp.timer);
+      topUp.stop();
       topUp = null;
       const d = vessels.volflask.volumeMl - set.flaskTrueCm3;
       recorder.log(t, "volflask-topup", { offsetCm3: +d.toFixed(3), spoiled: volSpoiled });
@@ -2843,17 +2848,16 @@ scene.benchHold = (bt, down) => {
     return;
   }
   if (bt.kind === "buretteTap") {
-    clearInterval(flowTimer);
+    closeTap();
     tapRun = down ? { saved: false, delivered: false } : null;
     if (down) {
       // The longer you hold, the wider the tap opens: a slow run at first, a full stream after about 2 s.
-      const t0 = performance.now();
-      const tick = () => {
-        const open = Math.min(3, 1 + (performance.now() - t0) / 1000);
-        if (instruments.runFor(0.2 * open) <= 0) clearInterval(flowTimer);
+      const TICKS = 4;
+      const run = (seconds: number) => {
+        if (instruments.runFor(TICKS * TICK_S * Math.min(3, 1 + seconds)) <= 0) closeTap();
       };
-      tick();
-      flowTimer = window.setInterval(tick, 200);
+      closeTap = session.clock.every(TICKS, run);
+      run(0);
       hud.flash("Tap open: the burette is running");
     } else hud.flash("Tap closed");
     return;
@@ -2864,16 +2868,15 @@ scene.benchHold = (bt, down) => {
       const it = itemOf(bt.id)!;
       if (guardChemical(it, "cylinder-fill")) return;
       const fillTime = 4; // seconds to fill the cylinder to its top mark
-      cylFill = { item: it, t0: performance.now(), ml: 0, timer: 0 };
-      cylFill.timer = window.setInterval(() => {
+      cylFill = { item: it, ml: 0, stop: session.clock.every(2, (seconds) => {
         if (!cylFill) return;
-        const raw = ((performance.now() - cylFill.t0) / 1000 / fillTime) * c.spec.capacityCm3;
+        const raw = (seconds / fillTime) * c.spec.capacityCm3;
         cylFill.ml = Math.min(c.spec.capacityCm3, Math.round(raw / c.spec.divisionCm3) * c.spec.divisionCm3);
         renderHand();
-      }, 80);
+      }) };
       renderHand();
     } else if (cylFill) {
-      clearInterval(cylFill.timer);
+      cylFill.stop();
       const { item: it, ml } = cylFill;
       cylFill = null;
       const err = c.validTarget(ml);
@@ -2970,8 +2973,14 @@ scene.onPlace = (room, mode) => {
 
 renderTray();
 // Test hook (headless checks only): ?debug exposes the scene.
-if (new URLSearchParams(location.search).has("debug"))
-  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, get volVessel() { return vessels.volflask; }, set, recorder, glassC, broken, setLabPlace, stepAircon, lab, getRoom, placeOf, registry, bridge } });
+if (DEBUG.has("debug"))
+  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, get volVessel() { return vessels.volflask; }, set, recorder, glassC, broken, setLabPlace, stepAircon, lab, getRoom, placeOf, registry, bridge, session,
+    /** Save the session as JSON, play it back, and say what is different from the lab as it stands. */
+    replayDifferences: () => {
+      const saved = JSON.parse(JSON.stringify(session.record())) as ReturnType<typeof session.record>;
+      return differences(replay(saved, data).snapshot(), saved.end);
+    },
+  } });
 
 const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -3247,7 +3256,6 @@ renderTask();
 renderUndo();
 
 /* ---------- main loop: fixed-step simulation, decoupled from frame rate ---------- */
-const SIM_DT = 0.05;
 let acc = 0;
 let uiAcc = 1;
 let taskAcc = 0;
@@ -3258,17 +3266,11 @@ function loop(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   acc += dt;
-  while (acc >= SIM_DT) {
-    t += SIM_DT;
-    applyHeat();
-    roomTick(SIM_DT);
-    for (const id of registry.ids()) {
-      bridge.step(id, SIM_DT);
-      glassTick(id, vessels[id], SIM_DT);
-      eventLog(id).capture(vessels[id], Math.round(t / SIM_DT));
-    }
-    bridge.step("volflask", SIM_DT);
-    acc -= SIM_DT;
+  while (acc >= TICK_S) {
+    simulateTick();
+    for (const id of registry.ids()) glassTick(id, vessels[id], TICK_S);
+    session.clock.runJobs(); // an open tap, a wash bottle being squeezed
+    acc -= TICK_S;
   }
   const r = readings(vessel(), data);
   const rb = activeId === "beaker" ? r : readings(vessels.beaker, data);
@@ -3281,7 +3283,6 @@ function loop(now: number) {
   livePlace();
   fxTick(dt);
   if (frameCount % 6 === 0) {
-    bridge.airTick();
     liveUpdate();
     updateReadPop();
     const ppeOk = ppe.goggles && ppe.coat && ppe.gloves;

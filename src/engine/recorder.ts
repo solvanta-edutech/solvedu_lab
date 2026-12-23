@@ -1,10 +1,13 @@
 // Records every learner action with a timestamp.
 // This event log is the foundation of test mode: it is the evidence a teacher marks.
 
+import { actionRecords } from "./actions";
 import type { TickEvents } from "./events";
 
 export interface LabEvent {
   t: number; // seconds since session start
+  /** The simulation tick it came after (session.ts). */
+  tick: number;
   type:
     | "select" | "pour" | "test" | "reset" | "warning" | "undo" | "ppe" | "ppe-missing"
     | "safety-info" | "practical" | "practical-complete" | "burner" | "flame-rule" | "read-label" | "fetch-stock"
@@ -34,9 +37,11 @@ export class Recorder {
    * safety count. Call sites can override any field in `detail`.
    */
   context: () => Record<string, unknown> = () => ({});
+  /** The simulation clock's tick now. */
+  tick: () => number = () => 0;
 
   log(t: number, type: LabEvent["type"], detail: Record<string, unknown> = {}) {
-    this.events.push({ t: Math.round(t * 100) / 100, type, detail: { ...this.context(), ...detail } });
+    this.events.push({ t: Math.round(t * 100) / 100, tick: this.tick(), type, detail: { ...this.context(), ...detail } });
   }
 
   toJSON() {
@@ -46,6 +51,7 @@ export class Recorder {
       startedAt: this.startedAt.toISOString(),
       ...this.extra(),
       events: this.events,
+      actions: actionRecords(this.events),
       eventLog: this.chemLog(),
     };
   }

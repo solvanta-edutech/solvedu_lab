@@ -62,7 +62,7 @@ export interface VesselEntry {
   readonly use: "bench" | "station";
 }
 
-type NewVessel = { id: string; type: string; name?: string; use?: "bench" | "station" };
+export type NewVessel = { id: string; type: string; name?: string; use?: "bench" | "station" };
 
 export const BENCH_VESSELS: readonly NewVessel[] = [
   { id: "beaker", type: "beaker250" },
@@ -107,6 +107,9 @@ export class VesselRegistry {
   private entries = new Map<string, VesselEntry>();
   private held: Record<string, Vessel> = Object.create(null);
 
+  /** Told of each vessel added after the lab was set up (session.ts keeps the journal). */
+  added: (type: VesselType, vessel: NewVessel) => void = () => {};
+
   /** The lab's own vessels unless told otherwise. */
   constructor(types: readonly VesselType[] = VESSEL_TYPES, vessels: readonly NewVessel[] = BENCH_VESSELS) {
     for (const d of types) this.defineType(d);
@@ -139,9 +142,13 @@ export class VesselRegistry {
     const entry: VesselEntry = Object.freeze({ id: v.id, type, name, use: v.use ?? "bench" });
     this.entries.set(entry.id, entry);
     this.held[entry.id] = this.fresh(entry.id);
+    this.added(type, { id: entry.id, type: type.id, name, use: entry.use });
     return entry;
   }
 
+  hasType(id: string): boolean {
+    return this.types.has(id);
+  }
   has(id: unknown): id is VesselId {
     return typeof id === "string" && this.entries.has(id);
   }
