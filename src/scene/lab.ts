@@ -4,7 +4,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GestureController, listenForGestures, type Gesture, type Point, type PointerSample } from "../input/gestures";
-import { isTyping, keyIntent } from "../input/keys";
+import { benchOwnsKey, isTyping, keyIntent, type KeyIntent } from "../input/keys";
+import { dispenseOf, Hand, hasCap, heldReason, heldTap, ScrollTilt, tapPicksUp, type Dispense, type TapOn } from "../interaction/held";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Item, Readings } from "../engine/types";
 import { assetUrl, recordFor } from "../data/inventory";
@@ -38,7 +39,7 @@ const REACH = 2.4;
 const BENCH_REACH = 3.2;
 const GLINT_RANGE = 6.5;
 import { INNER_R, TUBE_H, TubeRack, type TubeLook } from "./tube-rack";
-import { cylinder, levelFor, lipLevel, onsetTilt, weirRateMlS, type Profile } from "../live/tilt";
+import { cylinder, levelFor, lipLevel, onsetTilt, volumeBelow, weirRateMlS, type Profile } from "../live/tilt";
 import { BENCH_ORIGIN, BENCH_SCALE, BENCH_TOP, colliders, roomAt, SPOTS, type RoomId } from "./layout";
 import { buildWorkstations, categoryOf, facingYaw, HAND_KIT, rotate, worldToLocal as worldToLocalP, WorkstationManager, type ActiveReason, type Footprint, type P2, type SpotKind, type WorkstationDef } from "./workstations";
 import { capacity, fitsTier, planTidy, shelfPlaceFor, spotKindOf, storageLayout, type Capacity, type ShelfPlace, type TidyInput } from "./storage";
@@ -288,6 +289,30 @@ function addContactShadow(group: THREE.Object3D, width: number, depth: number, y
   shadow.renderOrder = -1;
   group.add(shadow);
   return shadow;
+}
+
+/** A reagent bottle in the hand (by mouse or touchpad). */
+interface HeldReagent {
+  id: string;
+  g: THREE.Group;
+  style: Dispense;
+  /** The inside, in metres, and the liquid in it (cm³). Bottles do not run out in this lab. */
+  inside: Profile;
+  vol: number;
+  target: VesselId | null;
+  tilt: number;
+  lastY: number;
+  carry: THREE.Vector3;
+  pending: number;
+  since: number;
+  rate: number;
+  levelling?: boolean;
+  pouring?: boolean;
+  /** Seconds of squeezing still to run, and until the next drop. */
+  squeeze: number;
+  nextDrop: number;
+  releasing: number;
+  from?: { pos: THREE.Vector3; tilt: number };
 }
 
 export class LabScene {
@@ -966,6 +991,7 @@ export class LabScene {
     const g = this.bottles.get(id);
     if (!g || !this.stockIds.has(id)) return false;
     const u = `stock:${id}`;
+    this.closeCaps(id);
     // Leaving its old place (shelf place or wall tray slot)
     this.releaseStockPlace(u);
     let home: THREE.Vector3;
@@ -1002,6 +1028,10 @@ export class LabScene {
   /** Hide/show a bench-shelf bottle without removing it from the inventory. */
   setBottleHidden(id: string, hidden: boolean) {
     const g = this.bottles.get(id);
+    if (hidden) {
+      if (this.reagent?.id === id) this.hand.putBack();
+      this.closeCaps(id); // its cap goes with it
+    }
     if (g) g.visible = !hidden;
   }
 
@@ -1179,6 +1209,8 @@ export class LabScene {
       this.controls.minDistance = 1.2 * S;
     }
     this.gestures.cancel("abort"); // whatever is in the hand at the bench goes back
+    this.hand.putBack();
+    this.keyFocus = this.touched = null;
     this.mode = mode;
     this.hoverFocus = null;
     this.ix.setFocus(null);
@@ -2314,6 +2346,21 @@ export class LabScene {
    * out, and a moment later it falls apart where it stands.
    */
   crackVessel(id: VesselId) {
+    if (this.reagent?.target === id) {
+      this.reagent.pending = 0;
+      this.reagent.target = null;
+      this.reagent.pouring = false;
+    }
+    const pouring = this.vesselDrag;
+    if (pouring?.target === id) {
+      // The glass being poured into has broken: stop, and keep hold of what is in the hand.
+      pouring.pending = 0;
+      const at = this.local(this.targetMouth(id).pos);
+      this.holdOver(pouring, null);
+      this.carryTo(pouring, this.rootOf({ x: at.x, z: at.z + 0.5 }));
+      pouring.setDown = null; // not a place anyone chose
+      if (pouring.kept) this.onHandChange();
+    }
     const obj = this.liftObject(id);
     const spot = this.labelSpot(id);
     const c = document.createElement("canvas");
@@ -2397,6 +2444,16 @@ export class LabScene {
     setDown?: { place: Place; at: THREE.Vector3 } | { blocked: string } | null;
     obstacles?: THREE.Box3[];
     falling?: { vel: THREE.Vector3; spin: THREE.Vector3 };
+    /** Stays in the hand between presses (keep-holding). */
+    kept?: boolean;
+    /** The pour has been let go of: coming level, with nothing running out. */
+    levelling?: boolean;
+    /** Page Up or Page Down is held. */
+    keyTilt?: number;
+    /** Held by mouse or touchpad: it goes where the pointer goes, with no button down. */
+    follow?: boolean;
+    /** Where the mouse points while it is kept in the hand: the footprint shows there. */
+    preview?: { at: THREE.Vector3; ok: boolean } | null;
   } | null = null;
   private clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
 
@@ -2473,11 +2530,10 @@ export class LabScene {
   private grabVessel(id: VesselId): Gesture {
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hitPt = new THREE.Vector3();
-    /** Stop pouring and hand over what has already run out. */
-    const stopPouring = (d: NonNullable<typeof this.vesselDrag>) => {
+    /** Stop pouring, hand over what has already run out, and take the vessel home. */
+    const goHome = (d: NonNullable<typeof this.vesselDrag>) => {
       this.hoverFocus = null;
-      this.flushVesselPour(d);
-      for (const to of d.pouredInto) this.onVesselPourEnd(d.id, to);
+      this.endVesselPour(d);
       d.releasing = 0.0001;
       d.releaseFrom = { pos: d.obj.position.clone(), tilt: d.tilt };
     };
@@ -2499,95 +2555,18 @@ export class LabScene {
       drag: (pt) => {
         const d = this.vesselDrag;
         if (!d || d.releasing) return;
-        // Is it over another vessel's mouth? Once over one, it stays there while you tip it
-        // (sliding up and down is the tipping); move well away sideways to leave.
-        let best: PourTarget | null = null;
+        d.preview = null;
         // Where on the bench the pointer is: a heater right under it wins over a vessel's mouth
         // nearby, so the beaker can be stood on a hot plate parked beside the test-tube rack.
         const ground = this.groundPoint(pt, plane, hitPt);
         const overHeater = !d.target && ground ? this.setDownAt(d, ground) : null;
         const heaterUnder = !!overHeater && "place" in overHeater && overHeater.place !== "bench";
-        // An empty vessel is being moved, not poured: no pour targets for it.
-        const empty = !(this.vesselVolume(d.id) > 0.05) && !this.vesselHasSolids(d.id);
-        const candidates: PourTarget[] = empty ? [] : [...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((id) => id !== d.id && this.canPourInto(id)), "sink", "waste"];
-        if (d.target) {
-          // Over a vessel already: sliding up and down tips, so follow whichever mouth is nearest
-          // sideways (the tubes in the rack stand close together); move well away to leave.
-          let bestDx = 170;
-          for (const id of candidates) {
-            const at = this.targetScreen(id);
-            if (!at || at.y - pt.y > 260 || pt.y - at.y > 60) continue;
-            const dx = Math.abs(at.x - pt.x) - (id === d.target ? 6 : 0); // a little stickiness
-            if (dx < bestDx) {
-              bestDx = dx;
-              best = id;
-            }
-          }
-        }
-        if (!best) {
-          let bestD = heaterUnder ? 45 : 120;
-          for (const id of candidates) {
-            const at = this.targetScreen(id);
-            if (!at) continue;
-            const dist = Math.hypot(at.x - pt.x, at.y - pt.y);
-            if (dist < bestD) {
-              bestD = dist;
-              best = id;
-            }
-          }
-        }
-        if (best !== d.target) {
-          // Arriving over a vessel: tip it to just short of pouring, as a careful hand does.
-          d.tilt = best ? Math.max(0, onsetTilt(this.realProfile(d.id), this.vesselVolume(d.id) * 1e-6) - 0.07) : 0;
-          d.target = best;
-        } else if (best) {
-          d.tilt = Math.min(1.75, Math.max(0, d.tilt + (d.lastY - pt.y) * 0.0025)); // slide up to tip further
-        }
+        const best = this.mouthUnder(d.target, this.pourTargets(d.id), pt, heaterUnder);
+        if (best !== d.target) this.holdOver(d, best);
+        else if (best) d.tilt = Math.min(1.75, Math.max(0, d.tilt + (d.lastY - pt.y) * 0.0025)); // slide up to tip further
         d.lastY = pt.y;
-        if (!best) {
-          // Carried at pouring height over the bench, under the pointer.
-          if (ground) {
-            // In the active workstation's frame: off its surface, a vessel let go of falls.
-            const surf = this.benches.activeDef.surface;
-            const l = this.local(ground);
-            d.offBench = l.x < surf.minX || l.x > surf.maxX || l.z < surf.minZ || l.z > surf.maxZ;
-            // Past the edge you can only reach so far: an arm's length out from the bench.
-            const reach = 0.7;
-            l.x = Math.min(surf.maxX + reach, Math.max(surf.minX - reach, l.x));
-            l.z = Math.min(surf.maxZ + reach, Math.max(surf.minZ - reach, l.z));
-            const p = this.rootOf(l);
-            // Held a hand's height above where it rested (not above where it is now, or it would climb).
-            d.carry.set(p.x, (d.id === "beaker" ? d.homePos.y : 0) + 0.45, p.z);
-            d.setDown = d.offBench ? null : this.setDownAt(d, p);
-          }
-        } else {
-          d.offBench = false;
-          d.setDown = null;
-        }
-        const sd = d.setDown;
-        this.hoverFocus = !best && d.offBench
-          ? { id: `drop-${d.id}`, obj: d.obj, key: "Careful", name: this.vesselName(d.id), verb: "Past the edge of the bench: let go here and it falls", run: () => {} }
-          : !best && sd && "place" in sd
-          ? {
-              id: `set-${d.id}-${sd.place}`,
-              obj: sd.place === "hotplate" ? this.hotplate : sd.place === "tripod" ? this.tripod : sd.place === "bath" ? this.bath : d.obj,
-              key: "Set down",
-              name: sd.place === "hotplate" ? "Hot plate" : sd.place === "tripod" ? "Tripod and gauze" : sd.place === "bath" ? "Water bath" : d.id === "flask" ? "Under the burette" : "Bench",
-              verb: `Let go to stand the ${this.vesselName(d.id).toLowerCase()} here`,
-              run: () => {},
-            }
-          : !best && sd && "blocked" in sd
-          ? { id: `noroom-${d.id}`, obj: d.obj, key: "No room", name: this.vesselName(d.id), verb: sd.blocked, run: () => {} }
-          : best
-          ? {
-              id: `pour-${best}`,
-              obj: isDrain(best) ? (best === "sink" ? (this.benches.activeDef.kind === "wall" ? this.sinkBasin : this.sinkAnchor) : this.wasteCan) : this.vesselObject(best),
-              key: "Tip",
-              name: best === "sink" ? "Sink" : best === "waste" ? "Chemical waste" : this.vesselName(best),
-              verb: isDrain(best) ? "Slide up to empty it. Tip right over and solids slide out too. Let go to set down" : "Slide up to pour, down to stop. Let go to set down",
-              run: () => {},
-            }
-          : null;
+        if (!best && ground) this.carryTo(d, ground);
+        this.hoverFocus = this.heldFocus(d);
         this.renderer.domElement.style.cursor = "grabbing";
       },
       wheel: (deltaY) => {
@@ -2599,7 +2578,7 @@ export class LabScene {
       release: () => {
         const d = this.vesselDrag;
         if (!d || d.releasing) return;
-        stopPouring(d);
+        goHome(d);
         const sd = d.setDown;
         if (!d.target && !d.offBench && sd && "place" in sd && (d.id === "beaker" || d.id === "flask") && this.trySetDown(d, sd)) return;
         if (!d.target && d.offBench) {
@@ -2613,10 +2592,1162 @@ export class LabScene {
         const d = this.vesselDrag;
         if (!d || d.releasing) return;
         d.pending = 0; // what was about to run over the lip stays in the glass
-        stopPouring(d);
+        goHome(d);
         d.target = null;
       },
     };
+  }
+
+  /** Hand over what has already run out, and close the pour. */
+  private endVesselPour(d: NonNullable<typeof this.vesselDrag>) {
+    this.flushVesselPour(d);
+    for (const to of d.pouredInto) this.onVesselPourEnd(d.id, to);
+    d.pouredInto.clear();
+  }
+
+  /** An empty vessel is being moved, not poured: no pour targets for it. */
+  private nothingToPour(id: VesselId): boolean {
+    return !(this.vesselVolume(id) > 0.05) && !this.vesselHasSolids(id);
+  }
+
+  private pourTargets(id: VesselId): PourTarget[] {
+    if (this.nothingToPour(id)) return [];
+    return [...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((v) => v !== id && this.canPourInto(v)), "sink", "waste"];
+  }
+
+  /**
+   * The mouth the pointer is over. Once over one, it stays there while you tip it (sliding up and
+   * down is the tipping); move well away sideways to leave.
+   */
+  private mouthUnder<T extends PourTarget>(over: T | null, candidates: T[], pt: Point, heaterUnder: boolean): T | null {
+    let best: T | null = null;
+    if (over) {
+      // Over a vessel already: sliding up and down tips, so follow whichever mouth is nearest
+      // sideways (the tubes in the rack stand close together); move well away to leave.
+      let bestDx = 170;
+      for (const id of candidates) {
+        const at = this.targetScreen(id);
+        if (!at || at.y - pt.y > 260 || pt.y - at.y > 60) continue;
+        const dx = Math.abs(at.x - pt.x) - (id === over ? 6 : 0); // a little stickiness
+        if (dx < bestDx) {
+          bestDx = dx;
+          best = id;
+        }
+      }
+    }
+    if (!best) {
+      let bestD = heaterUnder ? 45 : 120;
+      for (const id of candidates) {
+        const at = this.targetScreen(id);
+        if (!at) continue;
+        const dist = Math.hypot(at.x - pt.x, at.y - pt.y);
+        if (dist < bestD) {
+          bestD = dist;
+          best = id;
+        }
+      }
+    }
+    return best;
+  }
+
+  /** The tilt at which a careful hand holds it over a mouth: just short of pouring. */
+  private restTilt(d: NonNullable<typeof this.vesselDrag>): number {
+    return d.target ? Math.max(0, onsetTilt(this.realProfile(d.id), this.vesselVolume(d.id) * 1e-6) - 0.07) : 0;
+  }
+
+  /** Arriving over a mouth (or leaving one). */
+  private holdOver(d: NonNullable<typeof this.vesselDrag>, target: PourTarget | null) {
+    d.target = target;
+    d.tilt = this.restTilt(d);
+    d.levelling = false;
+    if (target) {
+      d.offBench = false;
+      d.setDown = null;
+    }
+  }
+
+  /** Carry it at pouring height over a point of the bench (bench units). */
+  private carryTo(d: NonNullable<typeof this.vesselDrag>, ground: THREE.Vector3) {
+    // In the active workstation's frame: off its surface, a vessel let go of falls.
+    const surf = this.benches.activeDef.surface;
+    const l = this.local(ground);
+    d.offBench = l.x < surf.minX || l.x > surf.maxX || l.z < surf.minZ || l.z > surf.maxZ;
+    // Past the edge you can only reach so far: an arm's length out from the bench.
+    const reach = 0.7;
+    l.x = Math.min(surf.maxX + reach, Math.max(surf.minX - reach, l.x));
+    l.z = Math.min(surf.maxZ + reach, Math.max(surf.minZ - reach, l.z));
+    const p = this.rootOf(l);
+    // Held a hand's height above where it rested (not above where it is now, or it would climb).
+    d.carry.set(p.x, (d.id === "beaker" ? d.homePos.y : 0) + 0.45, p.z);
+    d.setDown = d.offBench ? null : this.setDownAt(d, p);
+  }
+
+  private targetName(t: PourTarget): string {
+    return t === "sink" ? "Sink" : t === "waste" ? "Chemical waste" : this.vesselName(t);
+  }
+
+  private targetObject(t: PourTarget): THREE.Object3D {
+    if (!isDrain(t)) return this.vesselObject(t);
+    return t === "waste" ? this.wasteCan : this.benches.activeDef.kind === "wall" ? this.sinkBasin : this.sinkAnchor;
+  }
+
+  /** The prompt for a vessel in the hand: what letting go (or the next tap) would do. */
+  private heldFocus(d: NonNullable<typeof this.vesselDrag>): Focus | null {
+    const name = this.vesselName(d.id);
+    const run = () => {};
+    if (d.target) {
+      const verb = isDrain(d.target) ? "Slide up to empty it. Tip right over and solids slide out too." : "Slide up to pour, down to stop.";
+      return { id: `pour-${d.target}`, obj: this.targetObject(d.target), key: "Tip", name: this.targetName(d.target), live: isDrain(d.target) ? undefined : `${this.vesselVolume(d.target).toFixed(1)} cm³`, verb: d.follow ? (isDrain(d.target) ? "Hold and slide up, or scroll, to empty it" : "Hold and slide up, or scroll, to pour") : d.kept ? `${verb} Let go to stop` : `${verb.replace(/\.$/, "")}. Let go to set down`, run };
+    }
+    if (d.offBench) return { id: `drop-${d.id}`, obj: d.obj, key: "Careful", name, verb: d.kept ? "Past the edge of the bench: it cannot be set down there" : "Past the edge of the bench: let go here and it falls", run };
+    const sd = d.setDown;
+    if (!sd) return null;
+    if ("blocked" in sd) return { id: `noroom-${d.id}`, obj: d.obj, key: "No room", name, verb: d.kept ? heldReason(sd.blocked) : sd.blocked, run };
+    return {
+      id: `set-${d.id}-${sd.place}`,
+      obj: sd.place === "hotplate" ? this.hotplate : sd.place === "tripod" ? this.tripod : sd.place === "bath" ? this.bath : d.obj,
+      key: "Set down",
+      name: sd.place === "hotplate" ? "Hot plate" : sd.place === "tripod" ? "Tripod and gauze" : sd.place === "bath" ? "Water bath" : d.id === "flask" ? "Under the burette" : "Bench",
+      verb: d.follow ? `Click to stand the ${name.toLowerCase()} here` : d.kept ? `Set the ${name.toLowerCase()} down to stand it here` : `Let go to stand the ${name.toLowerCase()} here`,
+      run,
+    };
+  }
+
+  /* ---------- Stage B2: a glass kept in the hand between presses ---------- */
+
+  /** What is in the hand, if it is being kept there. */
+  readonly hand = new Hand(() => this.onHandChange());
+  /** Main shows or hides the bar for what is held. */
+  onHandChange: () => void = () => {};
+  /** The learner's setting: a tap picks glassware up, and letting go keeps hold of it. */
+  keepHolding = false;
+  /** Main says whether nothing else is in the hand (a reagent, a pipette, a cylinder). */
+  handsEmpty: () => boolean = () => false;
+  /** Main says whether a bottle may go into the hand: a selected reagent is no obstacle to picking up another. */
+  canTakeBottle: () => boolean = () => false;
+  /** A vessel was picked up by a tap or a key: work in it. */
+  onVesselPicked: (id: VesselId) => void = () => {};
+  /** A tap or key that cannot be done now, with the reason. */
+  onHeldRefused: (why: string) => void = () => {};
+  private keyFocus: THREE.Object3D | null = null;
+  private touched: { obj: THREE.Object3D; until: number } | null = null;
+
+  /** Is this vessel off its place, in the learner's hand (or on its way back)? */
+  inHand(id: VesselId): boolean {
+    return this.vesselDrag?.id === id;
+  }
+
+  /** The kept vessel, or null. */
+  private get kept(): NonNullable<typeof this.vesselDrag> | null {
+    return this.hand.thing && this.vesselDrag?.kept ? this.vesselDrag : null;
+  }
+
+  /** Lift a vessel and keep it in the hand. */
+  pickUpVessel(id: VesselId, follow = false): boolean {
+    if (this.hand.thing || this.mode !== "bench") return false;
+    if (this.vesselDrag || this.kitDrag || this.bottleDrag || this.reagent || this.busy || !shown(this.liftObject(id))) return false;
+    const gesture = this.grabVessel(id);
+    if (gesture.start!({ y: 0 } as PointerSample) === false) return false;
+    const d = this.vesselDrag!;
+    d.kept = true;
+    d.follow = follow;
+    this.scroll.reset();
+    // Straight up by a hand's height; out of its clamp or rack, a little towards the learner too.
+    const at = this.root.worldToLocal(d.obj.getWorldPosition(new THREE.Vector3()));
+    const l = this.local(at);
+    if (id !== "beaker") l.z = Math.min(this.benches.activeDef.surface.maxZ - 0.05, l.z + 0.5);
+    const p = this.rootOf(l);
+    d.carry.set(p.x, at.y + 0.45, p.z);
+    this.hoverFocus = this.keyFocus = null;
+    this.hand.take({
+      name: this.vesselName(id),
+      setDown: () => this.setDownKept(d),
+      putBack: () => {
+        if (this.vesselDrag === d) gesture.cancel!("abort");
+      },
+      level: () => {
+        if (this.vesselDrag !== d || d.releasing) return;
+        this.endVesselPour(d);
+        d.keyTilt = 0;
+        d.levelling = true;
+        this.onHandChange(); // it may be empty now
+      },
+    });
+    return true;
+  }
+
+  /** Stand the kept vessel where it is being held; the reason if it cannot stand there. */
+  private setDownKept(d: NonNullable<typeof this.vesselDrag>): string | null {
+    this.endVesselPour(d);
+    const sd = d.target ? null : d.setDown;
+    if (sd && "blocked" in sd) return heldReason(sd.blocked);
+    if (sd && "place" in sd) return this.trySetDown(d, sd) ? null : `The ${this.vesselName(d.id).toLowerCase()} cannot go there.`;
+    // Over a mouth, or not carried anywhere yet: it goes back to its own place.
+    d.releasing = 0.0001;
+    d.releaseFrom = { pos: d.obj.position.clone(), tilt: d.tilt };
+    d.target = null;
+    this.hoverFocus = null;
+    return null;
+  }
+
+  /** Set it down here, or say why not. */
+  setDownHeld() {
+    const why = this.hand.setDown();
+    if (why) this.onHeldRefused(why);
+  }
+
+  /** Turn what is held about its upright axis, to read its label or scale. */
+  turnHeld(degrees: number) {
+    const d = this.kept;
+    if (!d) return;
+    d.obj.userData.spin = ((d.obj.userData.spin as number | undefined) ?? 0) + THREE.MathUtils.degToRad(degrees);
+  }
+
+  /** The slider: 0 is held just short of pouring, 1 is right over. Finer near the start, where it matters. */
+  tiltHeld(fraction: number) {
+    const d = this.kept;
+    if (!d?.target) return;
+    this.hand.beginTilt("slider");
+    d.levelling = false;
+    const rest = this.restTilt(d);
+    d.tilt = Math.max(rest, rest + fraction * fraction * (1.75 - rest));
+  }
+
+  levelHeld() {
+    this.hand.endTilt("slider");
+  }
+
+  /** What the bar shows: the vessel, the mouth it is over, and everywhere it can be taken. */
+  heldView(): { name: string; over: string | null; places: { id: string; label: string }[] } | null {
+    const d = this.kept;
+    if (!d || d.follow) return null; // by mouse it is all done with the hand: no bar
+    const places = this.pourTargets(d.id).map((t) => ({ id: t as string, label: `Over the ${this.targetName(t).toLowerCase()}` }));
+    if (d.id === "beaker" || d.id === "flask") {
+      for (const [place, o, label] of [["hotplate", this.hotplate, "On the hot plate"], ["tripod", this.tripod, "On the tripod"], ["bath", this.bath, "In the water bath"]] as const) {
+        if (shown(o) && !(place === "tripod" && d.id === "flask") && !this.vesselStandingOn(o)) places.push({ id: `place:${place}`, label });
+      }
+    }
+    return { name: this.vesselName(d.id), over: d.target ? this.targetName(d.target) : null, places };
+  }
+
+  /** The bar's "Move to" list. */
+  moveHeldTo(id: string) {
+    const d = this.kept;
+    if (!d) return;
+    if (id.startsWith("place:")) return this.standOn(d, id === "place:hotplate" ? this.hotplate : id === "place:tripod" ? this.tripod : this.bath);
+    const t = this.pourTargets(d.id).find((x) => x === id);
+    if (t) this.takeOver(d, t);
+  }
+
+  private takeOver(d: NonNullable<typeof this.vesselDrag>, t: PourTarget) {
+    if (d.target === t) return;
+    this.endVesselPour(d);
+    this.holdOver(d, t);
+    this.bringIntoView(t);
+    this.onHandChange();
+  }
+
+  /** On a narrow screen the other glass may be off to the side: move the view along to it. */
+  private bringIntoView(t: PourTarget) {
+    const at = this.targetScreen(t);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const room = Math.min(90, r.width * 0.15);
+    if (at && at.x > r.left + room && at.x < r.right - room && at.y > r.top + 120 && at.y < r.bottom - 150) return;
+    const to = this.root.localToWorld(this.targetMouth(t).pos.clone());
+    const by = new THREE.Vector3(to.x - this.controls.target.x, 0, to.z - this.controls.target.z);
+    this.startTween(this.camera.position.clone().add(by), this.controls.target.clone().add(by));
+  }
+
+  private standOn(d: NonNullable<typeof this.vesselDrag>, heater: THREE.Object3D) {
+    this.endVesselPour(d);
+    this.holdOver(d, null);
+    this.carryTo(d, heater.position.clone().setY(0));
+    // On an empty heater, or not at all: never on the bench beside it.
+    if (!d.setDown || !("place" in d.setDown) || d.setDown.place === "bench") {
+      this.onHeldRefused(`The ${this.vesselName(d.id).toLowerCase()} cannot stand there.`);
+      this.onHandChange();
+      return;
+    }
+    this.setDownHeld();
+    this.onHandChange();
+  }
+
+  /** Carry the kept vessel over a point of the bench; past the edge it stays where it is. */
+  private carryKept(d: NonNullable<typeof this.vesselDrag>, ground: THREE.Vector3): boolean {
+    const was = { carry: d.carry.clone(), setDown: d.setDown };
+    this.carryTo(d, ground);
+    if (!d.offBench) return true;
+    d.offBench = false;
+    d.carry.copy(was.carry);
+    d.setDown = was.setDown;
+    return false;
+  }
+
+  /** What a press lands on, for a hand that is already holding something. */
+  private heldHit(d: NonNullable<typeof this.vesselDrag>, hit: THREE.Object3D | null, p: Point): { on: TapOn; target?: PourTarget; heater?: THREE.Object3D; ground?: THREE.Vector3 } {
+    if (hit) {
+      const heater = [this.hotplate, this.tripod, this.bath, this.burner].find((o) => o === hit);
+      const t = this.targetOf(hit);
+      const vessel = this.vesselStandingOn(hit) ?? (t?.kind === "vessel" ? t.id : null);
+      if (vessel === d.id && t?.kind === "vessel") return { on: "self" };
+      if (vessel && vessel !== d.id) return { on: "vessel", target: vessel };
+      if (hit.userData.info === "waste") return { on: "drain", target: "waste" };
+      if (heater) return { on: "heater", heater: heater === this.burner && shown(this.tripod) ? this.tripod : heater };
+      return { on: "other" };
+    }
+    const ground = this.groundPoint(p, new THREE.Plane(), new THREE.Vector3());
+    if (ground) {
+      const l = this.local(ground);
+      if (this.benches.activeDef.exclusions.some((x) => l.x > x.minX && l.x < x.maxX && l.z > x.minZ && l.z < x.maxZ)) return { on: "drain", target: "sink" };
+    }
+    return { on: "bench", ground: ground ?? undefined };
+  }
+
+  /** A tap while something is held (see `heldTap` for the rule). */
+  private tapHolding(d: NonNullable<typeof this.vesselDrag>, hit: THREE.Object3D | null, p: Point) {
+    const h = this.heldHit(d, hit, p);
+    const name = this.vesselName(d.id).toLowerCase();
+    const { act, why } = heldTap(h.on, { name, empty: this.nothingToPour(d.id) });
+    if (act === "refuse") return this.onHeldRefused(why!);
+    if (act === "hold-over") {
+      if (!this.pourTargets(d.id).includes(h.target!)) return this.onHeldRefused("You cannot pour into that now.");
+      return this.takeOver(d, h.target!);
+    }
+    if (act === "stand-on") return this.standOn(d, h.heater!);
+    if (h.on === "bench") {
+      if (d.id !== "beaker") {
+        // The flask lives in its clamp and a tube in its rack: they do not stand on the bare bench.
+        this.onHeldRefused(d.id === "flask" ? "The conical flask stands in its clamp or on a heater, so it went back." : "A test tube stands in its rack, so it went back.");
+        this.hand.putBack();
+        return;
+      }
+      if (d.target) {
+        this.endVesselPour(d);
+        this.holdOver(d, null);
+      }
+      if (!h.ground || !this.carryKept(d, h.ground)) {
+        this.onHandChange();
+        return this.onHeldRefused("That is past the edge of the bench. Tap a clear spot on the worktop.");
+      }
+      this.onHandChange();
+    }
+    this.setDownHeld();
+  }
+
+  /** A press while something is held: it works what is in the hand, or turns the view. Nothing else. */
+  private claimHolding(d: NonNullable<typeof this.vesselDrag>, p: PointerSample): Gesture {
+    const hit = this.pick(p);
+    const h = this.heldHit(d, hit, p);
+    const tap = () => this.tapHolding(d, hit, p);
+    // On the glass itself (or the mouth it is over): move it or tip it for as long as the press lasts.
+    if (!(d.follow && d.target) && h.on !== "self" && !(d.target && h.target === d.target)) return { owner: "camera", tap, start: () => void (this.hoverFocus = null) };
+    const inner = this.grabVessel(d.id);
+    // The press may land anywhere on the glass. Measure the hand's movement from the mouth it is
+    // over, or from the point of the bench below it, so that nothing jumps when the press begins.
+    const base = d.target ? this.targetScreen(d.target) : this.rootScreen(new THREE.Vector3(d.carry.x, 0, d.carry.z));
+    const by = base ? { x: base.x - p.x, y: base.y + (d.target ? 40 : 0) - p.y } : { x: 0, y: 0 };
+    return {
+      owner: "object",
+      // By mouse, a click over a mouth only stops a pour that was tipped by scrolling.
+      tap: d.follow && d.target ? () => this.levelScroll() : h.on === "self" ? tap : undefined,
+      start: (at) => {
+        d.lastY = at.y + by.y;
+        d.levelling = false;
+        this.hand.beginTilt("press");
+      },
+      drag: (at) => {
+        const was = d.target;
+        const over = { carry: d.carry.clone(), setDown: d.setDown };
+        inner.drag!({ ...at, x: at.x + by.x, y: at.y + by.y });
+        if (d.offBench) {
+          // A glass being kept is never let fall: it stops at the edge.
+          d.offBench = false;
+          if (over.carry.lengthSq()) d.carry.copy(over.carry);
+          d.setDown = over.setDown;
+        }
+        if (d.target !== was) this.onHandChange();
+      },
+      wheel: (dy) => this.wheelHolding(dy),
+      release: () => {
+        this.hoverFocus = d.follow ? this.heldFocus(d) : null;
+        this.hand.endTilt("press");
+      },
+      cancel: () => void this.hand.putBack(),
+    };
+  }
+
+  /** The mouse is over the lab with something held: say what a click would do, and show where it would stand. */
+  private hoverHolding(d: NonNullable<typeof this.vesselDrag>, p: PointerSample) {
+    const hit = this.pick(p);
+    const h = this.heldHit(d, hit, p);
+    d.preview = null;
+    const run = () => this.tapHolding(d, hit, p);
+    const name = this.vesselName(d.id);
+    const say = (obj: THREE.Object3D, title: string, verb: string): Focus => ({ id: `kept-${h.on}-${title}-${verb}`, obj, key: "Click", name: title, verb, run });
+    if (h.on === "bench") {
+      const sd = d.id === "beaker" && h.ground ? this.setDownAt(d, h.ground) : null;
+      const onTop = !!h.ground && (() => {
+        const l = this.local(h.ground!);
+        const f = this.benches.activeDef.surface;
+        return l.x >= f.minX && l.x <= f.maxX && l.z >= f.minZ && l.z <= f.maxZ;
+      })();
+      if (sd && onTop) d.preview = { at: "place" in sd ? sd.at.clone().setY(0) : h.ground!, ok: "place" in sd };
+      this.hoverFocus = sd && onTop ? say(this.spot?.group ?? d.obj, name, "place" in sd ? "Set it down here" : heldReason(sd.blocked)) : null;
+    } else if (h.on === "self") this.hoverFocus = say(d.obj, name, d.target ? "Press and slide up to pour" : "Set it down");
+    else if (h.target && d.target === h.target) this.hoverFocus = say(this.targetObject(h.target), this.targetName(h.target), "Press and slide up to pour");
+    else if (h.target) this.hoverFocus = say(this.targetObject(h.target), this.targetName(h.target), this.nothingToPour(d.id) ? `The ${name.toLowerCase()} is empty` : `Hold the ${name.toLowerCase()} over it`);
+    else if (h.heater) this.hoverFocus = say(h.heater, h.heater === this.hotplate ? "Hot plate" : h.heater === this.bath ? "Water bath" : "Tripod and gauze", `Stand the ${name.toLowerCase()} here`);
+    else this.hoverFocus = null;
+    this.renderer.domElement.style.cursor = this.hoverFocus ? "pointer" : "grab";
+  }
+
+  /* ----- by keyboard: the same steps, through the same rules ----- */
+
+  /** Things on this bench that can be used, from left to right on screen. */
+  private benchThings(): THREE.Object3D[] {
+    const objs: THREE.Object3D[] = [
+      this.beaker, this.burner, this.rig.flask, ...this.rack.slots, this.hotplate, this.bath,
+      ...this.toolRest.values(), ...this.stations.values(), ...this.bottles.values(), this.wasteCan,
+    ];
+    this.rig.group.traverse((o) => void ((o.userData.buretteTap || o.userData.buretteTube) && objs.push(o)));
+    const w = this.renderer.domElement.getBoundingClientRect();
+    const seen = new Set<string>();
+    // Only the parts that can be seen: hidden ones (steam, bubbles) lie far from the glass and would put it off screen.
+    const seenBox = (o: THREE.Object3D) => {
+      const box = new THREE.Box3();
+      o.updateWorldMatrix(true, true);
+      o.traverseVisible((m) => {
+        const g = (m as THREE.Mesh).isMesh ? (m as THREE.Mesh).geometry : null;
+        if (!g) return;
+        if (!g.boundingBox) g.computeBoundingBox();
+        box.union(g.boundingBox!.clone().applyMatrix4(m.matrixWorld));
+      });
+      return box;
+    };
+    return objs
+      .filter((o) => shown(o) && this.benchFocus(o))
+      .map((o) => ({ o, at: seenBox(o).getCenter(new THREE.Vector3()).project(this.camera) }))
+      .filter(({ at }) => at.z < 1 && Math.abs(at.x) < 1 && Math.abs(at.y) < 1 && w.width > 0)
+      .sort((a, b) => a.at.x - b.at.x)
+      .map(({ o }) => o)
+      .filter((o) => {
+        const id = JSON.stringify(this.targetOf(o));
+        return !seen.has(id) && !!seen.add(id);
+      });
+  }
+
+  private stepFocus(by: 1 | -1) {
+    const all = this.benchThings();
+    if (!all.length) return;
+    const i = this.keyFocus ? all.indexOf(this.keyFocus) : -1;
+    this.keyFocus = all[i < 0 ? (by > 0 ? 0 : all.length - 1) : (i + by + all.length) % all.length];
+    this.hoverFocus = null;
+  }
+
+  /** The keys for handling things at the bench. True if the key was used. */
+  private handleKey(intent: KeyIntent, fine: boolean): boolean {
+    const d = this.kept;
+    if (intent === "open") {
+      const o = this.reagent?.id ?? ((this.keyFocus ?? this.ix.focus?.obj)?.userData.itemId as string | undefined);
+      return o ? (this.toggleCap(o), true) : false;
+    }
+    if (this.hand.thing && !d) {
+      // A reagent in the hand by mouse: Space puts it back, as Esc does; the arrows have nothing to move.
+      if (intent === "hold") return this.hand.putBack(), true;
+      return ["left", "right", "nearer", "further", "tilt-more", "tilt-less"].includes(intent);
+    }
+    const dir = { left: [-1, 0], right: [1, 0], nearer: [0, 1], further: [0, -1] }[intent as string];
+    if (dir) {
+      if (!d) {
+        if (dir[0]) this.stepFocus(dir[0] as 1 | -1);
+        return !!dir[0];
+      }
+      if (d.target) {
+        // Away from the mouth first, towards the learner, then on from there.
+        const l = this.local(this.targetMouth(d.target).pos);
+        this.endVesselPour(d);
+        this.holdOver(d, null);
+        l.z += 0.7;
+        this.carryKept(d, this.rootOf(l));
+        this.onHandChange();
+        return true;
+      }
+      const step = (fine ? 0.005 : 0.02) / S; // 5 mm or 2 cm
+      const l = this.local(d.carry);
+      l.x += dir[0] * step;
+      l.z += dir[1] * step;
+      if (!this.carryKept(d, this.rootOf(l))) this.onHeldRefused("That is the edge of the bench.");
+      this.hoverFocus = this.heldFocus(d);
+      return true;
+    }
+    if (intent === "hold") {
+      if (d) return this.setDownHeld(), true;
+      const f = this.ix.focus;
+      if (!f) return false;
+      const o = this.keyFocus ?? f.obj;
+      const t = this.targetOf(o);
+      if (t?.kind === "vessel" && this.handsEmpty()) {
+        if (this.pickUpVessel(t.id)) this.onVesselPicked(t.id);
+      } else f.run();
+      return true;
+    }
+    if (intent === "tilt-more" || intent === "tilt-less") {
+      if (!d?.target) return false;
+      d.levelling = false;
+      d.keyTilt = intent === "tilt-more" ? 1 : -1;
+      this.hand.beginTilt("key");
+      return true;
+    }
+    return false;
+  }
+
+  private wheelIdle = 0;
+  private scroll = new ScrollTilt();
+  /**
+   * Scrolling tips what is held over a mouth, and it stays as far over as it was tipped: a touchpad
+   * has no button to hold. It comes level when it is scrolled back, clicked or moved away, or when
+   * the learner has not touched anything for a few seconds.
+   */
+  private wheelHolding(deltaY: number): boolean {
+    const d = this.kept ?? this.reagent;
+    if (!d?.target || (this.gestures.owner && this.gestures.owner !== "object")) return false;
+    d.levelling = false;
+    this.hand.beginTilt("wheel");
+    if ("style" in d && d.style !== "pour") {
+      this.squeezeOnce(d);
+      return true;
+    }
+    d.tilt = this.scroll.turn(d.tilt, "style" in d ? this.reagentRest(d) : this.restTilt(d), deltaY);
+    this.keepAwake();
+    return true;
+  }
+
+  private keepAwake() {
+    clearTimeout(this.wheelIdle);
+    this.wheelIdle = window.setTimeout(() => this.levelScroll(), 3000);
+  }
+
+  private levelScroll() {
+    clearTimeout(this.wheelIdle);
+    this.hand.endTilt("wheel");
+  }
+
+  /* ---------- by mouse or touchpad: in the hand means under the pointer ---------- */
+
+  /** The mouth nearest the pointer. It takes a clear move away to leave one, so tipping is steady. */
+  private mouthNear<T extends PourTarget>(over: T | null, candidates: T[], p: Point): T | null {
+    let best: T | null = null;
+    let bestD = 100;
+    for (const id of candidates) {
+      const at = this.targetScreen(id);
+      if (!at) continue;
+      const dist = Math.hypot(at.x - p.x, at.y - p.y) - (id === over ? 45 : 0);
+      if (dist < bestD) {
+        bestD = dist;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  /** A glass in the hand goes where the pointer goes. */
+  private followPointer(d: NonNullable<typeof this.vesselDrag>, p: PointerSample) {
+    const ground = this.groundPoint(p, new THREE.Plane(), new THREE.Vector3());
+    const under = !d.target && ground ? this.setDownAt(d, ground) : null;
+    const onHeater = !!under && "place" in under && under.place !== "bench";
+    const t = onHeater ? null : this.mouthNear(d.target, this.pourTargets(d.id), p);
+    if (t !== d.target) {
+      this.levelScroll();
+      this.scroll.reset();
+      this.endVesselPour(d);
+      this.holdOver(d, t);
+    } else if (this.hand.isTilting) this.keepAwake();
+    if (!t && ground) this.carryKept(d, ground);
+    this.hoverFocus = this.heldFocus(d);
+    this.renderer.domElement.style.cursor = "grabbing";
+  }
+
+  /** Press on a glass or a bottle and move: it is in the hand from there. Let go over a mouth and it stays in the hand. */
+  private grabByHand(hit: THREE.Object3D, t: BenchTarget | null, p: PointerSample): Gesture | null {
+    if (p.kind === "touch" || !tapPicksUp({ keepHolding: this.keepHolding, handsEmpty: t?.kind === "item" ? this.canTakeBottle() : this.handsEmpty() })) return null;
+    const vessel = this.vesselStandingOn(hit) ?? (t?.kind === "vessel" ? t.id : null);
+    if (vessel && shown(this.liftObject(vessel))) {
+      let inner: Gesture | null = null;
+      return {
+        owner: "object",
+        start: (at) => {
+          if (!this.pickUpVessel(vessel, true)) return false;
+          this.onVesselPicked(vessel);
+          inner = this.grabVessel(vessel);
+          this.vesselDrag!.lastY = at.y;
+          this.hand.beginTilt("press");
+        },
+        drag: (at) => inner!.drag!(at),
+        release: (at) => {
+          const d = this.kept;
+          if (!d) return;
+          if (d.offBench) {
+            // Really let go of, past the edge of the bench: it falls.
+            this.hand.dropped();
+            return inner!.release!(at);
+          }
+          this.hand.endTilt("press");
+          if (!d.target) this.tapHolding(d, null, at);
+        },
+        cancel: () => void this.hand.putBack(),
+      };
+    }
+    if (t?.kind !== "item") return null;
+    const id = t.id;
+    return {
+      owner: "object",
+      start: (at) => {
+        if (!this.pickUpReagent(id)) return false;
+        if (this.reagent) this.reagent.lastY = at.y;
+        this.hand.beginTilt("press");
+      },
+      drag: (at) => (this.reagent ? this.dragReagent(this.reagent, at) : this.toolGesture?.drag?.(at)),
+      release: () => {
+        this.hand.endTilt("press");
+        if (this.reagent ? !this.reagent.target : !this.bottleDrag?.target) this.hand.putBack();
+        else if (!this.reagent) this.dropScoop();
+      },
+      cancel: () => void this.hand.putBack(),
+    };
+  }
+
+  /* ---------- a reagent bottle in the hand ---------- */
+
+  private reagent: HeldReagent | null = null;
+  private toolGesture: Gesture | null = null;
+  private drops: { m: THREE.Mesh; v: number; floor: number; land: () => void }[] = [];
+
+  /** Main says whether this reagent may be picked up (it then counts as the one in use), and hears when it is put down. */
+  onReagentPicked: (id: string) => boolean = () => false;
+  onReagentDown: (id: string) => void = () => {};
+  /** Liquid from a bottle reaches a vessel. Returns false if it was stopped (no goggles, a flame, hot glass). */
+  onReagentPour: (id: string, into: VesselId, ml: number) => boolean = () => false;
+  onReagentPourEnd: () => void = () => {};
+  /** A solid held over a vessel is dropped in. */
+  onScoopDrop: (id: string, into: VesselId) => boolean = () => false;
+  onCap: (id: string, open: boolean) => void = () => {};
+
+  private styleOf(id: string): Dispense {
+    const info = this.itemInfo.get(id);
+    return info ? dispenseOf(info.kind, recordFor(info)?.container.container_type) : "pour";
+  }
+
+  /** The inside of a bottle, from its model: a body, a shoulder and a neck. */
+  private bottleInside(g: THREE.Group): { inside: Profile; vol: number } {
+    const body = g.getObjectByName("body") as THREE.Mesh | undefined;
+    const contents = g.getObjectByName("contents") as THREE.Mesh | undefined;
+    const cap = this.capOf(g.userData.itemId);
+    const size = (m?: THREE.Mesh) => {
+      if (!m?.geometry) return null;
+      m.geometry.computeBoundingBox();
+      return m.geometry.boundingBox;
+    };
+    const b = size(body);
+    const H = b ? b.max.y : ((g.userData.height as number | undefined) ?? 0.6) / MODEL_SCALE;
+    const R = (b ? b.max.x : 0.036) - 0.0015;
+    const neck = Math.max(0.006, Math.min(R, ((size(cap)?.max.x ?? 0.016) - 0.0025) * 0.85));
+    const shoulder = H * 0.72;
+    const inside: Profile = { r: (y) => (y < shoulder ? R : y > H * 0.86 ? neck : R + ((neck - R) * (y - shoulder)) / (H * 0.14)), y0: 0.002, y1: H, mouthR: neck };
+    const level = Math.min(size(contents)?.max.y ?? H * 0.65, H * 0.8);
+    return { inside, vol: volumeBelow(inside, 0, level) * 1e6 };
+  }
+
+  /** Pick a reagent up with the hand: a bottle to pour, squeeze or drip from, or a portion of solid on its tool. */
+  pickUpReagent(id: string): boolean {
+    const g = this.bottles.get(id);
+    if (!g || !shown(g) || this.hand.thing || this.vesselDrag || this.kitDrag || this.bottleDrag || this.reagent || this.busy) return false;
+    const style = this.styleOf(id);
+    const name = this.itemNames.get(id) ?? id;
+    if (style === "scoop" && !this.isOpen(id)) {
+      this.onHeldRefused(`Open the jar first: right-click it (or two-finger click, or press O).`);
+      return false;
+    }
+    if (!this.onReagentPicked(id)) return false;
+    this.scroll.reset();
+    this.hoverFocus = this.keyFocus = null;
+    if (style === "scoop") {
+      const tool = this.grabBottle(id, g);
+      tool.start!({ y: 0 } as PointerSample);
+      this.toolGesture = tool;
+      const done = () => {
+        this.toolGesture = null;
+        tool.cancel!("abort");
+        this.onReagentDown(id);
+      };
+      this.hand.take({ name, setDown: () => (done(), null), putBack: done, level: () => {} });
+      return true;
+    }
+    const at = g.position.clone();
+    const b: HeldReagent = {
+      id, g, style, ...this.bottleInside(g), target: null, tilt: 0, lastY: 0,
+      carry: new THREE.Vector3(at.x, at.y + 0.18, Math.max(at.z, -0.35)), pending: 0, since: 0, rate: 0, squeeze: 0, nextDrop: 0, releasing: 0,
+    };
+    this.reagent = b;
+    const home = () => {
+      if (this.reagent !== b || b.releasing) return;
+      this.endReagentPour(b);
+      b.releasing = 0.0001;
+      b.from = { pos: b.g.position.clone(), tilt: b.tilt };
+      b.target = null;
+      this.hoverFocus = null;
+      this.onReagentDown(id);
+    };
+    this.hand.take({
+      name,
+      setDown: () => (home(), null),
+      putBack: () => {
+        b.pending = 0; // what had not reached the glass stays in the bottle
+        home();
+      },
+      level: () => {
+        if (this.reagent !== b || b.releasing) return;
+        this.endReagentPour(b);
+        b.levelling = true;
+      },
+    });
+    return true;
+  }
+
+  private endReagentPour(b: HeldReagent) {
+    this.flushReagent(b);
+    b.squeeze = 0;
+    b.nextDrop = 0;
+    if (b.pouring) this.onReagentPourEnd();
+    b.pouring = false;
+  }
+
+  private flushReagent(b: HeldReagent) {
+    const ml = b.pending;
+    b.pending = b.since = 0;
+    if (b.target && ml > 0) this.giveReagent(b, b.target, ml);
+  }
+
+  private giveReagent(b: HeldReagent, into: VesselId, ml: number) {
+    b.pouring = true;
+    if (this.onReagentPour(b.id, into, ml)) {
+      if (into === "flask") this.rig.swirlFlask();
+      return;
+    }
+    // Stopped: upright at once, and the reason is on screen.
+    b.pending = b.squeeze = 0;
+    b.levelling = true;
+    b.pouring = false;
+    this.levelScroll();
+  }
+
+  /** The tilt at which a bottle is held over a mouth: just short of pouring, or as far as its nozzle needs. */
+  private reagentRest(b: HeldReagent): number {
+    if (!b.target) return 0;
+    if (b.style === "drop") return 1.95;
+    if (b.style === "squeeze") return 0.6;
+    return Math.max(0, onsetTilt(b.inside, b.vol * 1e-6) - 0.05);
+  }
+
+  private reagentOver(b: HeldReagent, t: VesselId | null) {
+    if (t === b.target) return;
+    this.levelScroll();
+    this.scroll.reset();
+    this.endReagentPour(b);
+    b.target = t;
+    b.levelling = false;
+    if (t && b.style === "pour") b.tilt = this.reagentRest(b);
+  }
+
+  private reagentTargets(): VesselId[] {
+    return (["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((v) => this.canPourInto(v));
+  }
+
+  private followReagent(b: HeldReagent, p: Point) {
+    if (b.releasing) return;
+    this.reagentOver(b, this.mouthNear(b.target, this.reagentTargets(), p));
+    if (b.target && this.hand.isTilting) this.keepAwake();
+    if (!b.target) this.carryReagent(b, p);
+    this.reagentPrompt(b);
+  }
+
+  /** Pressed and moving: over a mouth, sliding up tips it. */
+  private dragReagent(b: HeldReagent, p: Point) {
+    if (b.releasing) return;
+    const was = b.target;
+    this.reagentOver(b, this.mouthUnder(b.target, this.reagentTargets(), p, false));
+    if (b.target && b.target === was && b.style === "pour") b.tilt = Math.min(1.75, Math.max(0, b.tilt + (b.lastY - p.y) * 0.0015));
+    b.lastY = p.y;
+    if (!b.target) this.carryReagent(b, p);
+    this.reagentPrompt(b);
+  }
+
+  /** Under the pointer, above the bench; in front of the shelf it rises to where the pointer is. */
+  private carryReagent(b: HeldReagent, p: Point) {
+    this.ray(p);
+    const o = this.root.worldToLocal(this.raycaster.ray.origin.clone());
+    const e = this.root.worldToLocal(this.raycaster.ray.at(1, new THREE.Vector3()));
+    const dir = e.sub(o);
+    const lo = this.local(o);
+    const l1 = this.local(o.clone().add(dir));
+    const dz = l1.z - lo.z;
+    const surf = this.benches.activeDef.surface;
+    const front = Math.max(surf.minZ, -0.35);
+    const toBench = dir.y < -1e-6 ? -o.y / dir.y : Infinity;
+    const toShelf = dz < -1e-6 ? (front - lo.z) / dz : Infinity;
+    const k = Math.min(toBench, toShelf);
+    if (!Number.isFinite(k) || k <= 0) return;
+    const at = o.clone().addScaledVector(dir, k);
+    const l = this.local(at);
+    l.x = Math.min(surf.maxX, Math.max(surf.minX, l.x));
+    l.z = Math.min(surf.maxZ, Math.max(front, l.z));
+    const r = this.rootOf(l);
+    b.carry.set(r.x, Math.min(1.9, Math.max(0.25, at.y)), r.z);
+  }
+
+  private reagentPrompt(b: HeldReagent) {
+    const name = this.itemNames.get(b.id) ?? b.id;
+    const shut = hasCap(b.style) && !this.isOpen(b.id);
+    const cap = hasCap(b.style) ? { alt: shut ? "Take the cap off" : "Put the cap on", altKey: "Right-click" } : {};
+    const run = () => {};
+    this.renderer.domElement.style.cursor = "grabbing";
+    if (!b.target) {
+      this.hoverFocus = { id: `reagent-${b.id}`, obj: b.g, key: "Click", name, verb: "Put it back. Move over glassware to use it", run, ...cap };
+      return;
+    }
+    const live = `${this.vesselVolume(b.target).toFixed(1)} cm³`;
+    this.hoverFocus = shut
+      ? { id: `shut-${b.target}`, obj: this.vesselObject(b.target), key: "Closed", name, verb: "Nothing comes out with the cap on", run, ...cap }
+      : {
+          id: `reagent-${b.target}`,
+          obj: this.vesselObject(b.target),
+          key: b.style === "drop" ? "Click" : "Hold",
+          name: this.vesselName(b.target),
+          live,
+          verb: b.style === "pour" ? "Slide up to pour, or scroll" : b.style === "drop" ? "One drop. Hold for more" : "Squeeze to run it in",
+          run,
+          ...cap,
+        };
+  }
+
+  /** A press while a reagent is in the hand. */
+  private claimReagent(p: PointerSample): Gesture {
+    const b = this.reagent;
+    const hit = this.pick(p);
+    const t = hit && this.targetOf(hit);
+    if (b?.target) {
+      const base = this.targetScreen(b.target);
+      const by = base ? { x: base.x - p.x, y: base.y + 40 - p.y } : { x: 0, y: 0 };
+      const squeezing = b.style !== "pour";
+      const begin = () => {
+        b.lastY = p.y + by.y;
+        b.levelling = false;
+        this.hand.beginTilt("press");
+      };
+      if (squeezing) {
+        // Squeezed from the moment it is pressed, for as long as it is pressed.
+        begin();
+        this.squeezeOnce(b);
+        if (b.style === "squeeze") b.squeeze = Infinity;
+        else b.nextDrop = 0.5;
+        const end = () => this.hand.endTilt("press");
+        return { owner: "object", tap: end, start: () => {}, release: end, cancel: () => void this.hand.putBack() };
+      }
+      return {
+        owner: "object",
+        tap: () => {
+          if (this.hand.isTilting) this.levelScroll(); // a click stops a pour that was tipped by scrolling
+        },
+        start: begin,
+        drag: (at) => this.dragReagent(b, { x: at.x + by.x, y: at.y + by.y }),
+        wheel: (dy) => this.wheelHolding(dy),
+        release: () => this.hand.endTilt("press"),
+        cancel: () => void this.hand.putBack(),
+      };
+    }
+    if (!b && this.bottleDrag?.target) return { owner: "operate", tap: () => this.dropScoop() };
+    // Other equipment that takes a reagent: the burette, the balance, the volumetric flask.
+    if (t && t.kind !== "item" && t.kind !== "vessel") {
+      const hold = this.canHold(t) ? { begin: () => this.benchHold(t, true), end: () => this.benchHold(t, false) } : undefined;
+      if (hold || t.kind === "station" || t.kind === "buretteTube") {
+        const shut = !!b && hasCap(b.style) && !this.isOpen(b.id) && t.kind !== "buretteTap";
+        return { owner: "operate", hold, tap: () => (shut ? this.onHeldRefused("The cap is on: right-click (or two-finger click, or press O) to take it off.") : void this.benchTap(t)) };
+      }
+    }
+    const other = t?.kind === "item" && t.id !== b?.id && t.id !== this.bottleDrag?.itemId ? t.id : null;
+    return {
+      owner: "camera",
+      start: () => void (this.hoverFocus = null),
+      tap: () => {
+        this.hand.setDown();
+        if (other) this.nextReagent = other; // straight on to the next bottle, once this one is back
+      },
+    };
+  }
+
+  private nextReagent: string | null = null;
+  /** Put this reagent in the hand as soon as the hand is free. */
+  takeNext(id: string) {
+    this.hand.putBack();
+    this.nextReagent = id;
+  }
+
+  private dropScoop() {
+    const d = this.bottleDrag;
+    if (!d?.target) return;
+    const { itemId, target } = d;
+    // The tool goes on to the drop from where it is: only the hand is empty now.
+    this.bottleDrag = null;
+    this.hoverFocus = null;
+    this.showPourGuide(d.g, null);
+    this.toolGesture = null;
+    this.hand.dropped();
+    if (!this.onScoopDrop(itemId, target)) this.restTool(d.tool!);
+  }
+
+  /** One squeeze: a short jet from a wash bottle, or a drop from a dropper. */
+  private squeezeOnce(b: HeldReagent) {
+    if (!b.target || b.releasing) return;
+    if (b.style === "squeeze") return void (b.squeeze = Math.max(b.squeeze, 0.25));
+    if (this.drops.length > 3) return;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), new THREE.MeshStandardMaterial({ color: this.itemInfo.get(b.id)?.color ?? "#cfe6f5", roughness: 0.15 }));
+    m.position.copy(this.lipOf(b));
+    this.root.add(m);
+    const into = b.target;
+    this.drops.push({ m, v: 0, floor: this.surfaceRootY(into), land: () => {
+      this.giveReagent(b, into, 0.05);
+      if (this.hand.isTilting || !b.pouring) return;
+      b.pouring = false; // the squeeze was over before the drop landed
+      this.onReagentPourEnd();
+    } });
+  }
+
+  private lipOf(b: HeldReagent): THREE.Vector3 {
+    const H = (b.g.userData.height as number | undefined) ?? 0.6;
+    const R = b.style === "pour" ? b.inside.mouthR * MODEL_SCALE : 0;
+    const top = b.style === "pour" ? b.inside.y1 * MODEL_SCALE : H;
+    const c = Math.cos(b.tilt);
+    const sn = Math.sin(b.tilt);
+    return new THREE.Vector3(-R * c - top * sn, -R * sn + top * c, 0).add(b.g.position);
+  }
+
+  private stepReagent(dt: number) {
+    for (const d of [...this.drops]) {
+      d.v += 9 * dt;
+      d.m.position.y -= d.v * dt;
+      if (d.m.position.y > d.floor) continue;
+      this.root.remove(d.m);
+      this.drops.splice(this.drops.indexOf(d), 1);
+      d.land();
+    }
+    const b = this.reagent;
+    if (!b) {
+      if (this.nextReagent && !this.hand.thing && !this.busy) {
+        const id = this.nextReagent;
+        this.nextReagent = null;
+        this.pickUpReagent(id);
+      }
+      return;
+    }
+    const g = b.g;
+    if (b.releasing) {
+      b.releasing += dt / 0.4;
+      const x = Math.min(1, b.releasing);
+      const e = x * x * (3 - 2 * x);
+      const home = this.homes.get(b.id)!;
+      g.position.lerpVectors(b.from!.pos, home, e);
+      g.rotation.z = b.from!.tilt * (1 - e);
+      if (x >= 1) this.reagent = null;
+      return;
+    }
+    const rest = this.reagentRest(b);
+    if (!b.target) {
+      b.tilt *= Math.max(0, 1 - dt * 10);
+      g.position.lerp(b.carry, Math.min(1, dt * 14));
+      g.rotation.z = b.tilt;
+      b.rate = 0;
+      return;
+    }
+    if (b.levelling || b.style !== "pour") {
+      b.tilt += (rest - b.tilt) * Math.min(1, dt * 10);
+      if (Math.abs(b.tilt - rest) < 0.004) {
+        b.tilt = rest;
+        b.levelling = false;
+      }
+    }
+    // Hold it so the lip is just above the middle of the glass's mouth.
+    const m = this.targetMouth(b.target);
+    g.position.set(0, 0, 0);
+    const lip = this.lipOf(b);
+    g.position.set(m.pos.x - lip.x, m.top + (isTube(b.target) ? 0.07 : 0.11) - lip.y, m.pos.z);
+    g.rotation.z = b.tilt;
+    const shut = hasCap(b.style) && !this.isOpen(b.id);
+    if (b.style === "drop") {
+      if (b.nextDrop > 0 && this.hand.isTilting && (b.nextDrop -= dt) <= 0) {
+        this.squeezeOnce(b);
+        b.nextDrop = 0.4;
+      }
+      return;
+    }
+    if (b.style === "squeeze") {
+      b.rate = b.squeeze > 0 ? 4 : 0; // cm³/s from a squeezed wash bottle
+      b.squeeze = Math.max(0, b.squeeze - dt);
+    } else b.rate = shut || b.levelling ? 0 : weirRateMlS(b.inside, b.tilt, b.vol);
+    if (b.rate > 0) {
+      b.pending += b.rate * dt;
+      b.since += dt;
+      if (b.pending >= 0.5 || b.since >= 0.15) this.flushReagent(b);
+    }
+    if (b.rate > 0.05 && b.target) {
+      const from = this.lipOf(b);
+      const w = Math.min(2.2, Math.max(0.4, Math.sqrt(b.rate / 5)));
+      this.stream.visible = true;
+      this.stream.position.copy(from);
+      this.stream.scale.set(w, Math.max(0.04, from.y - this.surfaceRootY(b.target)), w);
+      this.stream.material.color.set(this.itemInfo.get(b.id)?.color ?? "#cfe6f5");
+    }
+    this.reagentPrompt(b);
+  }
+
+  /* ----- caps ----- */
+
+  /** Caps that are off (or on their way): each lies beside its bottle's place until it is put back. */
+  private caps = new Map<string, { cap: THREE.Mesh; model: THREE.Object3D; open: boolean; t: number; from: THREE.Vector3; turn: THREE.Quaternion }>();
+
+  private capOf(id: string): THREE.Mesh | undefined {
+    return this.caps.get(id)?.cap ?? (this.bottles.get(id)?.getObjectByName("cap") as THREE.Mesh | undefined);
+  }
+
+  /** A bottle with no separate cap (its model has not loaded) counts as open. */
+  isOpen(id: string): boolean {
+    return this.caps.get(id)?.open ?? !this.capOf(id);
+  }
+
+  toggleCap(id: string) {
+    if (!hasCap(this.styleOf(id))) {
+      this.onHeldRefused(this.styleOf(id) === "drop" ? "This is a dropper bottle: it has no cap to take off. Hold it over the glass and click for a drop." : "This is a wash bottle: hold it over the glass and press to squeeze it.");
+      return;
+    }
+    const cap = this.capOf(id);
+    if (!cap) return;
+    const open = !this.isOpen(id);
+    if (!open && this.reagent?.id === id) this.levelScroll();
+    let c = this.caps.get(id);
+    if (!c) {
+      c = { cap, model: cap.parent!, open, t: 0, from: new THREE.Vector3(), turn: new THREE.Quaternion() };
+      this.caps.set(id, c);
+      this.root.attach(cap);
+    }
+    c.open = open;
+    c.t = 0;
+    c.from.copy(cap.position);
+    c.turn.copy(cap.quaternion);
+    this.onCap(id, open);
+  }
+
+  /** Put every cap back at once (the bench is being tidied, or a bottle is going away). */
+  private closeCaps(only?: string) {
+    for (const [id, c] of [...this.caps]) if (!only || id === only) this.seatCap(id, c);
+  }
+
+  private seatCap(id: string, c: { cap: THREE.Mesh; model: THREE.Object3D }) {
+    c.model.add(c.cap);
+    c.cap.position.set(0, 0, 0);
+    c.cap.quaternion.identity();
+    c.cap.scale.setScalar(1);
+    this.caps.delete(id);
+  }
+
+  private stepCaps(dt: number) {
+    for (const [id, c] of [...this.caps]) {
+      if (c.t >= 1 && c.open) continue;
+      c.t = Math.min(1, c.t + dt / 0.4);
+      const e = c.t * c.t * (3 - 2 * c.t);
+      const to = new THREE.Vector3();
+      const turn = new THREE.Quaternion();
+      if (c.open) {
+        // Lying beside the bottle's place, on the same surface.
+        const home = this.homes.get(id)!;
+        c.cap.geometry.computeBoundingBox();
+        const box = c.cap.geometry.boundingBox!;
+        const r = ((this.bottleInside(this.bottles.get(id)!).inside.r(0.01) + box.max.x) * MODEL_SCALE) + 0.05;
+        to.set(home.x + r, home.y - box.min.y * MODEL_SCALE, home.z + 0.08);
+      } else {
+        this.root.worldToLocal(c.model.getWorldPosition(to));
+        c.model.getWorldQuaternion(turn);
+      }
+      c.cap.position.lerpVectors(c.from, to, e);
+      c.cap.position.y += Math.sin(Math.PI * e) * 0.18; // up and over
+      c.cap.quaternion.slerpQuaternions(c.turn, turn, e);
+      if (c.t >= 1 && !c.open) this.seatCap(id, c);
+    }
+  }
+
+  /* ----- where it would stand ----- */
+
+  private spot: { group: THREE.Group; ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; mark: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; tick: THREE.Texture; cross: THREE.Texture } | null = null;
+
+  /** A ring where the carried object would stand: blue with a tick, or amber with a cross. */
+  private stepFootprint() {
+    const d = this.vesselDrag;
+    const k = this.kitDrag;
+    let at: THREE.Vector3 | null = null;
+    let ok = true;
+    let r = 0;
+    if (k) {
+      at = k.obj.position;
+      ok = k.ok;
+      r = this.footprint(k.kit);
+    } else if (d && !d.releasing && !d.target && !d.offBench) {
+      r = this.footprint(d.id);
+      if (d.preview) ({ at, ok } = d.preview);
+      else if (d.setDown && "place" in d.setDown) at = d.setDown.at;
+      else if (d.setDown) {
+        at = d.carry;
+        ok = false;
+      }
+    }
+    if (!at) {
+      if (this.spot) this.spot.group.visible = false;
+      return;
+    }
+    const s = (this.spot ??= this.buildSpot());
+    s.group.visible = true;
+    s.group.position.set(at.x, 0.012, at.z);
+    s.ring.scale.setScalar(r);
+    s.ring.material.color.set(ok ? "#2f7fe0" : "#e08a00");
+    s.mark.position.set(0, 0.004, r + 0.13);
+    s.mark.material.map = ok ? s.tick : s.cross;
+  }
+
+  private buildSpot() {
+    const sign = (text: string, color: string) => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const g = c.getContext("2d")!;
+      g.fillStyle = color;
+      g.beginPath();
+      g.arc(32, 32, 30, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#fff";
+      g.font = "bold 44px system-ui, sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(text, 32, 35);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+    const tick = sign("✓", "#2f7fe0");
+    const cross = sign("✕", "#e08a00");
+    const flat = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false } as const;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.9, side: THREE.DoubleSide }));
+    const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), new THREE.MeshBasicMaterial({ ...flat, map: tick }));
+    ring.rotation.x = mark.rotation.x = -Math.PI / 2;
+    ring.renderOrder = mark.renderOrder = 9;
+    const group = new THREE.Group();
+    group.add(ring, mark);
+    this.root.add(group);
+    return { group, ring, mark, tick, cross };
   }
 
   /* ---------- Stage 7: carrying glassware to a new place, sliding the heaters along the bench ---------- */
@@ -2649,7 +3780,7 @@ export class LabScene {
    * the sink and so on. Walls, the bench itself and flat markings are left out.
    */
   private benchObstacles(ignore: THREE.Object3D[]): THREE.Box3[] {
-    const skip = new Set<THREE.Object3D>([...ignore, this.activeRing, this.ring, this.stream, this.probes.ph, this.probes.cond]);
+    const skip = new Set<THREE.Object3D>([...ignore, this.activeRing, this.ring, this.stream, this.probes.ph, this.probes.cond, ...(this.spot ? [this.spot.group] : [])]);
     if (this.tripod.visible && ignore.includes(this.burner)) skip.add(this.tripod);
     const out: THREE.Box3[] = [];
     const inv = this.root.matrixWorld.clone().invert();
@@ -2999,6 +4130,15 @@ export class LabScene {
     } else if (d.target) {
       // Hold it so the lip sits just above the other vessel's mouth.
       const t = this.targetMouth(d.target);
+      if (d.keyTilt) d.tilt = Math.min(1.75, Math.max(0, d.tilt + d.keyTilt * 0.5 * dt));
+      if (d.levelling) {
+        const rest = this.restTilt(d);
+        d.tilt += (rest - d.tilt) * Math.min(1, dt * 10);
+        if (Math.abs(d.tilt - rest) < 0.004) {
+          d.tilt = rest;
+          d.levelling = false;
+        }
+      }
       const th = d.tilt;
       const lip = new THREE.Vector3(
         (-drawn.mouthR * Math.cos(th) - drawn.y1 * Math.sin(th)) * k,
@@ -3019,7 +4159,7 @@ export class LabScene {
     d.obj.updateMatrixWorld(true);
 
     // The pour: liquid runs over the lip at the weir rate for this tilt and volume.
-    d.rate = d.target && !d.releasing ? weirRateMlS(this.realProfile(d.id), d.tilt, vol) : 0;
+    d.rate = d.target && !d.releasing && !d.levelling ? weirRateMlS(this.realProfile(d.id), d.tilt, vol) : 0;
     if (d.rate > 0) {
       d.pending += Math.min(d.rate * dt, Math.max(0, vol - d.pending));
       d.since += dt;
@@ -3333,6 +4473,11 @@ export class LabScene {
   private claim(p: PointerSample): Gesture | null {
     const main = p.button === 0;
     if (this.mode === "walk") return main ? this.lookAround(p) : null;
+    if (p.button === 2) {
+      // The right button (or a two-finger click) takes a cap off, or puts it back.
+      const id = this.reagent?.id ?? (this.pick(p)?.userData.itemId as string | undefined);
+      if (id) return { owner: "operate", tap: () => this.toggleCap(id) };
+    }
     if (!main) return { owner: "camera" };
     if (this.splintDrag?.done) {
       // Reaching for something else: the used splint goes in the bin now.
@@ -3341,16 +4486,18 @@ export class LabScene {
     }
     const shards = this.shardsUnder(p);
     if (shards) return { owner: "operate", tap: () => this.onShardsTap(shards) };
+    if (this.kept) return this.claimHolding(this.kept, p);
+    if (this.hand.thing) return this.claimReagent(p);
     const hit = this.pick(p);
     // Turning the view leaves behind whatever the mouse was over, so E does not act on it unseen.
     const start = () => void (this.hoverFocus = null);
     if (!hit) return { owner: "camera", start };
-    const tap = () => this.tapTarget(hit);
+    const tap = () => this.tapTarget(hit, p);
     const t = this.targetOf(hit);
     if (t && this.canHold(t)) {
       return { owner: "operate", tap, hold: this.busy ? undefined : { begin: () => this.benchHold(t, true), end: () => this.benchHold(t, false) } };
     }
-    const grab = this.grabUnder(hit, t);
+    const grab = this.grabByHand(hit, t, p) ?? this.grabUnder(hit, t);
     if (!grab) return { owner: "camera", tap, start };
     // One thing at a time: a pour is playing, or a glass is still on its way back to the bench
     // (which leaves the other hand free for a bottle).
@@ -3415,6 +4562,16 @@ export class LabScene {
       el.style.cursor = "crosshair";
       return;
     }
+    if (p.dx || p.dy) this.keyFocus = null; // the mouse has taken over from the keys
+    if (this.kept && !this.kept.follow && p.kind !== "touch") {
+      // Picked up with the keyboard, and now the mouse moves: it is in that hand from here.
+      this.kept.follow = true;
+      this.kept.preview = null;
+      this.onHandChange();
+    }
+    if (this.kept) return this.kept.follow ? this.followPointer(this.kept, p) : this.hoverHolding(this.kept, p);
+    if (this.reagent) return this.followReagent(this.reagent, p);
+    if (this.bottleDrag?.tool && this.hand.thing) return this.toolGesture?.drag?.(p);
     const hit = this.pick(p);
     this.hoverFocus = hit && p.kind === "mouse" ? this.benchFocus(hit) : null;
     el.style.cursor = hit ? "pointer" : "grab";
@@ -3425,7 +4582,12 @@ export class LabScene {
     listenForGestures(el, this.gestures, {
       cameraMay: (allowed) => this.freeCamera(allowed),
       hover: (p) => this.hover(p),
-      leave: () => (this.hoverFocus = null),
+      leave: () => {
+        this.hoverFocus = null;
+        if (this.vesselDrag) this.vesselDrag.preview = null;
+      },
+      lost: () => void this.hand.putBack(),
+      wheel: (deltaY) => this.wheelHolding(deltaY),
     });
     document.addEventListener("pointerlockchange", () => {
       this.locked = document.pointerLockElement === el;
@@ -3435,6 +4597,9 @@ export class LabScene {
     window.addEventListener("keydown", (e) => {
       if (isTyping(e.target) || this.gestures.handsBusy) return;
       const intent = keyIntent(e);
+      const at = { mode: this.mode, handsBusy: false, holding: !!this.hand.thing, target: e.target, handled: e.defaultPrevented };
+      if (!intent || !benchOwnsKey(intent, at)) return;
+      if (!e.ctrlKey && !e.metaKey && this.mode === "bench" && this.handleKey(intent, e.shiftKey)) return e.preventDefault();
       const f = this.ix.focus;
       if (intent === "use" && f) {
         e.preventDefault();
@@ -3446,6 +4611,12 @@ export class LabScene {
         e.preventDefault();
         this.setMode("walk");
       }
+    });
+    window.addEventListener("keyup", (e) => {
+      const intent = keyIntent(e);
+      if (intent !== "tilt-more" && intent !== "tilt-less") return;
+      if (this.kept) this.kept.keyTilt = 0;
+      this.hand.endTilt("key");
     });
   }
 
@@ -3590,7 +4761,7 @@ export class LabScene {
 
   /** True while the learner is holding a vessel (picked up, pouring, or being set down). */
   get holdingVessel(): boolean {
-    return !!this.vesselDrag?.moved || !!this.bottleDrag?.moved || !!this.splintDrag?.moved || !!this.markerDrag?.moved;
+    return !!this.vesselDrag?.moved || !!this.bottleDrag?.moved || !!this.reagent || !!this.splintDrag?.moved || !!this.markerDrag?.moved;
   }
 
   /** True while a bottle is on its way into a vessel (the pour animation is playing). */
@@ -3900,6 +5071,7 @@ export class LabScene {
    * experiment); nothing is created, removed, or emptied.
    */
   tidy(includeInUse = false): TidyReport {
+    if (!this.reagent) this.closeCaps();
     const def = this.benches.activeDef;
     const name = (id: string) => this.unitName(id);
     const report = (r: Partial<TidyReport>): TidyReport => {
@@ -3909,7 +5081,7 @@ export class LabScene {
     };
     const lay = storageLayout(def);
     if (!lay) return report({ message: "The wall bench is the shared area and keeps its own layout. Tidy Bench works at the island benches." });
-    if (this.anim || this.vesselDrag || this.kitDrag || this.bottleDrag || this.carry || this.tidyTweens.length) return report({ message: "Finish what you are doing first, then tidy the bench." });
+    if (this.anim || this.vesselDrag || this.kitDrag || this.bottleDrag || this.reagent || this.carry || this.tidyTweens.length) return report({ message: "Finish what you are doing first, then tidy the bench." });
     this.layOutHandKit();
     this.root.updateMatrixWorld(true);
     const mine = this.benches.objectsOn(def.id);
@@ -4318,7 +5490,10 @@ export class LabScene {
    */
   private setTilt(obj: THREE.Object3D, t: number) {
     obj.rotation.order = "YXZ";
-    obj.rotation.y = -this.yawOf(obj.parent);
+    obj.rotation.x = 0;
+    // Turned in the hand to read a scale; over a mouth its lip faces the pour again.
+    const spin = t > 0 || this.vesselDrag?.target ? 0 : ((obj.userData.spin as number | undefined) ?? 0);
+    obj.rotation.y = -this.yawOf(obj.parent) + spin;
     obj.rotation.z = t;
   }
 
@@ -4623,9 +5798,18 @@ export class LabScene {
   }
 
   /** A tap on a bench object: main's hands-on logic first, then the default action. */
-  private tapTarget(hit: THREE.Object3D) {
+  private tapTarget(hit: THREE.Object3D, p?: PointerSample) {
     const t = this.targetOf(hit);
+    // Without a pointer it is the keyboard, which moves a glass with the arrows.
+    const byMouse = !!p && p.kind !== "touch";
+    if (!this.finePointer) this.touched = { obj: hit, until: performance.now() + 2500 };
     if (t && this.benchTap(t)) return;
+    if (t?.kind === "vessel" && tapPicksUp({ keepHolding: this.keepHolding, handsEmpty: this.handsEmpty() })) {
+      this.onVesselPicked(t.id);
+      this.pickUpVessel(t.id, byMouse);
+      return;
+    }
+    if (t?.kind === "item" && byMouse && tapPicksUp({ keepHolding: this.keepHolding, handsEmpty: this.canTakeBottle() })) return void this.pickUpReagent(t.id);
     if (hit.userData.itemId) this.onPick(hit.userData.itemId);
     else if (hit.userData.buretteTap) this.onBuretteTap();
     else if (hit.userData.buretteTube) this.onBuretteTube();
@@ -4796,6 +5980,8 @@ export class LabScene {
     const u = o.userData;
     const t = this.targetOf(o);
     const d = t && this.describeBench(t);
+    if (t?.kind === "item" && d && this.keepHolding && this.finePointer && d.verb === "Pick up" && hasCap(this.styleOf(t.id)))
+      return { id: `${JSON.stringify(t)}|${d.verb}`, obj: o, key: "Click", name: d.name, verb: d.verb, alt: this.isOpen(t.id) ? "Put the cap on" : "Open it", altKey: "Right-click", run: () => this.tapTarget(o) };
     if (t && d) return { id: `${JSON.stringify(t)}|${d.verb}`, obj: o, key: "Click", name: d.name, verb: d.verb, run: () => this.tapTarget(o) };
     const key = "Click";
     const vesselVerb = (id: VesselId, what: string) => (this.activeVessel === id ? "Add the selected reagent" : `Work in the ${what}`);
@@ -4819,6 +6005,16 @@ export class LabScene {
     return null;
   }
 
+  /** What the prompt at the bench is about: what is held or pointed at, else what a key or a finger last chose. */
+  private benchPrompt(): Focus | null {
+    if (this.touched && (performance.now() > this.touched.until || !shown(this.touched.obj))) this.touched = null;
+    if (this.keyFocus && !shown(this.keyFocus)) this.keyFocus = null;
+    const o = this.kept ? null : this.keyFocus ?? this.touched?.obj ?? null;
+    const f = this.hoverFocus ?? (o && this.benchFocus(o));
+    if (!f || f.key !== "Click") return f;
+    return this.keyFocus && !this.hoverFocus ? { ...f, key: "Space", altKey: f.altKey && "O" } : this.finePointer ? f : { ...f, key: "Tap" };
+  }
+
   /** Every few frames: update the focus, glints and prompt position. */
   private updateInteract() {
     const el = this.renderer.domElement;
@@ -4831,7 +6027,7 @@ export class LabScene {
         this.updateGlints(f, w, h);
       }
     } else {
-      this.ix.setFocus(this.finePointer ? this.hoverFocus : null);
+      this.ix.setFocus(this.benchPrompt());
     }
     this.ix.place(this.camera, w, h);
   }
@@ -5058,7 +6254,7 @@ export class LabScene {
 
     // Selected bottle hovers slightly
     for (const [id, g] of this.bottles) {
-      if (this.anim?.group === g || (this.bottleDrag?.moved && this.bottleDrag.g === g)) continue;
+      if (this.anim?.group === g || (this.bottleDrag?.moved && this.bottleDrag.g === g) || this.reagent?.g === g) continue;
       const home = this.homes.get(id)!;
       const target = home.y + (id === this.selectedId ? 0.12 : 0);
       g.position.y += (target - g.position.y) * Math.min(1, dt * 10);
@@ -5172,6 +6368,10 @@ export class LabScene {
       this.controls.update();
     }
     this.stepVesselDrag(dt);
+    this.stepReagent(dt);
+    this.stepCaps(dt);
+    this.stepFootprint();
+    if (this.hand.thing && !this.vesselDrag?.kept && !this.reagent && !this.bottleDrag) this.hand.dropped();
     this.stepSolids(dt);
     this.stepSplint(dt);
     if (this.handKitPending) this.layOutHandKit();

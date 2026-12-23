@@ -27,6 +27,8 @@ import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
 import { isTube, LabScene, toolFor, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type MovableKit, type Place, type VesselId } from "./scene/lab";
 import { Immersive } from "./ui/immersive";
+import { keepHoldingDefault, tapPicksUp } from "./interaction/held";
+import { HeldBar } from "./ui/held-bar";
 import { benchOwnsKey, keyIntent } from "./input/keys";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Residue } from "./engine/separation";
 import { APPARATUS, APPARATUS_CATEGORIES } from "./scene/world";
@@ -742,6 +744,12 @@ function applyHeat() {
   for (const id of ["beaker", "flask"] as const) {
     const v = vessels[id];
     const p = placeOf[id];
+    // In the hand it is off the heat, whatever it stood on.
+    if (scene.inHand(id)) {
+      v.heatW = 0;
+      v.bathC = null;
+      continue;
+    }
     v.heatW = p === "hotplate" ? HEAT.hotplateW[hotplateLevel] : p === "tripod" && burnerOn ? HEAT.bunsenW : 0;
     v.bathC = p === "bath" ? bathSetC : null;
   }
@@ -1025,6 +1033,20 @@ function renderTray() {
   inventory?.sync();
 }
 
+/** The last thing used was a mouse or touchpad (not a finger, and not the keyboard). */
+let mouseLast = false;
+window.addEventListener("pointerdown", (e) => (mouseLast = e.pointerType !== "touch"), { capture: true });
+window.addEventListener("keydown", () => (mouseLast = false), { capture: true });
+const mouseHands = () => mouseLast && scene.keepHolding;
+
+/** Chosen from a list: by mouse it goes straight into the hand, otherwise it is selected as always. */
+function choose(id: string) {
+  if (!mouseHands() || scene.mode === "walk") return select(id);
+  const item = itemOf(id);
+  if (item?.shelf === "stock" && !takeStock(id)) return;
+  scene.takeNext(id);
+}
+
 const select = (id: string) => {
   if (scene.busy) return;
   if (task.id === "tit" && id === "hcl01") {
@@ -1137,6 +1159,7 @@ const add = async () => {
 /** Keep the compact selected-object strip in step with the bench. */
 function showSelectedContext() {
   if (!contextBar) return;
+  if (mouseHands()) return contextBar.hide(); // by mouse the bottle itself is used: no buttons
   const item = items.find((i) => i.id === selected);
   if (!item) {
     contextBar.hide();
@@ -1486,6 +1509,122 @@ scene.canLiftVessel = (id) => {
   return null;
 };
 scene.onLiftRefused = (msg) => note(msg, "warning");
+/* Stage B2: a glass kept in the hand between presses. The scene decides what may be done with it;
+ * here is only the bar that shows it, and what else has to wait or put it down first. */
+scene.handsEmpty = () => !selected && !held && !topUp;
+scene.canTakeBottle = () => !held && !topUp;
+scene.onVesselPicked = (id) => setActive(id);
+scene.onHeldRefused = (why) => ui.toast(why, "warning");
+const heldBar = new HeldBar($("stage"), {
+  setDown: () => scene.setDownHeld(),
+  putBack: () => void scene.hand.putBack(),
+  turn: (deg) => scene.turnHeld(deg),
+  moveTo: (id) => scene.moveHeldTo(id),
+  tilt: (f) => scene.tiltHeld(f),
+  level: () => scene.levelHeld(),
+});
+scene.onHandChange = () => {
+  heldBar.show(scene.heldView());
+  // By mouse nothing is pressed on screen: the prompt beside the glass says what the hand can do.
+  document.body.classList.toggle("in-hand", !!scene.hand.thing);
+};
+/* A reagent in the hand by mouse or touchpad. While it is held it is the selected reagent, so the
+ * burette, the balance and the volumetric flask take it as they always have. */
+scene.onReagentPicked = (id) => {
+  select(id);
+  return selected === id;
+};
+scene.onReagentDown = (id) => {
+  if (selected !== id) return;
+  putDown();
+  contextBar?.hide();
+};
+scene.onCap = (id, open) => {
+  recorder.log(t, open ? "open-bottle" : "close-bottle", { item: id });
+};
+scene.onScoopDrop = (id, into) => {
+  if (scene.busy) return false;
+  if (activeId !== into) setActive(into);
+  if (selected !== id || activeId !== into) return false;
+  void add().then(() => scene.onReagentDown(id));
+  if (scene.pouring) return true;
+  scene.onReagentDown(id); // refused, with a message
+  return false;
+};
+/* One tilt of a bottle is one action, however long it lasts: one undo step, one line in the log and
+ * one note with the total. The liquid itself arrives a little at a time, through the engine. */
+let reagentPour: { item: Item; into: VesselId; ml: number; spilt: number; before: number; start: number; rinse: boolean } | null = null;
+scene.onReagentPour = (id, into, ml) => {
+  const item = itemOf(id)!;
+  let p = reagentPour;
+  if (!p) {
+    if (activeId !== into) setActive(into);
+    if (activeId !== into) return false;
+    const flame = burnerOn && isFlammable(item);
+    if (flame) {
+      safetySlips++;
+      note(`Stopped: ${flameWarning(item)}`, "warning");
+      ui.toast(flameWarning(item), "warning");
+      recorder.log(t, "flame-rule", { item: id, blocked: true });
+      renderPPE();
+      return false;
+    }
+    const blocked = guardChemical(item, "pour");
+    if (blocked) {
+      recorder.log(t, "pour", { item: id, volumeMl: 0, accepted: false, blocked: true, reason: blocked });
+      return false;
+    }
+    if (shockCheck(into, roomC())) return false; // the liquid hit hot glass and cracked it
+    snapshot();
+    const rinse = id === "water" && !(vessel.volumeMl > 0) && Object.keys(vessel.unrinsed ?? {}).length > 0;
+    p = reagentPour = { item, into, ml: 0, spilt: 0, before: vessel.volumeMl, start: vessel.observations.length, rinse };
+  }
+  const v = vessels[into];
+  // What fits goes in; the rest runs over the brim. Both are counted.
+  const fits = Math.min(ml, Math.max(0, v.capacityMl - v.volumeMl - 1e-6));
+  if (fits > 0 && addVolume(v, item, fits, data, t, p.ml > 0 ? { quiet: true } : { rinse: p.rinse })) p.ml += fits;
+  p.spilt += ml - fits;
+  // The same remark is made once in a pour, not every few drops.
+  const said = new Set<string>();
+  const made = v.observations.slice(p.start).filter((o) => {
+    const key = `${o.type}|${o.ruleId}|${o.type === "added" || o.type === "indicator" ? o.ruleId : o.text}`;
+    return !said.has(key) && !!said.add(key);
+  });
+  if (made.length !== v.observations.length - p.start) v.observations.splice(p.start, v.observations.length - p.start, ...made);
+  renderTubes();
+  return true;
+};
+scene.onReagentPourEnd = () => {
+  const p = reagentPour;
+  reagentPour = null;
+  if (!p) return;
+  const v = vessels[p.into];
+  const ml = Math.round(p.ml * 100) / 100;
+  const drops = p.item.kind === "indicator";
+  const first = v.observations.slice(p.start).find((o) => o.ruleId === "action.add" || o.ruleId === "action.indicator");
+  if (first) {
+    const n = Math.max(1, Math.round(p.ml / 0.05));
+    first.text = drops ? `${p.item.name} added (${n} drop${n > 1 ? "s" : ""}).` : `${p.item.name} poured in (${p.ml.toFixed(1)} cm³).`;
+    if (first.params) first.params.volumeMl = ml;
+  }
+  if (p.spilt > 0.05) {
+    noteIn(v, t, `The ${vesselName(p.into)} is full: ${p.spilt.toFixed(1)} cm³ of ${p.item.name} ran over the brim onto the bench.`, "warning", { type: "overflow", ruleId: "law.capacity", params: { lostMl: Math.round(p.spilt * 100) / 100 } });
+    green.wasteMl += p.spilt;
+  }
+  recorder.log(t, "pour", { item: p.item.id, volumeMl: ml, ...(p.spilt > 0.05 ? { spiltMl: Math.round(p.spilt * 100) / 100 } : {}), accepted: ml > 0, by: "hand", volumeBefore: p.before, volumeAfter: v.volumeMl });
+  afterPour({ ...p.item, dispense: { ...p.item.dispense, volumeMl: Math.round(p.ml * 10) / 10 } }, p.ml > 0 || p.spilt > 0);
+};
+/* The lab's other controls (adding, heating, undoing, collecting…) act on glassware standing in its
+ * place, so whatever is in the hand goes back before one of them works. Opening a card, reading,
+ * writing and changing the view leave it in the hand. */
+const NEEDS_FREE_HANDS = "#contextbar button, #inventory [data-inv-act], #hud-card button, #hud-tidy, #lb-openlab, #lb-walk, #guide select, #guide .primary, #panel [data-card] button, #panel [data-card] input, #panel [data-card] select";
+const LEAVES_HANDS_ALONE = '[data-card="help"], [data-card="notebook"], [data-card="observations"], [data-card="green"]';
+for (const type of ["click", "change"] as const) {
+  window.addEventListener(type, (e) => {
+    const el = e.target as HTMLElement | null;
+    if (scene.hand.thing && el?.closest?.(NEEDS_FREE_HANDS) && !el.closest(LEAVES_HANDS_ALONE)) scene.hand.putBack();
+  }, { capture: true });
+}
 /* Stage 7: carry a vessel to a new place; slide the heaters along the bench. */
 scene.onVesselSetDown = (id, place) => placeVessel(id, place);
 scene.vesselHasSolids = (id) => hasSolids(vessels[id]);
@@ -1904,7 +2043,7 @@ inventory = new InventoryDrawer(items, APPARATUS, APPARATUS_CATEGORIES, {
     };
   },
   selectChemical: (id, openCard) => {
-    select(id);
+    choose(id);
     // Choosing a reagent takes you back to the bench with it in hand; no side sheet pops up.
     if (openCard || window.matchMedia("(max-width: 760px)").matches) inventory?.close();
   },
@@ -2283,13 +2422,14 @@ scene.describeBench = (bt) => {
       const name = it?.name ?? bt.id;
       if (held?.kind === "pipette") return { name, verb: held.load ? "Empty the pipette first" : it?.kind === "liquid" ? "Fill the pipette to the line" : "Not a solution" };
       if (held?.kind === "cylinder") return { name, verb: held.load ? "Empty the cylinder first" : "Hold to pour into the cylinder" };
-      return { name, verb: selected === bt.id ? "Put it down" : "Pick up" };
+      return { name, verb: selected === bt.id && !mouseHands() ? "Put it down" : "Pick up" };
     }
     case "vessel": {
       const name = vesselName(bt.id);
       if (held?.kind === "pipette" && held.load) return { name, verb: "Run the pipette in" };
       if (held?.kind === "cylinder" && held.load && held.m) return { name, verb: `Pour in the ${held.m.recorded} cm³` };
       if (item) return { name, verb: `Pour ${item.name} in` };
+      if (tapPicksUp({ keepHolding: scene.keepHolding, handsEmpty: scene.handsEmpty() })) return { name, verb: "Pick up" };
       return { name, verb: activeId === bt.id ? "Working here" : "Work in this" };
     }
     case "buretteTube":
@@ -2703,7 +2843,7 @@ scene.onWorldPick = (kind, id) => {
       there
         ? { label: "↩ Put back on the shelf", run: () => (returnStock(id), hud.hideCard()) }
         : { label: "Carry to my bench", primary: true, run: () => takeStock(id) && hud.hideCard() },
-      ...(there ? [{ label: "Use it at my bench", primary: true, run: () => (hud.hideCard(), select(id), scene.goTo("bench")) }] : []),
+      ...(there ? [{ label: "Use it at my bench", primary: true, run: () => (hud.hideCard(), scene.goTo("bench"), choose(id)) }] : []),
     ]);
     recorder.log(t, "inspect-stock", { item: id });
   } else {
@@ -2769,12 +2909,25 @@ $("lb-full").hidden = fsButton.hidden;
 
 const setHints = $<HTMLInputElement>("set-hints");
 const setMotion = $<HTMLInputElement>("set-motion");
+const setKeep = $<HTMLInputElement>("set-keep");
+let savedKeep: string | null = null;
 try {
   if (localStorage.getItem("edulabs-hints") === "off") setHints.checked = false;
   if (localStorage.getItem("edulabs-motion") === "off") setMotion.checked = false;
+  savedKeep = localStorage.getItem("edulabs-keep");
 } catch {
   /* storage unavailable */
 }
+setKeep.checked = scene.keepHolding = keepHoldingDefault(savedKeep);
+setKeep.addEventListener("change", () => {
+  scene.keepHolding = setKeep.checked;
+  if (!setKeep.checked) scene.hand.putBack();
+  try {
+    localStorage.setItem("edulabs-keep", setKeep.checked ? "on" : "off");
+  } catch {
+    /* storage unavailable */
+  }
+});
 function applySettings() {
   document.body.classList.toggle("no-hints", !setHints.checked);
   document.body.classList.toggle("reduced-motion", !setMotion.checked);
@@ -2798,7 +2951,7 @@ window.addEventListener("keydown", (e) => {
   const intent = keyIntent(e);
   // A pour button still in focus would answer Enter by itself, wherever the learner is.
   if (intent === "add" && scene.mode === "walk" && pourButton(e.target)) e.preventDefault();
-  if (!intent || !benchOwnsKey(intent, { mode: scene.mode, handsBusy: scene.gestures.handsBusy, target: e.target, handled: e.defaultPrevented })) return;
+  if (!intent || !benchOwnsKey(intent, { mode: scene.mode, handsBusy: scene.gestures.handsBusy, holding: !!scene.hand.thing, target: e.target, handled: e.defaultPrevented })) return;
   switch (intent) {
     case "inventory":
       e.preventDefault();
@@ -2808,10 +2961,12 @@ window.addEventListener("keydown", (e) => {
       if (selected && scene.mode === "bench") scene.focusSelected();
       break;
     case "turn-left":
-      if (selected) scene.rotateSelected(-15);
+      if (scene.hand.thing) scene.turnHeld(-15);
+      else if (selected) scene.rotateSelected(-15);
       break;
     case "turn-right":
-      if (selected) scene.rotateSelected(15);
+      if (scene.hand.thing) scene.turnHeld(15);
+      else if (selected) scene.rotateSelected(15);
       break;
     case "add":
       if (selected) void add();
@@ -2821,7 +2976,8 @@ window.addEventListener("keydown", (e) => {
       undo();
       break;
     case "dismiss":
-      if (hud.closeCard() || ui.current || inventory?.isOpen || !selected) break;
+      if (hud.closeCard() || ui.current || inventory?.isOpen) break;
+      if (scene.hand.putBack() || !selected) break;
       selected = null;
       scene.setSelected(null);
       panel.setSelected(null);

@@ -21,6 +21,10 @@ export interface Focus {
   verb: string;
   /** Second action on F, e.g. "Inspect". */
   alt?: string;
+  /** What does the second action, when it is not F (then `inspect` is not used). */
+  altKey?: string;
+  /** A reading that changes while the prompt is up (shown beside the name, not announced). */
+  live?: string;
   /** Key hint for the main action: "E" while walking, "Click" at the bench. */
   key?: string;
   run(): void;
@@ -44,6 +48,7 @@ export class InteractOverlay {
   private feed: HTMLDivElement;
   private glints: HTMLDivElement[] = [];
   private shownId = "";
+  private liveEl: HTMLElement | null = null;
   focus: Focus | null = null;
 
   constructor(host: HTMLElement) {
@@ -93,22 +98,27 @@ export class InteractOverlay {
     this.focus = f;
     this.reticle.classList.toggle("hot", !!f);
     const id = f ? `${f.id}|${f.verb}|${f.name}|${f.alt ?? ""}|${f.key ?? ""}` : "";
+    if (f?.live !== undefined && this.liveEl && id === this.shownId) this.liveEl.textContent = f.live;
     if (id === this.shownId) return;
+    const pop = f?.id !== this.shownId.split("|")[0];
     this.shownId = id;
+    this.liveEl = null;
     if (!f) {
       this.brackets.hidden = this.prompt.hidden = this.actBtn.hidden = this.altBtn.hidden = true;
       return;
     }
     const key = f.key ?? "E";
     this.prompt.innerHTML =
-      `<div class="ix-name">${esc(f.name)}</div>` +
+      `<div class="ix-name">${esc(f.name)}${f.live !== undefined ? ` <span class="ix-live" aria-hidden="true">${esc(f.live)}</span>` : ""}</div>` +
       `<div class="ix-row"><kbd class="${key.length > 1 ? "wide" : ""}">${esc(key)}</kbd>${esc(f.verb)}</div>` +
-      (f.alt && f.inspect ? `<div class="ix-row dim"><kbd>F</kbd>${esc(f.alt)}</div>` : "");
+      (f.alt && (f.inspect || f.altKey) ? `<div class="ix-row dim"><kbd class="${f.altKey ? "wide" : ""}">${esc(f.altKey ?? "F")}</kbd>${esc(f.alt)}</div>` : "");
+    this.liveEl = this.prompt.querySelector<HTMLElement>(".ix-live");
     this.actBtn.textContent = f.verb;
     this.actBtn.hidden = false;
     this.altBtn.textContent = f.alt ?? "";
     this.altBtn.hidden = !(f.alt && f.inspect);
     this.prompt.hidden = this.brackets.hidden = false;
+    if (!pop) return;
     this.prompt.classList.remove("pop");
     void this.prompt.offsetWidth; // restart the pop-in animation
     this.prompt.classList.add("pop");

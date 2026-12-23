@@ -210,6 +210,10 @@ export interface PointerHooks {
   hover(p: PointerSample): void;
   /** The mouse left the lab. */
   leave(): void;
+  /** The window or the page was lost: anything kept in the hand between presses goes back too. */
+  lost?(): void;
+  /** The wheel turned and no gesture used it. True if the lab did: the view then does not zoom. */
+  wheel?(deltaY: number): boolean;
 }
 
 const sample = (e: PointerEvent): PointerSample => {
@@ -218,7 +222,8 @@ const sample = (e: PointerEvent): PointerSample => {
   return {
     id: e.pointerId,
     kind: e.pointerType === "touch" || e.pointerType === "pen" ? e.pointerType : "mouse",
-    button: e.button,
+    // Ctrl + click is the right click of a one-button mouse.
+    button: e.button === 0 && e.ctrlKey ? 2 : e.button,
     x: e.clientX,
     y: e.clientY,
     dx: e.movementX,
@@ -298,7 +303,10 @@ export function listenForGestures(canvas: HTMLCanvasElement, gestures: GestureCo
   });
 
   canvas.addEventListener("wheel", (e) => {
-    if (gestures.wheel(e.deltaY)) e.preventDefault();
+    if (gestures.wheel(e.deltaY)) return e.preventDefault();
+    if (!hooks.wheel?.(e.deltaY)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation(); // the camera controls listen on the same canvas
   }, { passive: false, capture: true });
 
   // With something in one hand, a second finger cannot press the lab's buttons either.
@@ -311,6 +319,10 @@ export function listenForGestures(canvas: HTMLCanvasElement, gestures: GestureCo
   // A long press on a phone is a hold, not a request for the browser's menu.
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerleave", () => hooks.leave());
-  window.addEventListener("blur", () => cancelAll("blur"));
-  document.addEventListener("visibilitychange", () => document.hidden && cancelAll("blur"));
+  const lost = () => {
+    cancelAll("blur");
+    hooks.lost?.();
+  };
+  window.addEventListener("blur", lost);
+  document.addEventListener("visibilitychange", () => document.hidden && lost());
 }

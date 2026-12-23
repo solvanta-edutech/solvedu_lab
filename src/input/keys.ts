@@ -14,9 +14,20 @@ export type KeyIntent =
   | "turn-right" // ]
   | "add" // Enter: pour the selected reagent
   | "dismiss" // Escape
-  | "undo"; // Ctrl/Cmd + Z (not Shift: that is redo elsewhere)
+  | "undo" // Ctrl/Cmd + Z (not Shift: that is redo elsewhere)
+  // Stage B2: handling glassware without a pointer
+  | "hold" // Space: pick up what is in focus, or set down what is held
+  | "left" // the arrows: move what is held, or step along the things on the bench
+  | "right"
+  | "nearer"
+  | "further"
+  | "open" // O: take the cap off a bottle, or put it back
+  | "tilt-more" // Page Up, held down
+  | "tilt-less"; // Page Down, held down
 
-const KEYS: Record<string, KeyIntent> = { e: "use", f: "inspect", q: "stand-up", i: "inventory", "[": "turn-left", "]": "turn-right", enter: "add", escape: "dismiss" };
+const KEYS: Record<string, KeyIntent> = {
+  e: "use", f: "inspect", q: "stand-up", i: "inventory", "[": "turn-left", "]": "turn-right", enter: "add", escape: "dismiss",
+  " ": "hold", o: "open", arrowleft: "left", arrowright: "right", arrowdown: "nearer", arrowup: "further", pageup: "tilt-more", pagedown: "tilt-less" };
 
 export interface KeyPress {
   key: string;
@@ -43,9 +54,13 @@ export interface KeyContext {
   /** The hand is on something: a held glass, an open tap. */
   handsBusy: boolean;
   target: EventTarget | null;
+  /** A glass is being kept in the hand (between presses). */
+  holding?: boolean;
   /** Something in front of the bench (a card, the drawer) has already used this key press. */
   handled: boolean;
 }
+
+const HANDLING = new Set<KeyIntent>(["hold", "open", "left", "right", "nearer", "further", "tilt-more", "tilt-less"]);
 
 /**
  * Whether a key press belongs to the bench. Whatever is in front of the learner comes first: the hand,
@@ -54,6 +69,10 @@ export interface KeyContext {
 export function benchOwnsKey(intent: KeyIntent, at: KeyContext): boolean {
   if (at.handsBusy) return false;
   if (intent === "undo" ? isWriting(at.target) : isTyping(at.target)) return false;
+  // With a glass in the hand nothing may be added or undone under it, and Q must not walk off with it.
+  if (at.holding && (intent === "add" || intent === "undo" || intent === "stand-up")) return false;
+  // Space also works the button in focus; the arrows and Page keys do nothing to one.
+  if (HANDLING.has(intent)) return at.mode === "bench" && !(intent === "hold" && isPressable(at.target));
   if (intent === "add") return at.mode === "bench" && !isPressable(at.target);
   if (intent === "dismiss") return !at.handled;
   return true;

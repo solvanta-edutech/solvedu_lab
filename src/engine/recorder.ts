@@ -16,7 +16,9 @@ export interface LabEvent {
     | "titration-pipette" | "titration-indicator" | "titration-swirl" | "titration-endpoint" | "titration-first-pink"
     | "titration-overshoot" | "titration-past-endpoint" | "titration-bubble-loss" | "titration-trial"
     | "titration-calculation" | "titration-issue" | "titration-complete" | "titration-reset"
-    | "tare" | "weigh" | "transfer-solid" | "volflask-add" | "volflask-topup" | "volflask-mix" | "volflask-reset" | "burette-initial" | "test-start" | "test-result" | "analyser-open" | "analyser-run" | "readout" | "dispose" | "label" | "glass-broken" | "cleanup" | "room" | "aircon" | "move-apparatus" | "workstation" | "tidy";
+    | "tare" | "weigh" | "transfer-solid" | "volflask-add" | "volflask-topup" | "volflask-mix" | "volflask-reset" | "burette-initial" | "test-start" | "test-result" | "analyser-open" | "analyser-run" | "readout" | "dispose" | "label" | "glass-broken" | "cleanup" | "room" | "aircon" | "move-apparatus" | "workstation" | "tidy"
+  | "open-bottle"
+  | "close-bottle";
   detail: Record<string, unknown>;
 }
 

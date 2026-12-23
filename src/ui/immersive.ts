@@ -48,9 +48,24 @@ export class Immersive {
     this.watchObservations();
     this.setupFullscreen();
     // Backpack: while walking the dock stays out of view (minimal HUD); Tab or I opens it.
+    // Going through the controls with the keyboard, which only F6 begins: a button that was merely clicked keeps no hold on Tab.
+    let roaming = false;
+    window.addEventListener("pointerdown", () => (roaming = false), { capture: true });
     document.addEventListener("keydown", (e) => {
       const t = e.target as HTMLElement | null;
       if (t?.closest?.("input, textarea, select")) return;
+      // F6 steps from the bench to the controls and back, as in other full-window programs. Among the
+      // controls, Tab moves on from one to the next.
+      if (e.key === "F6") {
+        e.preventDefault();
+        const at = document.activeElement as HTMLElement | null;
+        if (roaming && at && at !== document.body) return void ((roaming = false), at.blur());
+        roaming = true;
+        const first = [...document.querySelectorAll<HTMLElement>("#heldbar button, #panel button, #labbar button")].find((b) => b.offsetParent);
+        first?.focus();
+        return;
+      }
+      if (e.key === "Tab" && roaming && t !== document.body) return;
       if (e.key === "Tab") {
         e.preventDefault();
         if (document.pointerLockElement) document.exitPointerLock();
