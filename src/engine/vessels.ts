@@ -18,7 +18,7 @@ export interface VesselType {
   /** What the learner collects from the equipment store to have it. */
   kitId: string;
   capacityMl: number;
-  /** A narrow mouth keeps gas in, and splashes sooner. */
+  /** A narrow mouth keeps gas in. (Whether a pour splashes goes by capacity: see separation.ts.) */
   neck: "wide" | "narrow";
   /** Heat the empty glass takes up, J/K (an estimate from its mass). */
   glassJPerK: number;
@@ -56,7 +56,8 @@ export interface VesselEntry {
   readonly name: string;
   /**
    * "bench": general glassware, which can be worked in, poured from and poured into.
-   * "station": belongs to one piece of equipment, which looks after it (the volumetric flask).
+   * "station": belongs to one piece of equipment, which looks after it (the volumetric flask). It is filled
+   * there with measured amounts, and nothing is poured into it from other glassware.
    */
   readonly use: "bench" | "station";
 }
@@ -71,13 +72,16 @@ export const BENCH_VESSELS: readonly NewVessel[] = [
 ];
 
 /** Contents as everything outside the engine sees them: to read, never to set. */
-export type VesselView = { readonly [K in keyof Vessel]: Vessel[K] };
+export type VesselView = Readonly<Omit<Vessel, "species">> & { readonly species: Readonly<Vessel["species"]> };
 
 export class VesselError extends Error {}
 
 /** These name places in the lab that liquid is poured into, so no vessel may be called them. */
 const RESERVED = new Set(["sink", "waste", "__proto__", "constructor", "prototype"]);
 const ID = /^[a-z][a-zA-Z0-9-]{0,39}$/;
+const soundId = (id: unknown): id is string => typeof id === "string" && ID.test(id) && !RESERVED.has(id);
+/** Names are shown on the page, so they may not carry markup. */
+const soundName = (s: unknown): s is string => typeof s === "string" && s.trim().length > 0 && !/[<>&"]/.test(s);
 const HEAT_PLACES: readonly string[] = ["hotplate", "tripod", "bath"];
 
 /** Everything wrong with a definition, or an empty list. */
@@ -85,16 +89,15 @@ export function typeProblems(d: VesselType): string[] {
   if (!d || typeof d !== "object") return ["it is not a definition"];
   const out: string[] = [];
   const positive = (n: unknown, max: number) => typeof n === "number" && Number.isFinite(n) && n > 0 && n <= max;
-  const text = (s: unknown) => typeof s === "string" && s.trim().length > 0;
-  if (!ID.test(String(d.id)) || RESERVED.has(d.id)) out.push("its id must be letters, digits and hyphens, starting with a small letter");
-  if (!text(d.name)) out.push("it needs a name");
-  if (!text(d.kitId)) out.push("it needs the id of the equipment it is collected as");
+  if (!soundId(d.id)) out.push("its id must be letters, digits and hyphens, starting with a small letter");
+  if (!soundName(d.name)) out.push("it needs a name, in plain text");
+  if (!soundName(d.kitId)) out.push("it needs the id of the equipment it is collected as");
   if (!positive(d.capacityMl, 10_000)) out.push("its capacity must be more than 0 and at most 10 000 cm³");
   if (d.neck !== "wide" && d.neck !== "narrow") out.push("its neck must be wide or narrow");
   if (!positive(d.glassJPerK, 10_000)) out.push("the heat its glass takes up must be a positive number");
   if (!positive(d.shockLimitC, 1000)) out.push("its thermal-shock limit must be a positive number");
   if (d.glass !== "borosilicate glass" && d.glass !== "soda glass") out.push("its glass must be borosilicate or soda glass");
-  if (!Array.isArray(d.heat) || d.heat.some((h) => !HEAT_PLACES.includes(h)) || new Set(d.heat).size !== d.heat.length) out.push("the places it can be heated must be from: hotplate, tripod, bath");
+  if (!Array.isArray(d.heat) || [...d.heat].some((h) => !HEAT_PLACES.includes(h)) || new Set(d.heat).size !== d.heat.length) out.push("the places it can be heated must be from: hotplate, tripod, bath");
   if (typeof d.stopper !== "boolean" || typeof d.centrifuge !== "boolean") out.push("it must say whether it takes a stopper and fits the centrifuge");
   return out;
 }
@@ -111,24 +114,29 @@ export class VesselRegistry {
   }
 
   /** Make a new kind of vessel known. Throws a VesselError, and changes nothing, if it is not sound. */
-  defineType(d: VesselType): VesselType {
+  defineType(given: VesselType): VesselType {
+    if (!given || typeof given !== "object") throw new VesselError(`That vessel type was not accepted: ${typeProblems(given).join("; ")}.`);
+    const d = { ...given, heat: Array.isArray(given?.heat) ? [...given.heat] : given?.heat }; // what is checked is what is kept
     const wrong = typeProblems(d);
-    if (wrong.length) throw new VesselError(`Vessel type "${d?.id}" was not accepted: ${wrong.join("; ")}.`);
+    if (wrong.length) throw new VesselError(`Vessel type "${String(d.id)}" was not accepted: ${wrong.join("; ")}.`);
     if (this.types.has(d.id)) throw new VesselError(`There is already a vessel type "${d.id}".`);
-    const type = Object.freeze({ ...d, heat: Object.freeze([...d.heat]) });
+    const type = Object.freeze({ ...d, heat: Object.freeze(d.heat) });
     this.types.set(type.id, type);
     return type;
   }
 
   /** Put a clean, empty vessel of a known type in the lab. Throws a VesselError, and changes nothing, if it cannot. */
-  add(v: NewVessel): VesselEntry {
-    if (!ID.test(String(v?.id)) || RESERVED.has(v.id)) throw new VesselError(`"${v?.id}" cannot be the id of a vessel.`);
+  add(given: NewVessel): VesselEntry {
+    const v = { ...given };
+    if (!soundId(v.id)) throw new VesselError(`"${String(v.id)}" cannot be the id of a vessel.`);
     if (this.entries.has(v.id)) throw new VesselError(`There is already a vessel "${v.id}".`);
     const type = this.types.get(v.type);
-    if (!type) throw new VesselError(`Vessel "${v.id}" is of an unknown type, "${v.type}".`);
-    if (v.name !== undefined && !(typeof v.name === "string" && v.name.trim())) throw new VesselError(`Vessel "${v.id}" needs a name.`);
+    if (!type) throw new VesselError(`Vessel "${v.id}" is of an unknown type, "${String(v.type)}".`);
+    if (v.name !== undefined && !soundName(v.name)) throw new VesselError(`Vessel "${v.id}" needs a name, in plain text.`);
     if (v.use !== undefined && v.use !== "bench" && v.use !== "station") throw new VesselError(`Vessel "${v.id}" must be for the bench or for a station.`);
-    const entry: VesselEntry = Object.freeze({ id: v.id, type, name: v.name ?? type.name, use: v.use ?? "bench" });
+    const name = v.name ?? type.name;
+    if ([...this.entries.values()].some((e) => e.name === name)) throw new VesselError(`There is already a "${name}": give vessel "${v.id}" a name of its own.`);
+    const entry: VesselEntry = Object.freeze({ id: v.id, type, name, use: v.use ?? "bench" });
     this.entries.set(entry.id, entry);
     this.held[entry.id] = this.fresh(entry.id);
     return entry;
@@ -174,6 +182,8 @@ export class VesselRegistry {
   }
   replace(id: VesselId, v: Vessel) {
     this.entry(id);
+    if (!v) throw new VesselError(`Nothing was given to put in place of "${id}".`);
+    if (Object.entries(this.held).some(([other, x]) => x === v && other !== id)) throw new VesselError(`"${id}" cannot share its contents with another vessel.`);
     this.held[id] = v;
   }
 }

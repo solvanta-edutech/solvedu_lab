@@ -7,14 +7,16 @@
 //
 // What it does not do is hide the engine's known faults (Stage B4 corrects those). An amount that has
 // gone negative, or liquid that has disappeared, is let through as before and named in `faults`.
+// One thing the engine allowed is refused here, because it broke the vessel's capacity outright: running
+// a lower layer into a vessel that has no room for it.
 
 import { degassedOnWarming, seedDissolvedAir } from "../live/air";
-import { addItem, addVolume, gasTest, note as engineNote, seal, splintTest, step, unseal, type AddOptions, type SplintResult } from "./chemistry";
+import { addItem, addVolume, createVessel, gasTest, note as engineNote, seal, splintTest, step, unseal, type AddOptions, type SplintResult } from "./chemistry";
 import { tipOutSolids } from "./disposal";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Layer, type Residue } from "./separation";
-import { createVessel } from "./chemistry";
+import { roomIn } from "./transfer";
 import type { EventMeta, Item, Observation, ReactionData, Vessel } from "./types";
-import type { VesselId, VesselRegistry, VesselView } from "./vessels";
+import type { HeatPlace, VesselId, VesselRegistry, VesselView } from "./vessels";
 
 export type RefusalCode =
   | "unknown-vessel"
@@ -24,7 +26,6 @@ export type RefusalCode =
   | "empty" // nothing in the vessel it is taken from
   | "full" // it would not fit
   | "unsupported" // this kind of vessel cannot do that
-  | "engine-refused" // the engine turned it down
   | "engine-error"; // the engine failed, and the vessels were put back
 
 export type FaultCode = "negative-amount" | "over-capacity" | "liquid-lost";
@@ -45,10 +46,19 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const positive = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 const EPS = 1e-9;
 
-/** Everything about a vessel but its notes, which only ever grow while an operation runs. */
+/** More of any substance than this in one addition is a mistake in the data, not a reagent. */
+const MOST_MOL = 100;
+
+/** Everything about a vessel but its notes, which only ever grow while an operation runs. Made for speed: `step` needs one each time. */
 function copyOf(v: Vessel) {
   const { observations, ...rest } = v;
-  return { rest: structuredClone(rest), notes: observations.length };
+  const c = rest as Record<string, unknown>;
+  for (const k in c) {
+    const x = c[k];
+    if (x && typeof x === "object") c[k] = Array.isArray(x) ? x.slice() : { ...x };
+  }
+  if (rest.forms) for (const s in rest.forms) rest.forms[s] = { ...rest.forms[s] }; // the one part that goes deeper
+  return { rest, notes: observations.length };
 }
 function putBack(v: Vessel, c: ReturnType<typeof copyOf>, keepNotes: boolean) {
   const notes = v.observations;
@@ -61,12 +71,12 @@ function putBack(v: Vessel, c: ReturnType<typeof copyOf>, keepNotes: boolean) {
 /** A number the engine can never recover from. */
 function unsound(v: Vessel): boolean {
   if (!Number.isFinite(v.volumeMl) || !Number.isFinite(v.tempC)) return true;
-  for (const part of [v.species, v.indicatorDrops, v.headGas, v.openGas, v.settled, v.unrinsed]) for (const n of Object.values(part ?? {})) if (!Number.isFinite(n)) return true;
+  for (const part of [v.species, v.indicatorDrops, v.headGas, v.openGas, v.settled, v.unrinsed]) for (const s in part) if (!Number.isFinite(part[s])) return true;
   return false;
 }
 function faultsIn(v: Vessel): FaultCode[] {
   const out: FaultCode[] = [];
-  if (v.volumeMl < -EPS || Object.values(v.species).some((n) => n < -1e-12)) out.push("negative-amount");
+  if (v.volumeMl < -EPS || [...Object.values(v.species), ...Object.values(v.indicatorDrops)].some((n) => n < -1e-12)) out.push("negative-amount");
   if (v.volumeMl > v.capacityMl + 1e-6) out.push("over-capacity");
   return out;
 }
@@ -84,20 +94,21 @@ export class ChemistryBridge {
   /* ---------- what every operation goes through ---------- */
 
   private unknown(...ids: VesselId[]) {
-    const id = ids.find((x) => !this.vessels.has(x));
-    return id === undefined ? null : refuse("unknown-vessel", `There is no vessel "${String(id)}" in this lab.`);
+    const i = ids.findIndex((x) => !this.vessels.has(x));
+    return i < 0 ? null : refuse("unknown-vessel", `There is no vessel "${String(ids[i])}" in this lab.`);
   }
 
   /** Run the engine on these vessels. If it throws, refuses or leaves nonsense, they are as they were. */
   private run<T>(ids: VesselId[], work: (...v: Vessel[]) => T, refusedBy?: (result: T) => { ok: false; code: RefusalCode; message: string } | null): Outcome<T> {
     const vs = ids.map((id) => this.vessels.engineVessel(id));
     const before = vs.map(copyOf);
-    const known = new Set(vs.flatMap(faultsIn));
+    const known = vs.map(faultsIn);
     const undo = (keepNotes: boolean) => vs.forEach((v, i) => putBack(v, before[i], keepNotes));
     let value: T;
     try {
       value = work(...vs);
-    } catch {
+    } catch (e) {
+      console.error("The chemistry engine failed:", e);
       undo(false);
       return refuse("engine-error", "That could not be worked out, so nothing was changed.");
     }
@@ -110,7 +121,7 @@ export class ChemistryBridge {
       undo(true); // what the engine said about it stays
       return no;
     }
-    return { ok: true, value, faults: [...new Set(vs.flatMap(faultsIn))].filter((f) => !known.has(f)) };
+    return { ok: true, value, faults: [...new Set(vs.flatMap((v, i) => faultsIn(v).filter((f) => !known[i].includes(f))))] };
   }
 
   /** The checks for anything that goes from one vessel into another. */
@@ -118,13 +129,14 @@ export class ChemistryBridge {
     const no = this.unknown(from, into);
     if (no) return no;
     if (from === into) return refuse("same-vessel", `The ${this.vessels.name(from)} cannot be emptied into itself.`);
-    if (!(this.vessels.contents[from].volumeMl > 0)) return refuse("empty", `The ${this.vessels.name(from)} is empty.`);
+    if (this.vessels.entry(into).use === "station") return refuse("unsupported", `The ${this.vessels.name(into)} is filled where it stands, not from other glassware.`);
+    if (!(this.vessels.contents[from].volumeMl > 0)) return refuse("empty", `There is no liquid in the ${this.vessels.name(from)}.`);
     return null;
   }
 
   private soundItem(item: Item) {
     const d = item?.dispense;
-    const ok = !!d && Number.isFinite(d.volumeMl) && d.volumeMl >= 0 && !!d.adds && Object.values(d.adds).every((n) => Number.isFinite(n) && n >= 0);
+    const ok = !!d && Number.isFinite(d.volumeMl) && d.volumeMl >= 0 && !!d.adds && Object.values(d.adds).every((n) => Number.isFinite(n) && n >= 0 && n <= MOST_MOL);
     return ok ? null : refuse("bad-item", "That reagent has no sound amounts recorded, so nothing was added.");
   }
 
@@ -147,20 +159,13 @@ export class ChemistryBridge {
   }
 
   private added(id: VesselId, work: (v: Vessel) => boolean): Outcome<true> {
-    const v = this.vessels.contents[id];
-    const start = v.observations.length;
-    return this.run([id], work, (ok) => {
-      if (ok) return null;
-      const full = v.observations.slice(start).some((o) => o.type === "overflow");
-      return full ? refuse("full", `The ${this.vessels.name(id)} has not enough room. Nothing was added.`) : refuse("engine-refused", "Nothing was added.");
-    }) as Outcome<true>;
+    // With the checks above passed, room is the only thing the engine turns an addition down for.
+    return this.run([id], work, (ok) => (ok ? null : refuse("full", `The ${this.vessels.name(id)} has not enough room. Nothing was added.`))) as Outcome<true>;
   }
 
   /** Room left in a vessel, cm³ (0 for one that does not exist). */
   roomMl(id: VesselId): number {
-    if (!this.vessels.has(id)) return 0;
-    const v = this.vessels.contents[id];
-    return Math.max(0, v.capacityMl - v.volumeMl);
+    return this.vessels.has(id) ? roomIn(this.vessels.engineVessel(id)) : 0;
   }
 
   /* ---------- from one vessel to another ---------- */
@@ -180,7 +185,7 @@ export class ChemistryBridge {
   pourAway(from: VesselId, ml: number, rateMlS?: number): Outcome<Poured> {
     const no = this.unknown(from) ?? this.pourable(ml, rateMlS);
     if (no) return no;
-    if (!(this.vessels.contents[from].volumeMl > 0)) return refuse("empty", `The ${this.vessels.name(from)} is empty.`);
+    if (!(this.vessels.contents[from].volumeMl > 0)) return refuse("empty", `There is no liquid in the ${this.vessels.name(from)}.`);
     return this.run([from], (a) => {
       const before = a.volumeMl;
       const landedMl = transfer(a, createVessel(1e6), ml, this.now(), rateMlS);
@@ -253,13 +258,13 @@ export class ChemistryBridge {
     return this.unknown(id) ?? this.run([id], (v) => unseal(v, this.now()));
   }
 
-  /** The heat going into a vessel now, W, and the bath it stands in, °C (null: not in one). */
-  setHeat(id: VesselId, watts: number, bathC: number | null): Outcome<void> {
+  /** Where a vessel stands now, the heat going into it there, W, and the bath's temperature, °C, if it is in the bath. */
+  setHeat(id: VesselId, place: HeatPlace | "bench", watts: number, bathC: number | null = null): Outcome<void> {
     const no = this.unknown(id);
     if (no) return no;
     if (!(Number.isFinite(watts) && watts >= 0) || (bathC !== null && !Number.isFinite(bathC))) return refuse("bad-amount", "That is not an amount of heat.");
     const { heat, name } = this.vessels.type(id);
-    if ((watts > 0 && !heat.includes("hotplate") && !heat.includes("tripod")) || (bathC !== null && !heat.includes("bath"))) return refuse("unsupported", `A ${name} is not heated here.`);
+    if ((place !== "bench" && !heat.includes(place)) || (watts > 0 && place !== "hotplate" && place !== "tripod") || (bathC !== null && place !== "bath")) return refuse("unsupported", `A ${name} is not heated there.`);
     const v = this.vessels.engineVessel(id);
     v.heatW = watts;
     v.bathC = bathC;
@@ -279,17 +284,12 @@ export class ChemistryBridge {
 
   /* ---------- time ---------- */
 
-  /**
-   * Let `dt` seconds pass in one vessel. This runs many times a second, so it takes no copy: it
-   * reports numbers gone wrong rather than undoing them.
-   */
+  /** Let `dt` seconds pass in one vessel. */
   step(id: VesselId, dt: number): Outcome<void> {
     const no = this.unknown(id);
     if (no) return no;
     if (!positive(dt)) return refuse("bad-amount", "Time only goes forward.");
-    const v = this.vessels.engineVessel(id);
-    step(v, this.data, dt, this.now());
-    return unsound(v) ? refuse("engine-error", `The contents of the ${this.vessels.name(id)} could not be worked out.`) : { ok: true, value: undefined, faults: [] };
+    return this.run([id], (v) => step(v, this.data, dt, this.now()));
   }
 
   /**
@@ -300,6 +300,7 @@ export class ChemistryBridge {
     for (const id of this.vessels.ids("all")) {
       const v = this.vessels.engineVessel(id);
       const last = this.airSeen.get(v) ?? { ml: 0, tempC: v.tempC };
+      const { "O2(g)": o2, "N2(g)": n2 } = v.species;
       if (v.volumeMl > last.ml + 0.01) seedDissolvedAir(v, v.volumeMl - last.ml, v.tempC);
       else if (v.volumeMl < last.ml - 0.01 && last.ml > 0) {
         const keep = Math.max(0, v.volumeMl / last.ml);
@@ -309,6 +310,12 @@ export class ChemistryBridge {
         const off = degassedOnWarming(v, last.tempC, v.tempC);
         for (const [g, n] of Object.entries(off)) if (v.species[g]) v.species[g] = Math.max(0, v.species[g] - n);
       }
+      // At a temperature that cannot be, there is no answer: leave the air as it was, so the vessel stays usable.
+      for (const [g, was] of [["O2(g)", o2], ["N2(g)", n2]] as const)
+        if (g in v.species && !Number.isFinite(v.species[g])) {
+          if (was === undefined) delete v.species[g];
+          else v.species[g] = was;
+        }
       this.airSeen.set(v, { ml: v.volumeMl, tempC: Math.abs(v.tempC - last.tempC) > 0.5 ? v.tempC : last.tempC });
     }
   }
@@ -322,7 +329,7 @@ export class ChemistryBridge {
     this.vessels.replace(id, this.vessels.fresh(id));
     return { ok: true, value: undefined, faults: [] };
   }
-  /** A copy to come back to with `restore`. */
+  /** A copy to come back to with `restore`, whatever state the engine left the vessel in. (Throws for an unknown vessel.) */
   copy(id: VesselId): VesselView {
     return structuredClone(this.vessels.engineVessel(id));
   }
@@ -330,8 +337,10 @@ export class ChemistryBridge {
     const no = this.unknown(id);
     if (no) return no;
     const type = this.vessels.type(id);
-    if (!copy || copy.capacityMl !== type.capacityMl || !Array.isArray(copy.observations) || unsound(copy as Vessel)) return refuse("bad-item", `That is not a copy of the ${this.vessels.name(id)}.`);
-    this.vessels.replace(id, copy as Vessel);
+    const like = this.vessels.fresh(id); // every part a vessel always has must be there, and of the same kind
+    const same = !!copy && (Object.keys(like) as (keyof Vessel)[]).every((k) => typeof copy[k] === typeof like[k] && Array.isArray(copy[k]) === Array.isArray(like[k]));
+    if (!same || copy.capacityMl !== type.capacityMl || copy.neck !== type.neck || unsound(copy as Vessel)) return refuse("bad-item", `That is not a copy of the ${this.vessels.name(id)}.`);
+    this.vessels.replace(id, structuredClone(copy) as Vessel); // the copy stays a copy
     return { ok: true, value: undefined, faults: [] };
   }
   /** Glass emptied after a rinse keeps only a film too thin to matter, so it counts as clean. */

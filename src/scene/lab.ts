@@ -8,6 +8,7 @@ import { benchOwnsKey, isTyping, keyIntent, type KeyIntent } from "../input/keys
 import { dispenseOf, Hand, hasCap, heldReason, heldTap, ScrollTilt, tapPicksUp, type Dispense, type TapOn } from "../interaction/held";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Item, Readings } from "../engine/types";
+import { VesselError, VesselRegistry, type BuiltInVesselId, type TubeId, type VesselId } from "../engine/vessels";
 import { assetUrl, recordFor } from "../data/inventory";
 import { decorateScene } from "./architecture";
 import { World, type InfoKey } from "./world";
@@ -91,10 +92,24 @@ const TOOL_REST: Record<string, { pos: [number, number, number]; lying?: boolean
 };
 
 export type ToolKey = "heating" | "meters" | "separation" | "instruments";
-export type TubeId = "tube0" | "tube1" | "tube2" | "tube3" | "tube4";
-export type VesselId = "beaker" | "flask" | TubeId;
+export type { TubeId, VesselId };
 export const TUBE_IDS: TubeId[] = ["tube0", "tube1", "tube2", "tube3", "tube4"];
-export const isTube = (id: string): id is TubeId => id.startsWith("tube");
+/** One of the five in the rack. */
+export const isTube = (id: string): id is TubeId => (TUBE_IDS as string[]).includes(id);
+/** The vessels the scene builds and draws itself. */
+const isBuiltIn = (id: string): id is BuiltInVesselId => id === "beaker" || id === "flask" || isTube(id);
+
+/** What the scene needs to handle a further registered vessel (Stage B3). */
+export interface VesselBody {
+  /** Its glass, in metres, upright on its own y axis. Its position is where it stands, in bench units. */
+  object: THREE.Object3D;
+  /** The inside of the glass, in metres, in the object's own frame. */
+  inside: Profile;
+  /** Its liquid: a mesh at the object's origin with a material of its own. The scene shapes it to the level. */
+  liquid?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+}
+/** A body on the bench: `widest` is its greatest inner radius (m), `ml` what its liquid is drawn for. */
+type ExtraVessel = VesselBody & { widest: number; ml: number; held: boolean };
 
 /** Where the titration rig stands on your bench (bench units): front-left. */
 const RIG_POS = new THREE.Vector3(-2.75, 0, 0.45);
@@ -346,6 +361,9 @@ export class LabScene {
     return r;
   })();
   onTube: (k: number) => void = () => {};
+  /** A tap on a vessel added with `addVesselBody`. */
+  onVessel: (id: VesselId) => void = () => {};
+  private bodies = new Map<VesselId, ExtraVessel>();
   /** A tap on a piece of bench kit that has its own controls (hot plate, bath, meter probes, tube rack). */
   onTool: (tool: ToolKey) => void = () => {};
   /** Use a Phase 3 instrument station (open its card). */
@@ -484,6 +502,7 @@ export class LabScene {
     public onBeaker: () => void,
     private onInfo: (key: InfoKey) => void = () => {},
     private onBurner: () => void = () => {},
+    private readonly glass: VesselRegistry,
   ) {
     // Ask for the faster graphics chip on machines that have two (most laptops).
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -1330,6 +1349,17 @@ export class LabScene {
 
   private placeProbes() {
     const v = this.vesselAt(this.activeVessel);
+    const b = this.extra(this.activeVessel);
+    if (b) {
+      const mouth = b.inside.mouthR / S;
+      const y = b.object.position.y + b.inside.y0 / S + 0.06;
+      const thin = Math.min(1, mouth * 8);
+      this.probes.ph.position.set(v.pos.x - mouth * 0.45, y, v.pos.z);
+      this.probes.cond.position.set(v.pos.x + mouth * 0.45, y, v.pos.z);
+      this.probes.ph.scale.set(thin, 1, thin);
+      this.probes.cond.scale.set(thin, 1, thin);
+      return;
+    }
     const tube = isTube(this.activeVessel);
     const r = this.activeVessel === "beaker" ? BEAKER_R * 0.55 : tube ? 0.0 : 0.06 / S * 0.25;
     const bottom = this.activeVessel === "beaker" ? this.beaker.position.y + 0.08 : tube ? 0.1 : this.rig.flask.position.y / S + 0.06;
@@ -1412,18 +1442,24 @@ export class LabScene {
     this.rig.setParts(p);
     this.beaker.visible = p.beaker;
     this.syncUnits();
-    this.activeRing.visible = [p.beaker, p.flask, this.rack.group.visible].filter(Boolean).length > 1;
+    this.activeRing.visible = [p.beaker, p.flask, this.rack.group.visible, ...this.extrasShown()].filter(Boolean).length > 1;
+  }
+
+  private extrasShown(): boolean[] {
+    return [...this.bodies.values()].map((b) => b.object.visible);
   }
 
   /** Choose the working vessel (pours, pipettes and readings go here). */
   setActiveVessel(id: VesselId) {
+    if (!this.inScene(id)) return;
     const changed = id !== this.activeVessel;
     this.activeVessel = id;
     const at = this.vesselAt(id).pos;
     this.activeRing.position.set(at.x, 0.004, at.z);
-    this.activeRing.scale.setScalar(id === "beaker" ? 1 : id === "flask" ? 0.42 : 0.16);
+    const b = this.extra(id);
+    this.activeRing.scale.setScalar(b ? Math.max(0.16, b.widest / S / BEAKER_R) : id === "beaker" ? 1 : id === "flask" ? 0.42 : 0.16);
     // Only needed when there is a choice of vessel
-    this.activeRing.visible = [this.rig.flask.visible, this.beaker.visible, this.rack.group.visible].filter(Boolean).length > 1;
+    this.activeRing.visible = [this.rig.flask.visible, this.beaker.visible, this.rack.group.visible, ...this.extrasShown()].filter(Boolean).length > 1;
     if (changed && this.mode === "bench" && !this.benchView) {
       const [pos, target] = this.benchCam();
       this.startTween(pos, target);
@@ -1437,6 +1473,76 @@ export class LabScene {
     if (changed) this.syncUnits();
   }
 
+  /* ---------- Stage B3: registered vessels beyond the seven the scene builds itself ---------- */
+
+  /**
+   * Stand a further registered vessel on the bench. Throws a VesselError, and changes nothing, if it cannot.
+   * It can be handled, but the benches do not keep a place for it yet: Tidy Bench and newly collected
+   * equipment do not know that it is there, and it does not go on the heaters. That comes with Stage C.
+   */
+  addVesselBody(id: VesselId, body: VesselBody) {
+    if (isBuiltIn(id) || this.bodies.has(id)) throw new VesselError(`Vessel "${id}" already has a body in the scene.`);
+    if (this.glass.entry(id).use !== "bench") throw new VesselError(`Vessel "${id}" is looked after by its own station.`);
+    const { y0, y1, r } = body.inside;
+    let widest = 0;
+    for (let i = 0; i <= 16; i++) widest = Math.max(widest, r(y0 + ((y1 - y0) * i) / 16));
+    const b: ExtraVessel = { ...body, widest, ml: 0, held: false };
+    b.object.userData.vessel = id;
+    b.object.scale.setScalar(1 / S);
+    this.root.add(b.object);
+    this.bodies.set(id, b);
+    this.shapeLiquid(b);
+    this.setActiveVessel(this.activeVessel); // there may now be a choice of vessel to mark
+  }
+
+  /** The liquid drawn in a vessel added with `addVesselBody`. The seven are drawn by `frame`. */
+  /** False: its equipment is not on the bench. */
+  showVessel(id: VesselId, look: VesselLook | false) {
+    const b = this.bodies.get(id);
+    if (!b) return;
+    b.object.visible = !!look;
+    if (!look || !b.liquid) return;
+    b.liquid.material.color.set(look.color);
+    b.liquid.material.opacity = look.alpha;
+    if (look.volumeMl === b.ml) return;
+    b.ml = look.volumeMl;
+    this.shapeLiquid(b);
+  }
+
+  /** Fill the inside up to the level; to the brim in the hand, where `stepVesselDrag` clips it. */
+  private shapeLiquid(b: ExtraVessel) {
+    if (!b.liquid) return;
+    b.liquid.visible = b.ml > 0;
+    const { y0, y1, r } = b.inside;
+    const top = b.held ? y1 : levelFor(b.inside, 0, b.ml * 1e-6);
+    const pts = [new THREE.Vector2(0, y0)];
+    for (let i = 0; i <= 24; i++) {
+      const y = y0 + ((top - y0) * i) / 24;
+      pts.push(new THREE.Vector2(r(y), y));
+    }
+    pts.push(new THREE.Vector2(0, top));
+    b.liquid.geometry.dispose();
+    b.liquid.geometry = new THREE.LatheGeometry(pts, 32);
+  }
+
+  /** The body of an added vessel; undefined for the seven, which have their own code. */
+  private extra(id: VesselId): ExtraVessel | undefined {
+    if (isBuiltIn(id)) return undefined;
+    const b = this.bodies.get(id);
+    if (!b) throw new VesselError(`Vessel "${id}" has no body in the scene.`);
+    return b;
+  }
+
+  /** Can the scene show this vessel? Main may ask about one that is registered but has no body. */
+  private inScene(id: VesselId): boolean {
+    return isBuiltIn(id) || this.bodies.has(id);
+  }
+
+  /** The general glassware that is in the scene, in the registry's order. */
+  private benchVessels(): VesselId[] {
+    return this.glass.ids().filter((id) => this.inScene(id));
+  }
+
   /** Bench-local position of a vessel and its rim height (bench units). */
   private vesselAt(id: VesselId): { pos: THREE.Vector3; top: number } {
     if (isTube(id)) {
@@ -1447,6 +1553,11 @@ export class LabScene {
     // A vessel in the learner's hand still has its place on the bench: the camera, the ring and
     // its readout stay there rather than following the hand.
     const held = this.vesselDrag?.moved && this.vesselDrag.id === id ? this.vesselDrag.homePos : null;
+    const b = this.extra(id);
+    if (b) {
+      const at = held ?? b.object.position;
+      return { pos: at.clone().setY(0), top: at.y + b.inside.y1 / S };
+    }
     const bp = id === "beaker" ? held ?? this.beaker.position : held ?? this.rig.flask.position;
     return id === "beaker"
       ? { pos: bp.clone().setY(0), top: BEAKER_H + bp.y }
@@ -1833,7 +1944,7 @@ export class LabScene {
         let best: VesselId | null = null;
         if (!d.inFlame) {
           let bestD = 110;
-          for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
+          for (const id of this.benchVessels()) {
             if (!this.canPourInto(id)) continue;
             const at = this.vesselScreen(id);
             if (!at) continue;
@@ -2055,6 +2166,12 @@ export class LabScene {
 
   /** Where a label sits on a vessel, in that vessel's own units, with the label's size. */
   private labelSpot(id: VesselId): { at: THREE.Vector3; w: number; h: number } {
+    const b = this.extra(id);
+    if (b) {
+      const y = b.inside.y0 + (b.inside.y1 - b.inside.y0) * 0.55;
+      const w = Math.min(0.095, Math.max(0.024, b.widest * 1.1));
+      return { at: new THREE.Vector3(0, y, b.inside.r(y) + 0.003), w, h: w * 0.35 }; // clear of the glass's thickness
+    }
     if (id === "beaker") return { at: new THREE.Vector3(0, BEAKER_H * 0.55, BEAKER_R + 0.006), w: 0.38, h: 0.13 };
     if (id === "flask") return { at: new THREE.Vector3(0, 0.055, flaskR(0.055) + 0.0012), w: 0.04, h: 0.014 };
     return { at: new THREE.Vector3(0, TUBE_H * 0.72, INNER_R + 0.0016), w: 0.024, h: 0.009 };
@@ -2062,6 +2179,7 @@ export class LabScene {
 
   /** Write (or wipe, with "") a marker label on a vessel's glass. It goes where the vessel goes. */
   setVesselLabel(id: VesselId, text: string) {
+    if (!this.inScene(id)) return;
     const old = this.glassLabels.get(id);
     if (old) {
       old.parent?.remove(old);
@@ -2119,7 +2237,7 @@ export class LabScene {
         if (!d) return;
         let best: VesselId | null = null;
         let bestD = 110;
-        for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
+        for (const id of this.benchVessels()) {
           if (!this.canPourInto(id)) continue;
           const spot = this.labelSpot(id);
           const w = this.liftObject(id).localToWorld(spot.at.clone());
@@ -2263,6 +2381,7 @@ export class LabScene {
 
   /** Take a vessel out of the scene (or put a fresh one back): off the camera's layer and the pointer's. */
   setVesselGone(id: VesselId, gone: boolean) {
+    if (!this.inScene(id)) return;
     this.liftObject(id).traverse((o) => (gone ? o.layers.set(31) : o.layers.set(0)));
     if (!gone) {
       const c = this.cracks.get(id);
@@ -2279,9 +2398,10 @@ export class LabScene {
     const g = new THREE.Group();
     // Broken glass catches the light: a bright edge-lit blue that shows on a pale floor or a dark bench.
     const glass = new THREE.MeshStandardMaterial({ color: "#a9d8ea", emissive: "#3d7d96", emissiveIntensity: 0.35, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
-    const n = isTube(id) ? 10 : 18;
+    const small = isTube(id) || (this.extra(id)?.widest ?? Infinity) < 0.012;
+    const n = small ? 10 : 18;
     for (let i = 0; i < n; i++) {
-      const sz = (isTube(id) ? 0.045 : 0.09) * (0.5 + Math.random()) * Math.max(1, spread * 0.8);
+      const sz = (small ? 0.045 : 0.09) * (0.5 + Math.random()) * Math.max(1, spread * 0.8);
       const tri = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(0, 0, 0),
         new THREE.Vector3(sz, 0, sz * (Math.random() - 0.5)),
@@ -2346,6 +2466,10 @@ export class LabScene {
    * out, and a moment later it falls apart where it stands.
    */
   crackVessel(id: VesselId) {
+    if (!this.inScene(id)) {
+      this.onVesselBroken(id, "shock", null); // broken all the same, with nothing to show
+      return null;
+    }
     if (this.reagent?.target === id) {
       this.reagent.pending = 0;
       this.reagent.target = null;
@@ -2459,6 +2583,8 @@ export class LabScene {
 
   /** The 3D object that moves when a vessel is picked up. */
   private liftObject(id: VesselId): THREE.Object3D {
+    const b = this.extra(id);
+    if (b) return b.object;
     if (id === "beaker") return this.beaker;
     if (id === "flask") return this.rig.flask;
     return this.rack.slots[Number(id.slice(4))];
@@ -2466,6 +2592,8 @@ export class LabScene {
 
   /** The inside of a vessel as it is drawn, in its own object's units. */
   private drawnProfile(id: VesselId): Profile {
+    const b = this.extra(id);
+    if (b) return b.inside;
     if (isTube(id)) return cylinder(INNER_R, 0.015, TUBE_H, INNER_R);
     if (id === "flask") return { r: (y) => flaskR(y) - 0.0004, y0: 0.0012, y1: FLASK_H, mouthR: flaskR(FLASK_H) - 0.0004 };
     return cylinder(BEAKER_R - 0.012, 0.006, BEAKER_H);
@@ -2474,7 +2602,7 @@ export class LabScene {
   /** The drawn volume (object units³) of a vessel holding `ml`. */
   private drawnVolume(id: VesselId, ml: number): number {
     if (id === "beaker") return (ml / 250) * Math.PI * (BEAKER_R - 0.012) ** 2 * MAX_LIQUID_H;
-    return ml * 1e-6; // tubes and the flask are built in true metres
+    return ml * 1e-6; // tubes, the flask and added vessels are built in true metres
   }
 
   /** The vessel's real inside, in metres, for the pour physics (the drawn beaker is stylised). */
@@ -2483,7 +2611,10 @@ export class LabScene {
     return this.drawnProfile(id);
   }
 
-  private liquidMaterial(id: VesselId): THREE.MeshStandardMaterial {
+  /** Undefined only for an added vessel with no liquid to draw. */
+  private liquidMaterial(id: VesselId): THREE.MeshStandardMaterial | undefined {
+    const b = this.extra(id);
+    if (b) return b.liquid?.material;
     if (id === "beaker") return this.liquid.material;
     if (id === "flask") return this.rig.flaskLiquidMaterial;
     return this.rack.liquidMaterial(Number(id.slice(4)));
@@ -2492,10 +2623,17 @@ export class LabScene {
   private setHeld(id: VesselId, on: boolean) {
     if (id === "flask") this.rig.held = on;
     if (isTube(id)) this.rack.held = on ? Number(id.slice(4)) : -1;
+    const b = this.extra(id);
+    if (b) {
+      b.held = on;
+      this.shapeLiquid(b);
+    }
     const m = this.liquidMaterial(id);
-    m.clippingPlanes = on ? [this.clipPlane] : [];
-    m.side = on ? THREE.DoubleSide : THREE.FrontSide;
-    m.needsUpdate = true;
+    if (m) {
+      m.clippingPlanes = on ? [this.clipPlane] : [];
+      m.side = on ? THREE.DoubleSide : THREE.FrontSide;
+      m.needsUpdate = true;
+    }
     const obj = this.liftObject(id);
     if (!on) this.setTilt(obj, 0);
   }
@@ -2514,13 +2652,17 @@ export class LabScene {
 
   /** Height (root units) of a vessel's liquid surface, where a stream lands. */
   private surfaceRootY(id: VesselId): number {
+    const b = this.extra(id);
+    if (b) return b.object.position.y + levelFor(b.inside, 0, this.vesselVolume(id) * 1e-6) / S;
     if (id === "beaker") return this.beaker.position.y + this.liquid.position.y + (this.vesselVolume("beaker") > 0 ? this.liquid.scale.y : 0);
     if (id === "flask") return this.rig.flaskSurfaceY() / S + this.rigPos.y;
     return this.rackPos.y + this.rack.surfaceY(Number(id.slice(4))) / S;
   }
 
+  /** As a heading: "Conical flask", "Test tube 3". */
   private vesselName(id: VesselId) {
-    return id === "beaker" ? "Beaker" : id === "flask" ? "Conical flask" : `Test tube ${Number(id.slice(4)) + 1}`;
+    const name = this.glass.name(id);
+    return name[0].toUpperCase() + name.slice(1);
   }
 
   /**
@@ -2612,7 +2754,7 @@ export class LabScene {
 
   private pourTargets(id: VesselId): PourTarget[] {
     if (this.nothingToPour(id)) return [];
-    return [...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((v) => v !== id && this.canPourInto(v)), "sink", "waste"];
+    return [...this.benchVessels().filter((v) => v !== id && this.canPourInto(v)), "sink", "waste"];
   }
 
   /**
@@ -2744,7 +2886,7 @@ export class LabScene {
 
   /** Lift a vessel and keep it in the hand. */
   pickUpVessel(id: VesselId, follow = false): boolean {
-    if (this.hand.thing || this.mode !== "bench") return false;
+    if (this.hand.thing || this.mode !== "bench" || !this.inScene(id)) return false;
     if (this.vesselDrag || this.kitDrag || this.bottleDrag || this.reagent || this.busy || !shown(this.liftObject(id))) return false;
     const gesture = this.grabVessel(id);
     if (gesture.start!({ y: 0 } as PointerSample) === false) return false;
@@ -2781,7 +2923,7 @@ export class LabScene {
     this.endVesselPour(d);
     const sd = d.target ? null : d.setDown;
     if (sd && "blocked" in sd) return heldReason(sd.blocked);
-    if (sd && "place" in sd) return this.trySetDown(d, sd) ? null : `The ${this.vesselName(d.id).toLowerCase()} cannot go there.`;
+    if (sd && "place" in sd) return this.trySetDown(d, sd) ? null : `The ${this.glass.name(d.id)} cannot go there.`;
     // Over a mouth, or not carried anywhere yet: it goes back to its own place.
     d.releasing = 0.0001;
     d.releaseFrom = { pos: d.obj.position.clone(), tilt: d.tilt };
@@ -2864,7 +3006,7 @@ export class LabScene {
     this.carryTo(d, heater.position.clone().setY(0));
     // On an empty heater, or not at all: never on the bench beside it.
     if (!d.setDown || !("place" in d.setDown) || d.setDown.place === "bench") {
-      this.onHeldRefused(`The ${this.vesselName(d.id).toLowerCase()} cannot stand there.`);
+      this.onHeldRefused(`The ${this.glass.name(d.id)} cannot stand there.`);
       this.onHandChange();
       return;
     }
@@ -2906,7 +3048,7 @@ export class LabScene {
   /** A tap while something is held (see `heldTap` for the rule). */
   private tapHolding(d: NonNullable<typeof this.vesselDrag>, hit: THREE.Object3D | null, p: Point) {
     const h = this.heldHit(d, hit, p);
-    const name = this.vesselName(d.id).toLowerCase();
+    const name = this.glass.name(d.id);
     const { act, why } = heldTap(h.on, { name, empty: this.nothingToPour(d.id) });
     if (act === "refuse") return this.onHeldRefused(why!);
     if (act === "hold-over") {
@@ -2917,7 +3059,7 @@ export class LabScene {
     if (h.on === "bench") {
       if (d.id !== "beaker") {
         // The flask lives in its clamp and a tube in its rack: they do not stand on the bare bench.
-        this.onHeldRefused(d.id === "flask" ? "The conical flask stands in its clamp or on a heater, so it went back." : "A test tube stands in its rack, so it went back.");
+        this.onHeldRefused(this.extra(d.id) ? `The ${name} has its own place on the bench, so it went back.` : d.id === "flask" ? "The conical flask stands in its clamp or on a heater, so it went back." : "A test tube stands in its rack, so it went back.");
         this.hand.putBack();
         return;
       }
@@ -3006,7 +3148,7 @@ export class LabScene {
   /** Things on this bench that can be used, from left to right on screen. */
   private benchThings(): THREE.Object3D[] {
     const objs: THREE.Object3D[] = [
-      this.beaker, this.burner, this.rig.flask, ...this.rack.slots, this.hotplate, this.bath,
+      this.beaker, this.burner, this.rig.flask, ...this.rack.slots, ...[...this.bodies.values()].map((b) => b.object), this.hotplate, this.bath,
       ...this.toolRest.values(), ...this.stations.values(), ...this.bottles.values(), this.wasteCan,
     ];
     this.rig.group.traverse((o) => void ((o.userData.buretteTap || o.userData.buretteTube) && objs.push(o)));
@@ -3359,7 +3501,7 @@ export class LabScene {
   }
 
   private reagentTargets(): VesselId[] {
-    return (["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((v) => this.canPourInto(v));
+    return this.benchVessels().filter((v) => this.canPourInto(v));
   }
 
   private followReagent(b: HeldReagent, p: Point) {
@@ -4201,7 +4343,9 @@ export class LabScene {
         Math.max(0.04, from.y - to),
         Math.min(2.6, Math.max(0.45, Math.sqrt(d.rate / 4))),
       );
-      this.stream.material.color.copy(this.liquidMaterial(d.id).color);
+      const m = this.liquidMaterial(d.id);
+      if (m) this.stream.material.color.copy(m.color);
+      else this.stream.material.color.set("#cfe6f5");
     }
   }
 
@@ -4212,6 +4356,8 @@ export class LabScene {
 
   /** Radius of a vessel's mouth, in bench (root) units. */
   private mouthR(id: VesselId): number {
+    const b = this.extra(id);
+    if (b) return b.inside.mouthR / S + 0.006;
     if (isTube(id)) return 0.008 / S + 0.006;
     if (id === "flask") return 0.018 / S;
     return BEAKER_R;
@@ -4221,10 +4367,11 @@ export class LabScene {
     const r = this.mouthR(id);
     // A tapered rubber bung: wider at the top, so it sits in the neck rather than falling in.
     // A beaker has no neck, so it gets a flat cover instead.
-    const geo = id === "beaker"
+    const flat = id === "beaker" || (!!this.extra(id) && !this.glass.type(id).stopper);
+    const geo = flat
       ? new THREE.CylinderGeometry(r * 1.04, r * 1.04, 0.035, 40)
       : new THREE.CylinderGeometry(r * 1.18, r * 0.86, Math.max(0.05, r * 1.15), 24);
-    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: id === "beaker" ? 0x9aa7b2 : 0xa4472f, roughness: 0.85, transparent: true }));
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: flat ? 0x9aa7b2 : 0xa4472f, roughness: 0.85, transparent: true }));
     m.castShadow = true;
     m.userData.h = (geo.parameters as { height: number }).height;
     this.root.add(m);
@@ -4233,6 +4380,7 @@ export class LabScene {
 
   /** Show or remove the bung in a vessel's mouth (main keeps this in step with the engine's seal). */
   setStoppered(id: VesselId, on: boolean) {
+    if (!this.inScene(id)) return;
     const has = this.bungs.get(id);
     if (on && !has) {
       const m = this.makeBung(id);
@@ -4247,6 +4395,7 @@ export class LabScene {
 
   /** The gas pressure blows the bung out: it shoots up, tumbles and lands on the bench. */
   popStopper(id: VesselId) {
+    if (!this.inScene(id)) return;
     let m = this.bungs.get(id);
     this.bungs.delete(id);
     if (!m) {
@@ -4321,6 +4470,7 @@ export class LabScene {
 
   /** Animate a pipette draining, or a cylinder being poured, into a vessel. */
   deliverWith(kind: "pipette" | "cylinder", into: VesselId, color: string): Promise<void> {
+    if (!this.inScene(into)) return Promise.resolve();
     const v = this.vesselAt(into);
     // Rig coordinates (metres, relative to the rig)
     const at = this.rootToRig(v.pos).setY(0);
@@ -4666,7 +4816,7 @@ export class LabScene {
         // what the eye aims at. (The bench-plane point lies behind a tall vessel's mouth.)
         let best: VesselId | null = null;
         let bestD = 120; // px
-        for (const id of ["beaker", "flask", ...TUBE_IDS] as VesselId[]) {
+        for (const id of this.benchVessels()) {
           if (!this.canPourInto(id)) continue;
           const at = this.vesselScreen(id);
           if (!at) continue;
@@ -4748,12 +4898,15 @@ export class LabScene {
     }
     const ring = guide.getObjectByName("ring")!;
     ring.position.copy(target).add(new THREE.Vector3(0, 0.01, 0));
-    const r = to === "beaker" ? 0.32 : isTube(to) ? 0.09 : 0.14;
+    const b = this.extra(to);
+    const r = b ? Math.min(0.32, b.inside.mouthR / S + 0.06) : to === "beaker" ? 0.32 : isTube(to) ? 0.09 : 0.14;
     ring.scale.setScalar(r / 0.16);
   }
 
   /** The 3D object for a vessel, for framing it with the focus brackets. */
   private vesselObject(id: VesselId): THREE.Object3D {
+    const b = this.extra(id);
+    if (b) return b.object;
     if (id === "beaker") return this.beaker;
     if (id === "flask") return this.rig.flask;
     return this.rack.slots[Number(id.slice(4))] ?? this.rack.group;
@@ -4771,6 +4924,7 @@ export class LabScene {
 
   /** Where a vessel's mouth is on screen, for the readout pinned beside it. */
   vesselScreen(id: VesselId): { x: number; y: number } | null {
+    if (!this.inScene(id)) return null;
     const v = this.vesselAt(id);
     const p = this.root.localToWorld(new THREE.Vector3(v.pos.x, v.top, v.pos.z)).project(this.camera);
     if (p.z > 1) return null;
@@ -5816,6 +5970,7 @@ export class LabScene {
     else if (hit.userData.isFlask) this.onFlask();
     else if (hit.userData.tube !== undefined) this.onTube(hit.userData.tube);
     else if (hit.userData.isBeaker) this.onBeaker();
+    else if (hit.userData.vessel) this.onVessel(hit.userData.vessel);
     else if (hit.userData.info) this.onInfo(hit.userData.info);
     else if (hit.userData.isBurner) this.onBurner();
     else if (hit.userData.tool) this.onTool(hit.userData.tool);
@@ -5832,6 +5987,7 @@ export class LabScene {
     if (u.isFlask) return { kind: "vessel", id: "flask" };
     if (u.tube !== undefined) return { kind: "vessel", id: TUBE_IDS[u.tube as number] };
     if (u.isBeaker) return { kind: "vessel", id: "beaker" };
+    if (u.vessel) return { kind: "vessel", id: u.vessel };
     if (u.info) return { kind: "info", id: u.info };
     if (u.isBurner) return { kind: "burner" };
     if (u.tool) {
@@ -5994,6 +6150,7 @@ export class LabScene {
       return { id: `tube${k}`, obj: o, key, name: `Test tube ${k + 1}`, verb: vesselVerb(TUBE_IDS[k], "test tube"), run: () => this.onTube(k) };
     }
     if (u.isBeaker) return { id: "beaker", obj: o, key, name: "Beaker", verb: vesselVerb("beaker", "beaker"), run: () => this.onBeaker() };
+    if (u.vessel) return { id: `vessel-${u.vessel}`, obj: o, key, name: this.vesselName(u.vessel), verb: vesselVerb(u.vessel, this.glass.name(u.vessel)), run: () => this.onVessel(u.vessel) };
     if (u.info) return { id: `info-${u.info}`, obj: o, key, name: INFO_NAMES[u.info as InfoKey] ?? u.info, verb: "Inspect", run: () => this.onInfo(u.info) };
     if (u.isBurner) return { id: "burner", obj: o, key, name: "Bunsen burner", verb: "Light or turn off", run: () => this.onBurner() };
     if (u.tool) {
@@ -6059,7 +6216,8 @@ export class LabScene {
     // Raycasting does not skip hidden objects, so leave out stockroom bottles that are not on the bench.
     const kit = [this.hotplate, this.tripod, this.bath, this.probes.ph, this.probes.cond].filter((g) => g.visible);
     const tools = [...this.toolRest.values(), ...this.stations.values()].filter((g) => g.visible);
-    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps, this.splintPot, this.marker, this.wasteCan, this.aircon, this.weather];
+    const extras = [...this.bodies.values()].map((b) => b.object).filter((o) => o.visible);
+    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...extras, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps, this.splintPot, this.marker, this.wasteCan, this.aircon, this.weather];
     const hits = this.raycaster.intersectObjects(targets, true);
     // A meter probe stands inside the glass: let a tap on it win over the vessel wall in front.
     for (const h of hits) {
@@ -6069,7 +6227,7 @@ export class LabScene {
     for (const h of hits) {
       if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined && !o.userData.tool && !o.userData.handTool && !o.userData.station) o = o.parent;
+      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.vessel && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined && !o.userData.tool && !o.userData.handTool && !o.userData.station) o = o.parent;
       if (o) return o;
     }
     return null;
@@ -6100,6 +6258,10 @@ export class LabScene {
 
   /** Animate pouring/adding the selected item; onPour fires at the moment it lands. */
   pour(item: Item, onPour: () => void, into: VesselId = "beaker"): Promise<void> {
+    if (!this.inScene(into)) {
+      onPour(); // nothing to show it going into, but it is still added
+      return Promise.resolve();
+    }
     const group = this.bottles.get(item.id)!;
     this.pourInto = into;
     if (item.kind === "solid") {
@@ -6155,7 +6317,9 @@ export class LabScene {
         const surface =
           this.pourInto === "beaker"
             ? this.beaker.position.y + this.liquid.position.y + this.liquid.scale.y
-            : this.rig.flaskSurfaceY() / S + this.rigPos.y;
+            : this.extra(this.pourInto)
+              ? this.surfaceRootY(this.pourInto)
+              : this.rig.flaskSurfaceY() / S + this.rigPos.y;
         this.stream.position.copy(mouth);
         this.stream.scale.y = Math.max(0.05, mouth.y - surface);
         this.stream.material.color.set(a.color);

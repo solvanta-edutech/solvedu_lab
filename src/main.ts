@@ -3,15 +3,16 @@ import "./lab-shell.css";
 import itemsJson from "./data/items.json";
 import instJson from "./data/instruments.json";
 import dataJson from "./data/reactions.json";
-import { addItem, addVolume, createVessel, gasTest, note as noteIn, readings, seal, splintTest, step, unseal } from "./engine/chemistry";
+import { ChemistryBridge, type Outcome } from "./engine/bridge";
+import { readings } from "./engine/chemistry";
 import { boilingPointC, getRoom, pressureAtAltitude, setRoom } from "./engine/room";
-import { judgeDisposal, tipOutSolids, type DisposalVerdict } from "./engine/disposal";
+import { judgeDisposal, type DisposalVerdict, type Drain } from "./engine/disposal";
 import { EventLog } from "./engine/events";
 import { Recorder } from "./engine/recorder";
-import type { Item, ReactionData, Vessel } from "./engine/types";
+import type { Item, Observation, ReactionData } from "./engine/types";
+import { VesselRegistry, type VesselId, type VesselView } from "./engine/vessels";
 import { PRACTICALS, stepContext, type TaskFlags } from "./features/practicals";
 import { markTitration } from "./features/marking";
-import { degassedOnWarming, seedDissolvedAir } from "./live/air";
 import { Effects } from "./live/effects";
 import { labelBlock } from "./live/labels";
 import { NO_LABELS, type LabelToggles, type Piece, type PieceDef } from "./live/types";
@@ -25,12 +26,12 @@ import { assetUrl, isFlammable, portionMassG, recordFor, withInventory } from ".
 import { InstrumentPanel } from "./ui/instruments";
 import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
-import { isTube, LabScene, toolFor, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type MovableKit, type Place, type VesselId } from "./scene/lab";
+import { isTube, LabScene, toolFor, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type MovableKit, type Place } from "./scene/lab";
 import { Immersive } from "./ui/immersive";
 import { keepHoldingDefault, tapPicksUp } from "./interaction/held";
 import { HeldBar } from "./ui/held-bar";
 import { benchOwnsKey, keyIntent } from "./input/keys";
-import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Residue } from "./engine/separation";
+import { layers, sepData, type Residue } from "./engine/separation";
 import { APPARATUS, APPARATUS_CATEGORIES } from "./scene/world";
 import { ROOMS, STOCK_UNITS } from "./scene/layout";
 import { Hud } from "./ui/hud";
@@ -42,21 +43,24 @@ const items = withInventory(itemsJson as Item[]);
 const data = dataJson as unknown as ReactionData;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** A clean, empty vessel of the right size; the flask and tubes have narrow necks that hold a gas in. */
-function freshVessel(id: VesselId): Vessel {
-  const v = createVessel(id === "beaker" || id === "flask" ? 250 : sepData.testTubeMl);
-  v.neck = id === "beaker" ? "wide" : "narrow";
-  return v;
-}
-
-/** Working vessels: the beaker, the conical flask under the burette and five test tubes. */
-const vessels = Object.fromEntries((["beaker", "flask", ...TUBE_IDS] as VesselId[]).map((id) => [id, freshVessel(id)])) as Record<VesselId, Vessel>;
-const vesselName = (id: VesselId) => (id === "beaker" ? "beaker" : id === "flask" ? "conical flask" : `test tube ${Number(id.slice(4)) + 1}`);
+/** Stage B3: every vessel in the lab, and the one way to change what is in one (engine/bridge.ts). */
+const registry = new VesselRegistry();
+const bridge = new ChemistryBridge(registry, data, () => t);
+/** What is in each vessel now, by id: only to read. Undo and washing put a new object in, so keep a vessel's id, not its object. */
+const vessels = registry.contents;
+const vesselName = (id: VesselId) => registry.name(id);
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 let activeId: VesselId = "beaker";
-let vessel = vessels.beaker;
+/** The working vessel. */
+const vessel = (): VesselView => vessels[activeId];
 const recorder = new Recorder();
 /** Stage 6: one ticked event log per vessel, exported with the session for replay. */
-const eventLogs = new Map<VesselId, EventLog>(Object.keys(vessels).map((id) => [id as VesselId, new EventLog()]));
+const eventLogs = new Map<VesselId, EventLog>(registry.ids().map((id) => [id, new EventLog()]));
+function eventLog(id: VesselId): EventLog {
+  let log = eventLogs.get(id);
+  if (!log) eventLogs.set(id, (log = new EventLog())); // a vessel added since the lab opened
+  return log;
+}
 let selected: string | null = null;
 let t = 0;
 /** Guided HCl/NaOH practical; created once the bench and panels exist. */
@@ -68,46 +72,58 @@ let contextBar: ContextBar | null = null;
 
 /** UI/system notes go through here; chemistry notes are raised by the engine itself. */
 const note = (text: string, kind: "info" | "warning" | "test" = "info", ruleId = "action.ui") =>
-  vessel.observations.push({ t, text, kind, type: "system", ruleId });
+  bridge.note(activeId, text, kind, { type: "system", ruleId });
 
 /* ---------- PPE, green tally, undo ---------- */
 const ppe: Record<PPEKey, boolean> = { goggles: false, coat: false, gloves: false };
 let safetySlips = 0;
 let burnerOn = false;
 const green: GreenTally = { liquidMl: 0, portions: 0, drops: 0, wasteMl: 0, wasteSolids: 0 };
-const undoStack: { id: VesselId; vessel: Vessel; green: GreenTally; others: { id: VesselId; vessel: Vessel }[] }[] = [];
+const undoStack: { id: VesselId; vessel: VesselView; green: GreenTally; others: { id: VesselId; vessel: VesselView }[] }[] = [];
 
-const hasSolids = (v: Vessel) => Object.keys(v.species).some((k) => k.endsWith("(s)") && v.species[k] > 1e-6);
+const hasSolids = (v: VesselView) => Object.keys(v.species).some((k) => k.endsWith("(s)") && v.species[k] > 1e-6);
 
 /** Save the working vessel, and any other vessels this step will change (a pour's receiver), for undo. */
 function snapshot(also: (VesselId | null | undefined)[] = []) {
-  const others = [...new Set(also)].filter((id): id is VesselId => !!id && id !== activeId).map((id) => ({ id, vessel: structuredClone(vessels[id]) }));
-  undoStack.push({ id: activeId, vessel: structuredClone(vessel), green: { ...green }, others });
+  const others = [...new Set(also)].filter((id): id is VesselId => !!id && id !== activeId).map((id) => ({ id, vessel: bridge.copy(id) }));
+  undoStack.push({ id: activeId, vessel: bridge.copy(activeId), green: { ...green }, others });
   if (undoStack.length > 30) undoStack.shift();
   renderUndo();
+}
+
+/** Take back the last undo step: what it was saved for did not happen. */
+function dropUndo() {
+  undoStack.pop();
+  renderUndo();
+}
+
+/** The operation just tried was refused and changed nothing: no undo step for it, and say why. */
+function refused(r: { message: string }) {
+  dropUndo();
+  note(r.message, "warning");
+}
+
+/** Say why nothing went into a vessel, unless the engine's own note about it is already in view. */
+function sayNotAdded(id: VesselId, r: Outcome<unknown>) {
+  if (!r.ok && !(r.code === "full" && id === activeId)) note(r.message, "warning");
 }
 
 function undo() {
   if (scene.busy || !undoStack.length) return;
   const u = undoStack.pop()!;
-  for (const o of u.others) vessels[o.id] = o.vessel;
-  vessels[u.id] = u.vessel;
+  const failed = [...u.others, u].map((o) => bridge.restore(o.id, o.vessel)).find((r) => !r.ok);
   if (u.id !== activeId) setActive(u.id);
-  vessel = u.vessel;
   Object.assign(green, u.green);
   panel.resetObs();
-  note("Last step undone. Practice mode: mistakes are how you learn.");
+  if (failed && !failed.ok) note(failed.message, "warning");
+  else note("Last step undone. Practice mode: mistakes are how you learn.");
   recorder.log(t, "undo");
   renderUndo();
   renderGreen();
 }
 
 function afterPour(item: Item, ok: boolean) {
-  if (!ok) {
-    undoStack.pop();
-    renderUndo();
-    return;
-  }
+  if (!ok) return dropUndo();
   if (item.kind === "solid") green.portions++;
   else if (item.kind === "indicator") green.drops++;
   else green.liquidMl += item.dispense.volumeMl;
@@ -117,15 +133,14 @@ function afterPour(item: Item, ok: boolean) {
 }
 
 function disposeAndReset() {
-  const disposedMl = vessel.volumeMl;
-  if (disposedMl > 0 || hasSolids(vessel)) {
+  const disposedMl = vessel().volumeMl;
+  if (disposedMl > 0 || hasSolids(vessel())) {
     snapshot();
     green.wasteMl += disposedMl;
-    if (hasSolids(vessel)) green.wasteSolids++;
+    if (hasSolids(vessel())) green.wasteSolids++;
   }
-  const hadContents = disposedMl > 0 || hasSolids(vessel);
-  vessels[activeId] = freshVessel(activeId); // a tube stays a tube
-  vessel = vessels[activeId];
+  const hadContents = disposedMl > 0 || hasSolids(vessel());
+  bridge.renew(activeId); // a tube stays a tube
   if (activeId === "flask") titrationExperiment?.onFlaskReset();
   if (hadContents)
     note(
@@ -160,11 +175,11 @@ function resetExperiment() {
 
   let disposedMl = 0;
   let disposedSolids = 0;
-  for (const id of Object.keys(vessels) as VesselId[]) {
+  for (const id of registry.ids()) {
     const v = vessels[id];
     disposedMl += v.volumeMl;
     if (hasSolids(v)) disposedSolids++;
-    vessels[id] = freshVessel(id);
+    bridge.renew(id);
     wipeLabel(id);
   }
   green.wasteMl += disposedMl;
@@ -172,7 +187,6 @@ function resetExperiment() {
   green.liquidMl = 0;
   green.portions = 0;
   green.drops = 0;
-  vessel = vessels[activeId];
 
   undoStack.length = 0;
   instruments.resetExperiment();
@@ -222,14 +236,10 @@ const TOOL_INDEX: Record<string, number> = { pipette25: 0, pipette20: 1, cyl10: 
 const broken = new Set<VesselId>();
 const glassC = new Map<VesselId, number>();
 const dryWarned = new Set<VesselId>();
-const GLASS_J_PER_K = (id: VesselId) => (id === "beaker" ? 85 : id === "flask" ? 110 : 14); // ~100 g, ~130 g, ~17 g of glass
-const shockLimitC = (id: VesselId) => (isTube(id) ? 70 : 150);
-const glassKind = (id: VesselId) => (isTube(id) ? "soda glass" : "borosilicate glass");
 
 /** The hottest the glass can get where it stands: the hot plate's surface, or the Bunsen flame under a gauze. */
 function sourceMaxC(id: VesselId): number {
-  if (id !== "beaker" && id !== "flask") return roomC();
-  const p = placeOf[id];
+  const p = placeFor(id);
   if (p === "hotplate") return ({ off: roomC(), low: 180, medium: 260, high: 350 } as const)[hotplateLevel];
   if (p === "tripod" && burnerOn) return 550;
   return roomC();
@@ -322,17 +332,17 @@ function roomInfo() {
   recorder.log(t, "safety-info", { item: "weather" });
 }
 
-function glassTick(id: VesselId, v: Vessel, dt: number) {
+function glassTick(id: VesselId, v: VesselView, dt: number) {
   let g = glassC.get(id) ?? roomC();
   if (v.volumeMl > 0.5) {
     g += (v.tempC - g) * (1 - Math.exp(-dt / 2)); // wet glass is at the liquid's temperature
   } else {
     const W = v.heatW ?? 0;
-    if (W > 0) g = Math.min(sourceMaxC(id), g + (0.5 * W * dt) / GLASS_J_PER_K(id)); // about half the heat goes into the glass
+    if (W > 0) g = Math.min(sourceMaxC(id), g + (0.5 * W * dt) / registry.type(id).glassJPerK); // about half the heat goes into the glass
     g += (roomC() - g) * (1 - Math.exp(-dt / 150));
     if (W > 0 && g > 110 && !dryWarned.has(id) && haveVessel(id)) {
       dryWarned.add(id);
-      noteIn(v, t, `The ${vesselName(id)} is being heated dry: the empty glass is already over 100 °C and climbing. Take it off the heat and let it cool before any liquid goes in, or it will crack.`, "warning", {
+      bridge.note(id, `The ${vesselName(id)} is being heated dry: the empty glass is already over 100 °C and climbing. Take it off the heat and let it cool before any liquid goes in, or it will crack.`, "warning", {
         type: "hot",
         ruleId: "glass.dry-heating",
       });
@@ -351,12 +361,13 @@ function shockCheck(id: VesselId, incomingC: number): boolean {
   if (broken.has(id)) return true;
   const g = glassC.get(id) ?? roomC();
   const jump = Math.abs(g - incomingC);
-  if (jump < shockLimitC(id)) return false;
+  const { shockLimitC, glass } = registry.type(id);
+  if (jump < shockLimitC) return false;
   const hot = g > incomingC;
   breakGlass(
     id,
     "shock",
-    `The ${vesselName(id)} cracked: ${hot ? `liquid at ${incomingC.toFixed(0)} °C went into glass at ${g.toFixed(0)} °C` : `liquid at ${incomingC.toFixed(0)} °C went into cold glass`}, a sudden jump of ${jump.toFixed(0)} °C. ${glassKind(id)[0].toUpperCase() + glassKind(id).slice(1)} cracks above about ${shockLimitC(id)} °C of sudden change.${hot ? " Let heated glass cool before adding liquid." : " Warm the glass with a little warm water first."}`,
+    `The ${vesselName(id)} cracked: ${hot ? `liquid at ${incomingC.toFixed(0)} °C went into glass at ${g.toFixed(0)} °C` : `liquid at ${incomingC.toFixed(0)} °C went into cold glass`}, a sudden jump of ${jump.toFixed(0)} °C. ${cap(glass)} cracks above about ${shockLimitC} °C of sudden change.${hot ? " Let heated glass cool before adding liquid." : " Warm the glass with a little warm water first."}`,
   );
   return true;
 }
@@ -374,8 +385,7 @@ function breakGlass(id: VesselId, how: "dropped" | "shock", why: string, at?: { 
   note(`${why}${spill} Don't touch the pieces: tap the broken glass to sweep it up with the dustpan and brush.`, "warning");
   ui.toast(how === "dropped" ? `Crash! The ${vesselName(id)} smashed on the floor.` : `Crack! The ${vesselName(id)} broke.`, "warning");
   hud.flash("Broken glass");
-  vessels[id] = freshVessel(id); // what was in it is gone
-  if (id === activeId) vessel = vessels[id];
+  bridge.renew(id); // what was in it is gone
   glassC.set(id, roomC());
   if (how === "shock") scene.crackVessel(id);
   else if (at) {
@@ -386,16 +396,15 @@ function breakGlass(id: VesselId, how: "dropped" | "shock", why: string, at?: { 
   renderTubes();
 }
 
-const haveVessel = (id: VesselId) => collected.has(id === "beaker" ? "beaker250" : id === "flask" ? "conical" : "testtubes") && !broken.has(id);
+const haveVessel = (id: VesselId) => registry.has(id) && collected.has(registry.type(id).kitId) && !broken.has(id);
 
 function setActive(id: VesselId) {
   if (!haveVessel(id)) {
-    note(`Collect ${id === "flask" ? "a conical flask" : id === "beaker" ? "a 250 cm³ beaker" : "the test tubes and rack"} from the equipment store first.`, "warning");
+    note(`Collect ${id === "flask" ? "a conical flask" : id === "beaker" ? "a 250 cm³ beaker" : isTube(id) ? "the test tubes and rack" : `the ${vesselName(id)}`} from the equipment store first.`, "warning");
     return;
   }
   if (id === activeId) return;
   activeId = id;
-  vessel = vessels[id];
   ui.mute();
   scene.setActiveVessel(id);
   panel.setVesselName(vesselName(id));
@@ -474,7 +483,7 @@ function chooseTask(id: string) {
   setWorkspace(id);
   Object.assign(task, { id, startIdx: recorder.events.length, flags: {}, complete: false });
   recorder.log(t, "practical", { id });
-  if (id && vessel.volumeMl > 0) note("Tip: press “Dispose & new beaker” to start this practical with a clean beaker.");
+  if (id && vessel().volumeMl > 0) note("Tip: press “Dispose & new beaker” to start this practical with a clean beaker.");
   if (!id && previous === "tit" && ui.current === "titration") ui.close();
   if (id === "tit") {
     if (changed) {
@@ -502,15 +511,15 @@ function chooseTask(id: string) {
 
 function tickTask() {
   if (!task.id) return;
-  const r = readings(vessel, data);
+  const r = readings(vessel(), data);
   const f = task.flags;
   if (r.bubbleRate > 0) f.bubbles = true;
   if (/pink/.test(r.colourLabel)) f.pink = true;
-  if (f.pink && vessel.indicators.includes("phenolphthalein") && r.hasLiquid && /^colourless/.test(r.colourLabel)) f.neutral = true;
+  if (f.pink && vessel().indicators.includes("phenolphthalein") && r.hasLiquid && /^colourless/.test(r.colourLabel)) f.neutral = true;
   if (r.tempC >= 27) f.warm = true;
   if (r.solids.precipitate > 1e-5) f.precip = true;
   if (r.solids.cu > 1e-4) f.copper = true;
-  if (vessel.indicators.includes("methyl-orange") && r.hasLiquid && /^(orange|red)/.test(r.colourLabel)) f.moEnd = true;
+  if (vessel().indicators.includes("methyl-orange") && r.hasLiquid && /^(orange|red)/.test(r.colourLabel)) f.moEnd = true;
   if (task.id === "tit" && titrationExperiment) f.titrationComplete = titrationExperiment.complete;
   // Titrations happen in the conical flask, whichever vessel is active.
   const fl = vessels.flask;
@@ -569,7 +578,7 @@ nb.addEventListener("input", () => {
   }
 });
 $("nb-add").addEventListener("click", () => {
-  const last = [...vessel.observations].reverse().find((o) => o.kind === "observation" || o.kind === "test");
+  const last = [...vessel().observations].reverse().find((o) => o.kind === "observation" || o.kind === "test");
   if (!last) return;
   nb.value += (nb.value && !nb.value.endsWith("\n") ? "\n" : "") + `[${last.t.toFixed(0)}s] ${last.text}\n`;
   nb.dispatchEvent(new Event("input"));
@@ -590,7 +599,7 @@ recorder.context = () => ({
   safetySlips,
   activeVessel: activeId,
   volumes: Object.fromEntries(
-    (Object.keys(vessels) as VesselId[]).map((id) => [id, Math.round(vessels[id].volumeMl * 100) / 100]),
+    registry.ids().map((id) => [id, Math.round(vessels[id].volumeMl * 100) / 100]),
   ),
 });
 
@@ -686,8 +695,7 @@ function wipeLabel(id: VesselId) {
 
 function returnApparatus(id: string) {
   if (!collected.delete(id)) return;
-  const glass: Partial<Record<string, VesselId[]>> = { beaker250: ["beaker"], conical: ["flask"], testtubes: [...TUBE_IDS] };
-  for (const v of glass[id] ?? []) wipeLabel(v);
+  for (const v of registry.ids()) if (registry.type(v).kitId === id) wipeLabel(v);
   scene.world.setApparatusOnBench(id, false);
   recorder.log(t, "return-apparatus", { item: id });
   renderTray();
@@ -696,16 +704,22 @@ function returnApparatus(id: string) {
 
 /* ---------- heating: where each vessel stands ---------- */
 const HEAT = instrumentSpecs.heating;
-const placeOf: Record<"beaker" | "flask", Place> = { beaker: "bench", flask: "bench" };
+const placeOf: Record<string, Place> = { beaker: "bench", flask: "bench" };
+const placeFor = (id: VesselId): Place => placeOf[id] ?? "bench";
+/** The vessel that stands on or in a heater, if there is one. */
+const standingOn = (heater: Place) => registry.ids().find((id) => placeFor(id) === heater);
+/** The scene moves these two between the bench and the heaters. */
+const sceneMoves = (id: VesselId): id is "beaker" | "flask" => id === "beaker" || id === "flask";
 let hotplateLevel: "off" | "low" | "medium" | "high" = "off";
 let bathSetC = 65;
 const PLACE_NAME: Record<Place, string> = { bench: "on the bench", hotplate: "on the hot plate", tripod: "on the tripod over the Bunsen", bath: "in the water bath" };
 const PLACE_KIT: Record<Place, string | null> = { bench: null, hotplate: "hotplate", tripod: "tripod", bath: "waterbath" };
 
-/** Move the working vessel. One vessel at a time on the hot plate or in the bath; the tripod takes the beaker only. */
+/** Move the working vessel. One vessel at a time on a heater; its type says which heaters it may go on. */
 function placeVessel(id: VesselId, place: Place): boolean {
-  if (isTube(id)) {
-    note("Test tubes stay in the rack here: heat solutions in the beaker or the conical flask.", "warning");
+  // The scene can stand only the beaker and the flask on a heater so far.
+  if (!registry.type(id).heat.length || !sceneMoves(id)) {
+    note(isTube(id) ? "Test tubes stay in the rack here: heat solutions in the beaker or the conical flask." : `The ${vesselName(id)} is not heated here: heat solutions in the beaker or the conical flask.`, "warning");
     return false;
   }
   const kit = PLACE_KIT[place];
@@ -713,26 +727,26 @@ function placeVessel(id: VesselId, place: Place): boolean {
     note(`Collect the ${APPARATUS.find((a) => a.id === kit)!.name.toLowerCase()} from the equipment store first.`, "warning");
     return false;
   }
-  if (place === "tripod" && id === "flask") {
-    note("The conical flask stays clamped under the burette: heat it on the hot plate or in the water bath instead.", "warning");
+  if (place !== "bench" && !registry.type(id).heat.includes(place)) {
+    note(id === "flask" ? "The conical flask stays clamped under the burette: heat it on the hot plate or in the water bath instead." : `The ${vesselName(id)} cannot be heated ${PLACE_NAME[place]}.`, "warning");
     return false;
   }
   // Stage 4A: the vessel and the heater must be on the same bench.
-  const apart = scene.placeConflict(id, place);
+  const apart = sceneMoves(id) ? scene.placeConflict(id, place) : null;
   if (apart) {
     note(apart, "warning");
     return false;
   }
-  // Only one vessel fits on the hot plate or in the bath.
-  const other = id === "beaker" ? "flask" : "beaker";
-  if ((place === "hotplate" || place === "bath") && placeOf[other] === place) {
+  // Only one vessel fits on a heater or in the bath.
+  const other = place === "bench" ? undefined : standingOn(place);
+  if (other !== undefined && other !== id) {
     placeOf[other] = "bench";
-    scene.setPlace(other, "bench");
+    if (sceneMoves(other)) scene.setPlace(other, "bench");
   }
   placeOf[id] = place;
-  scene.setPlace(id, place);
+  if (sceneMoves(id)) scene.setPlace(id, place);
   recorder.log(t, "place-vessel", { vessel: id, place });
-  note(`${id === "flask" ? "Conical flask" : "Beaker"} placed ${PLACE_NAME[place]}.`);
+  note(`${cap(vesselName(id))} placed ${PLACE_NAME[place]}.`);
   if (place === "tripod" && !burnerOn) note("Light the Bunsen burner to start heating.");
   if (place === "hotplate" && hotplateLevel === "off") note("Turn the hot plate on (Low, Medium or High).");
   renderHeating();
@@ -741,17 +755,11 @@ function placeVessel(id: VesselId, place: Place): boolean {
 
 /** Each frame: set the heat going into each vessel from where it stands. */
 function applyHeat() {
-  for (const id of ["beaker", "flask"] as const) {
-    const v = vessels[id];
-    const p = placeOf[id];
+  for (const id of registry.ids()) {
+    if (!registry.type(id).heat.length) continue;
     // In the hand it is off the heat, whatever it stood on.
-    if (scene.inHand(id)) {
-      v.heatW = 0;
-      v.bathC = null;
-      continue;
-    }
-    v.heatW = p === "hotplate" ? HEAT.hotplateW[hotplateLevel] : p === "tripod" && burnerOn ? HEAT.bunsenW : 0;
-    v.bathC = p === "bath" ? bathSetC : null;
+    const p = scene.inHand(id) ? "bench" : placeFor(id);
+    bridge.setHeat(id, p, p === "hotplate" ? HEAT.hotplateW[hotplateLevel] : p === "tripod" && burnerOn ? HEAT.bunsenW : 0, p === "bath" ? bathSetC : null);
   }
 }
 
@@ -760,9 +768,9 @@ function renderHeating() {
   document.querySelectorAll<HTMLButtonElement>(".place-row [data-place]").forEach((b) => {
     const p = b.dataset.place as Place;
     const kit = PLACE_KIT[p];
-    const tube = isTube(activeId);
-    b.setAttribute("aria-pressed", String(!tube && placeOf[activeId as "beaker" | "flask"] === p));
-    b.disabled = tube || (!!kit && !collected.has(kit)) || (p === "tripod" && activeId === "flask");
+    const { heat } = registry.type(activeId);
+    b.setAttribute("aria-pressed", String(heat.length > 0 && placeFor(activeId) === p));
+    b.disabled = !heat.length || (!!kit && !collected.has(kit)) || (p !== "bench" && !heat.includes(p));
   });
   const missing = (["hotplate", "tripod", "waterbath"] as const).filter((k) => !collected.has(k));
   $("heat-need").hidden = missing.length === 3 ? false : true;
@@ -852,11 +860,11 @@ function renderMeters() {
 /** Live meter displays (a few times a second). */
 function updateMeters(pH: number) {
   if (collected.has("phmeter")) {
-    const r = phMeter.read(vessel.volumeMl > 0 ? pH : NaN);
+    const r = phMeter.read(vessel().volumeMl > 0 ? pH : NaN);
     $("ph-val").textContent = r.value === null ? "---" : r.value.toFixed(2);
   }
   if (collected.has("conductivity")) {
-    const c = conductivity(vessel);
+    const c = conductivity(vessel());
     const k = c.uScm;
     $("cond-val").textContent = k === null ? "---" : k >= 2000 ? `${(k / 1000).toPrecision(3)} mS/cm` : `${k.toPrecision(3)} µS/cm`;
     $("cond-note").textContent = c.missing.length
@@ -864,7 +872,7 @@ function updateMeters(pH: number) {
       : "Ideal (infinite-dilution) values: real concentrated solutions read a little lower.";
   }
   if (collected.has("colorimeter")) {
-    const r = colorimeter.read(vessel, data);
+    const r = colorimeter.read(vessel(), data);
     $("col-val").textContent = r.A === null ? "---" : `A ${r.A.toFixed(3)}   ${r.T!.toFixed(1)} %T`;
     $("col-note").textContent = r.reason ?? "1 cm cuvette of the working vessel's liquid.";
   }
@@ -887,14 +895,14 @@ function renderSeparation() {
   // Receivers: any vessel on the bench except the working one
   const into = $<HTMLSelectElement>("sep-into");
   const keep = into.value;
-  const ids = (["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((id) => id !== activeId && haveVessel(id));
+  const ids = registry.ids().filter((id) => id !== activeId && haveVessel(id));
   into.innerHTML = ids.map((id) => `<option value="${id}">${vesselName(id)}</option>`).join("");
   if (ids.includes(keep as VesselId)) into.value = keep;
   const pick = $<HTMLSelectElement>("tube-pick");
   const keepT = pick.value;
   pick.innerHTML = TUBE_IDS.filter((id) => id !== activeId).map((id) => `<option value="${id}">${vesselName(id)}</option>`).join("");
   if ([...pick.options].some((o) => o.value === keepT)) pick.value = keepT;
-  $("sep-seal").textContent = vessel.sealed ? "Remove the stopper" : "Stopper the working vessel";
+  $("sep-seal").textContent = vessel().sealed ? "Remove the stopper" : "Stopper the working vessel";
 }
 
 let tubeSig = "";
@@ -926,20 +934,23 @@ $("tube-pour").onclick = () => {
   const to = $<HTMLSelectElement>("tube-pick").value as VesselId;
   const ml = Number($<HTMLInputElement>("tube-ml").value);
   const rate = Number($<HTMLSelectElement>("tube-rate").value); // cm³/s: careful, steady or quick
-  if (!haveVessel(activeId) || !(vessel.volumeMl > 0)) return note("The working vessel is empty.", "warning");
-  if (shockCheck(to, vessel.tempC)) return;
+  if (!haveVessel(activeId) || !(vessel().volumeMl > 0)) return note("The working vessel is empty.", "warning");
+  if (shockCheck(to, vessel().tempC)) return;
   snapshot([to]);
-  const moved = transfer(vessel, vessels[to], ml, t, rate);
+  const r = bridge.pour(activeId, to, ml, rate);
+  if (!r.ok && r.code === "engine-error") return refused(r);
+  if (!r.ok) dropUndo();
+  const moved = r.ok ? r.value.landedMl : 0;
   note(moved > 0 ? `${moved.toFixed(1)} cm³ poured into ${vesselName(to)}.` : `${vesselName(to)} is full.`, moved > 0 ? "info" : "warning");
   sepDone("pour", to, { ml: moved });
 };
 $("sep-seal").onclick = () => {
-  if (activeId === "beaker") return note("A beaker is open at the top: it cannot be stoppered — use a conical flask or a test tube.", "warning");
-  if (!vessel.sealed && !(vessel.volumeMl > 0)) return note("There is nothing to keep in: the vessel is empty.", "warning");
+  if (!registry.type(activeId).stopper) return note(`${activeId === "beaker" ? "A beaker" : `The ${vesselName(activeId)}`} is open at the top: it cannot be stoppered — use a conical flask or a test tube.`, "warning");
+  if (!vessel().sealed && !(vessel().volumeMl > 0)) return note("There is nothing to keep in: the vessel is empty.", "warning");
   snapshot();
-  if (vessel.sealed) unseal(vessel, t);
-  else seal(vessel, t);
-  recorder.log(t, "seal", { sealed: vessel.sealed });
+  const r = vessel().sealed ? bridge.unseal(activeId) : bridge.seal(activeId);
+  if (!r.ok) return refused(r);
+  recorder.log(t, "seal", { sealed: vessel().sealed });
   renderSeparation();
   updateLayers();
   renderTubes();
@@ -947,51 +958,68 @@ $("sep-seal").onclick = () => {
 $("sep-filter").onclick = () => {
   const into = receiver();
   if (!into) return note("Collect a second vessel to catch the filtrate.", "warning");
-  if (!(vessel.volumeMl > 0)) return note("There is nothing to filter.", "warning");
+  if (!(vessel().volumeMl > 0)) return note("There is nothing to filter.", "warning");
   snapshot([into]);
-  lastResidue = filter(vessel, vessels[into], t);
+  const r = bridge.filter(activeId, into);
+  if (!r.ok) return refused(r);
+  lastResidue = r.value;
   const solids = Object.keys(lastResidue.species).filter((s) => lastResidue!.species[s] > 1e-9);
   $("sep-residue").textContent = solids.length ? `Residue on the filter paper: ${solids.map(solidLabel).join(", ")}. The filtrate is in the ${vesselName(into)}.` : `No residue. The filtrate is in the ${vesselName(into)}.`;
   note(`Filtered through a fluted filter paper in the funnel. Filtrate in the ${vesselName(into)}.`);
   sepDone("filter", into, { residue: solids });
 };
 $("sep-centrifuge").onclick = () => {
-  if (!isTube(activeId)) return note("Centrifuge tubes: work in a test tube, and balance it with a tube of water opposite.", "warning");
-  centrifuge(vessel, t);
+  if (!registry.type(activeId).centrifuge) return note("Centrifuge tubes: work in a test tube, and balance it with a tube of water opposite.", "warning");
+  const r = bridge.centrifuge(activeId);
+  if (!r.ok) return note(r.message, "warning");
   sepDone("centrifuge", null);
 };
 $("sep-decant").onclick = () => {
   const into = receiver();
   if (!into) return;
   snapshot([into]);
-  decant(vessel, vessels[into], t);
-  sepDone("decant", into);
+  const r = bridge.decant(activeId, into);
+  if (!r.ok) refused(r);
+  if (r.ok || r.code === "empty") sepDone("decant", into);
 };
 $("sep-drain").onclick = () => {
   const into = receiver();
   if (!into) return;
   snapshot([into]);
-  const low = drainLowerLayer(vessel, vessels[into], t);
-  sepDone("separating-funnel", into, { layer: low?.name ?? null });
+  const r = bridge.drainLower(activeId, into);
+  if (!r.ok && r.code !== "empty") return refused(r);
+  if (!r.ok) {
+    // No liquid, so no layers: said in the engine's words for a single layer.
+    dropUndo();
+    bridge.note(activeId, "Only one layer: the liquids mix, so a separating funnel cannot separate them.", "warning", { type: "separated", ruleId: "action.separate", params: { layers: 1 } });
+  }
+  sepDone("separating-funnel", into, { layer: r.ok ? r.value?.name ?? null : null });
 };
 $("sep-distil").onclick = () => {
   const into = receiver();
   if (!into) return;
   const head = Number($<HTMLSelectElement>("sep-head").value);
   snapshot([into]);
-  const r = distil(vessel, vessels[into], head, t);
-  note(r.fractions.length ? `Distilled up to ${head} °C at the still head: ${r.collectedMl.toFixed(1)} cm³ collected in the ${vesselName(into)}.` : `Nothing boils below ${head} °C here.`);
-  sepDone("distil", into, { head, fractions: r.fractions });
+  const r = bridge.distil(activeId, into, head);
+  if (!r.ok && r.code !== "empty") return refused(r);
+  if (!r.ok) {
+    // No liquid, so nothing to boil: said in the engine's words.
+    dropUndo();
+    bridge.note(into, `Nothing distilled below ${head} °C.`, "info", { type: "distilled", ruleId: "action.distill", params: { collectedMl: 0, headC: head } });
+  }
+  const { collectedMl, fractions } = r.ok ? r.value : { collectedMl: 0, fractions: [] };
+  note(fractions.length ? `Distilled up to ${head} °C at the still head: ${collectedMl.toFixed(1)} cm³ collected in the ${vesselName(into)}.` : `Nothing boils below ${head} °C here.`);
+  sepDone("distil", into, { head, fractions });
 };
 $("sep-fetch").onclick = () => scene.goTo("store");
 
 /** Layers the separating funnel would show for the working vessel. */
 function updateLayers() {
-  if (!collected.has("sepfunnel") || !(vessel.volumeMl > 0)) {
+  if (!collected.has("sepfunnel") || !(vessel().volumeMl > 0)) {
     $("sep-layers").textContent = "";
     return;
   }
-  const ls = layers(vessel);
+  const ls = layers(vessel());
   $("sep-layers").textContent =
     ls.length > 1
       ? `In the separating funnel: ${ls.map((l, i) => `${i === 0 ? "lower" : "upper"} ${l.name} ${l.volumeMl.toFixed(1)} cm³ (${l.density.toFixed(2)} g/cm³)`).join("; ")}.`
@@ -1015,7 +1043,7 @@ function renderTray() {
   renderBalance();
   renderVolFlask();
   if (!haveVessel(activeId)) {
-    const other = (["beaker", "flask", "tube0"] as VesselId[]).find((id) => id !== activeId && haveVessel(id));
+    const other = [...registry.ids().filter((id) => !isTube(id)), "tube0"].find((id) => id !== activeId && haveVessel(id));
     if (other) setActive(other);
   }
   scene.setActiveVessel(activeId);
@@ -1116,10 +1144,10 @@ const add = async () => {
     // Sodium only ever goes into plenty of water in an open beaker: in a test tube or flask the
     // hydrogen and heat are confined, and molten sodium can spit out of the mouth.
     const why =
-      activeId !== "beaker"
-        ? `Sodium goes into a beaker of water, never a ${activeId === "flask" ? "conical flask" : "test tube"}: confined, the hydrogen and heat can make molten sodium spit out of the mouth.`
-        : vessel.volumeMl < 50
-          ? "Put at least 50 cm³ of water in the beaker first: sodium needs plenty of water to float on and to take up the heat."
+      registry.type(activeId).neck === "narrow"
+        ? `Sodium goes into a beaker of water, never a ${registry.type(activeId).name}: confined, the hydrogen and heat can make molten sodium spit out of the mouth.`
+        : vessel().volumeMl < 50
+          ? `Put at least 50 cm³ of water in the ${registry.type(activeId).name} first: sodium needs plenty of water to float on and to take up the heat.`
           : null;
     if (why) {
       safetySlips++;
@@ -1134,25 +1162,29 @@ const add = async () => {
     recorder.log(t, "pour", { item: item.id, volumeMl: item.dispense.volumeMl, accepted: false, blocked: true, reason: blocked });
     return;
   }
-  const volumeBefore = vessel.volumeMl;
+  const into = activeId;
+  const volumeBefore = vessel().volumeMl;
   panel.setBusy(true);
   snapshot();
   await scene.pour(item, () => {
     const mass = hasInstrument("balance") ? portionMassG(item) : null;
     // Distilled water into an emptied, unrinsed vessel is a rinse: say so rather than warn.
-    if (item.kind !== "solid" && shockCheck(activeId, roomC())) return; // the liquid hit hot glass and cracked it
-    const rinse = item.id === "water" && !(vessel.volumeMl > 0) && Object.keys(vessel.unrinsed ?? {}).length > 0;
-    const ok = addItem(vessel, item, data, t, { ...(mass !== null ? { shown: `${set.balance.reading(mass)!.toFixed(2)} g on the balance` } : {}), rinse });
+    if (item.kind !== "solid" && shockCheck(into, roomC())) return; // the liquid hit hot glass and cracked it
+    const v = vessels[into];
+    const rinse = item.id === "water" && !(v.volumeMl > 0) && Object.keys(v.unrinsed ?? {}).length > 0;
+    const r = bridge.add(into, item, { ...(mass !== null ? { shown: `${set.balance.reading(mass)!.toFixed(2)} g on the balance` } : {}), rinse });
+    const ok = r.ok;
+    sayNotAdded(into, r);
     recorder.log(t, ok ? "pour" : "warning", {
       item: item.id,
       volumeMl: item.dispense.volumeMl,
       ...(item.kind === "solid" ? { tool: toolFor(item) } : {}),
       accepted: ok,
       volumeBefore,
-      volumeAfter: vessel.volumeMl,
+      volumeAfter: vessels[into].volumeMl,
     });
     afterPour(item, ok);
-  }, activeId);
+  }, into);
   panel.setBusy(false);
 };
 
@@ -1215,10 +1247,9 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
     }
     // The burette always delivers into the conical flask clamped under it.
     if (activeId !== "flask") setActive("flask");
-    const into = vessels.flask;
     // Capacity is checked *before* the animation. If it fails, the caller (the panel)
     // or the refund below puts the liquid back: a refused transfer must conserve volume.
-    const check = canAccept(into, trueCm3, "conical flask");
+    const check = canAccept(vessels.flask, trueCm3, "conical flask");
     if (!check.ok) {
       set.burette.refund(trueCm3);
       note(check.message, "warning");
@@ -1228,19 +1259,21 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
         volumeMl: trueCm3,
         accepted: false,
         reason: "overflow",
-        volumeBefore: into.volumeMl,
-        volumeAfter: into.volumeMl,
+        volumeBefore: vessels.flask.volumeMl,
+        volumeAfter: vessels.flask.volumeMl,
         headroomMl: check.roomMl,
       });
       return false;
     }
-    const volumeBefore = into.volumeMl;
+    const volumeBefore = vessels.flask.volumeMl;
     // Air in the jet is delivered before the liquid: subtract it from the volume that
     // actually reaches the flask, so the recorded titre (scale) is realistically high.
     const airCm3 = task.id === "tit" ? titrationExperiment?.takeBubble(trueCm3) ?? 0 : 0;
     const chemicalCm3 = Math.max(0, trueCm3 - airCm3);
+    const target = vessels.flask;
     const land = (): boolean => {
-      const ok = addVolume(into, item, chemicalCm3, data, t, { quiet: true });
+      // Undone or washed while the drop fell: it lands in nothing, and must not appear in the clean flask.
+      const ok = vessels.flask !== target || bridge.addMeasured("flask", item, chemicalCm3, { quiet: true }).ok;
       if (ok) {
         green.liquidMl += chemicalCm3;
         recorder.log(t, "transfer", {
@@ -1250,7 +1283,7 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
           deliveredMl: chemicalCm3,
           airCm3,
           volumeBefore,
-          volumeAfter: into.volumeMl,
+          volumeAfter: vessels.flask.volumeMl,
           accepted: true,
         });
       } else {
@@ -1263,7 +1296,7 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
           accepted: false,
           reason: "delivery-refused",
           volumeBefore,
-          volumeAfter: into.volumeMl,
+          volumeAfter: vessels.flask.volumeMl,
         });
       }
       return ok;
@@ -1281,7 +1314,7 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
     note("Collect a beaker or conical flask from the equipment store to measure into.", "warning");
     return false;
   }
-  const check = canAccept(vessel, trueCm3, vesselName(activeId));
+  const check = canAccept(vessel(), trueCm3, vesselName(activeId));
   if (!check.ok) {
     note(check.message, "warning");
     recorder.log(t, "warning", {
@@ -1290,27 +1323,35 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
       volumeMl: trueCm3,
       accepted: false,
       reason: "overflow",
-      volumeBefore: vessel.volumeMl,
-      volumeAfter: vessel.volumeMl,
+      volumeBefore: vessel().volumeMl,
+      volumeAfter: vessel().volumeMl,
       headroomMl: check.roomMl,
     });
     return false;
   }
   snapshot();
-  const into = vessel;
-  const volumeBefore = into.volumeMl;
-  void scene.deliverWith(how, activeId, item.color).then(() => {
-    const ok = addVolume(into, item, trueCm3, data, t, { shown });
+  const into = activeId;
+  const target = vessels[into];
+  const volumeBefore = vessel().volumeMl;
+  void scene.deliverWith(how, into, item.color).then(() => {
+    if (vessels[into] !== target) {
+      // Undone, washed or broken while it ran in: the liquid is gone with what was there.
+      recorder.log(t, "transfer", { item: item.id, how, volumeMl: trueCm3, volumeBefore, volumeAfter: volumeBefore + trueCm3, accepted: true });
+      return;
+    }
+    const r = bridge.addMeasured(into, item, trueCm3, { shown });
+    const ok = r.ok;
+    sayNotAdded(into, r);
     recorder.log(t, ok ? "transfer" : "warning", {
       item: item.id,
       how,
       volumeMl: trueCm3,
       volumeBefore,
-      volumeAfter: into.volumeMl,
+      volumeAfter: vessels[into].volumeMl,
       accepted: ok,
       ...(ok ? {} : { reason: "delivery-refused" }),
     });
-    if (into === vessel) afterPour({ ...item, dispense: { ...item.dispense, volumeMl: trueCm3 } }, ok);
+    if (into === activeId || !ok) afterPour({ ...item, dispense: { ...item.dispense, volumeMl: trueCm3 } }, ok);
   });
   return true;
   }
@@ -1335,8 +1376,9 @@ const panel = new Panel(items, {
   select,
   add,
   test: (kind) => {
-    const result = gasTest(vessel, kind, t);
-    recorder.log(t, "test", { test: kind, result });
+    const r = bridge.gasTest(activeId, kind);
+    if (!r.ok) return note(r.message, "warning");
+    recorder.log(t, "test", { test: kind, result: r.value });
   },
   reset: disposeAndReset,
   readLabel: () => {
@@ -1385,6 +1427,7 @@ const scene = new LabScene(
   add,
   showInfo,
   () => setBurner(!burnerOn),
+  registry,
 );
 scene.onTool = (tool) => ui.toggle(tool);
 
@@ -1444,14 +1487,12 @@ scene.onDragPour = (itemId, into) => {
 const HOT_TOUCH_C = (instJson as unknown as { apparatus: { hot: { touchC: number } } }).apparatus.hot.touchC;
 const POUR_NOTES = new Set(["poured", "splash", "overflow", "hot", "shock"]);
 let pourSession: { from: VesselId; to: PourTarget; fromStart: number; toStart: number; total: number; peak: number; verdict?: DisposalVerdict; solids?: boolean } | null = null;
-/** Where emptied liquid goes (the sink, or the waste container): never kept, only measured. */
-const drainVessel = createVessel(1e6);
 
-/** Keep one note of each pour kind made since `start`, with the session's running totals. */
-function collapsePourNotes(v: Vessel, start: number) {
-  const first = new Map<string, Vessel["observations"][number]>();
-  const kept: Vessel["observations"] = [];
-  for (const o of v.observations.slice(start)) {
+/** Keep one note of each pour kind made in the session, with its running totals. */
+function collapsePourNotes(made: Observation[]): Observation[] {
+  const first = new Map<string, Observation>();
+  const kept: Observation[] = [];
+  for (const o of made) {
     const kind = o.type ?? "";
     if (!POUR_NOTES.has(kind)) {
       kept.push(o);
@@ -1470,7 +1511,7 @@ function collapsePourNotes(v: Vessel, start: number) {
       f.text = f.text.replace(/[\d.]+ cm³/, `${sum.toFixed(1)} cm³`);
     }
   }
-  v.observations.splice(start, v.observations.length - start, ...kept);
+  return kept;
 }
 
 function endPourSession() {
@@ -1487,9 +1528,7 @@ function endPourSession() {
     }
     if (!p.verdict!.ok) safetySlips++;
     // Emptied after a rinse: what is left on the walls is a negligible film, so the glass counts as clean.
-    const v = vessels[p.from];
-    const traces = Object.values(v.unrinsed ?? {}).reduce((a, b) => a + b, 0);
-    if (!(v.volumeMl > 0.05) && traces < 1e-6) v.unrinsed = {};
+    bridge.forgetFilm(p.from);
   } else recorder.log(t, "separate", { what: "pour", from: p.from, into: p.to, ml, peakMlS: Math.round(p.peak * 10) / 10, by: "hand" });
   updateLayers();
   renderTubes();
@@ -1553,7 +1592,7 @@ scene.onScoopDrop = (id, into) => {
 };
 /* One tilt of a bottle is one action, however long it lasts: one undo step, one line in the log and
  * one note with the total. The liquid itself arrives a little at a time, through the engine. */
-let reagentPour: { item: Item; into: VesselId; ml: number; spilt: number; before: number; start: number; rinse: boolean } | null = null;
+let reagentPour: { item: Item; into: VesselId; ml: number; spilt: number; before: number; start: number; rinse: boolean; refused?: string } | null = null;
 scene.onReagentPour = (id, into, ml) => {
   const item = itemOf(id)!;
   let p = reagentPour;
@@ -1576,21 +1615,24 @@ scene.onReagentPour = (id, into, ml) => {
     }
     if (shockCheck(into, roomC())) return false; // the liquid hit hot glass and cracked it
     snapshot();
-    const rinse = id === "water" && !(vessel.volumeMl > 0) && Object.keys(vessel.unrinsed ?? {}).length > 0;
-    p = reagentPour = { item, into, ml: 0, spilt: 0, before: vessel.volumeMl, start: vessel.observations.length, rinse };
+    const rinse = id === "water" && !(vessel().volumeMl > 0) && Object.keys(vessel().unrinsed ?? {}).length > 0;
+    p = reagentPour = { item, into, ml: 0, spilt: 0, before: vessel().volumeMl, start: vessel().observations.length, rinse };
   }
   const v = vessels[into];
   // What fits goes in; the rest runs over the brim. Both are counted.
   const fits = Math.min(ml, Math.max(0, v.capacityMl - v.volumeMl - 1e-6));
-  if (fits > 0 && addVolume(v, item, fits, data, t, p.ml > 0 ? { quiet: true } : { rinse: p.rinse })) p.ml += fits;
+  if (fits > 0) {
+    const r = bridge.addMeasured(into, item, fits, p.ml > 0 ? { quiet: true } : { rinse: p.rinse });
+    if (r.ok) p.ml += fits;
+    else if (r.code !== "full") p.refused = r.message;
+  }
   p.spilt += ml - fits;
   // The same remark is made once in a pour, not every few drops.
   const said = new Set<string>();
-  const made = v.observations.slice(p.start).filter((o) => {
+  bridge.tidyNotes(into, p.start, (made) => made.filter((o) => {
     const key = `${o.type}|${o.ruleId}|${o.type === "added" || o.type === "indicator" ? o.ruleId : o.text}`;
     return !said.has(key) && !!said.add(key);
-  });
-  if (made.length !== v.observations.length - p.start) v.observations.splice(p.start, v.observations.length - p.start, ...made);
+  }));
   renderTubes();
   return true;
 };
@@ -1598,20 +1640,23 @@ scene.onReagentPourEnd = () => {
   const p = reagentPour;
   reagentPour = null;
   if (!p) return;
-  const v = vessels[p.into];
   const ml = Math.round(p.ml * 100) / 100;
   const drops = p.item.kind === "indicator";
-  const first = v.observations.slice(p.start).find((o) => o.ruleId === "action.add" || o.ruleId === "action.indicator");
-  if (first) {
-    const n = Math.max(1, Math.round(p.ml / 0.05));
-    first.text = drops ? `${p.item.name} added (${n} drop${n > 1 ? "s" : ""}).` : `${p.item.name} poured in (${p.ml.toFixed(1)} cm³).`;
-    if (first.params) first.params.volumeMl = ml;
-  }
+  bridge.tidyNotes(p.into, p.start, (made) => {
+    const first = made.find((o) => o.ruleId === "action.add" || o.ruleId === "action.indicator");
+    if (first) {
+      const n = Math.max(1, Math.round(p.ml / 0.05));
+      first.text = drops ? `${p.item.name} added (${n} drop${n > 1 ? "s" : ""}).` : `${p.item.name} poured in (${p.ml.toFixed(1)} cm³).`;
+      if (first.params) first.params.volumeMl = ml;
+    }
+    return made;
+  });
+  if (p.refused && !(p.ml > 0)) note(p.refused, "warning");
   if (p.spilt > 0.05) {
-    noteIn(v, t, `The ${vesselName(p.into)} is full: ${p.spilt.toFixed(1)} cm³ of ${p.item.name} ran over the brim onto the bench.`, "warning", { type: "overflow", ruleId: "law.capacity", params: { lostMl: Math.round(p.spilt * 100) / 100 } });
+    bridge.note(p.into, `The ${vesselName(p.into)} is full: ${p.spilt.toFixed(1)} cm³ of ${p.item.name} ran over the brim onto the bench.`, "warning", { type: "overflow", ruleId: "law.capacity", params: { lostMl: Math.round(p.spilt * 100) / 100 } });
     green.wasteMl += p.spilt;
   }
-  recorder.log(t, "pour", { item: p.item.id, volumeMl: ml, ...(p.spilt > 0.05 ? { spiltMl: Math.round(p.spilt * 100) / 100 } : {}), accepted: ml > 0, by: "hand", volumeBefore: p.before, volumeAfter: v.volumeMl });
+  recorder.log(t, "pour", { item: p.item.id, volumeMl: ml, ...(p.spilt > 0.05 ? { spiltMl: Math.round(p.spilt * 100) / 100 } : {}), accepted: ml > 0, by: "hand", volumeBefore: p.before, volumeAfter: vessels[p.into].volumeMl });
   afterPour({ ...p.item, dispense: { ...p.item.dispense, volumeMl: Math.round(p.ml * 10) / 10 } }, p.ml > 0 || p.spilt > 0);
 };
 /* The lab's other controls (adding, heating, undoing, collecting…) act on glassware standing in its
@@ -1630,16 +1675,18 @@ scene.onVesselSetDown = (id, place) => placeVessel(id, place);
 scene.vesselHasSolids = (id) => hasSolids(vessels[id]);
 scene.canMoveKit = (kit: MovableKit) => {
   if (kit === "hotplate") {
-    if (placeOf.beaker === "hotplate" || placeOf.flask === "hotplate") return `Lift the ${placeOf.beaker === "hotplate" ? "beaker" : "conical flask"} off the hot plate before you move it.`;
+    const on = standingOn("hotplate");
+    if (on) return `Lift the ${vesselName(on)} off the hot plate before you move it.`;
     if (hotplateLevel !== "off") return "Switch the hot plate off and let it cool before you move it: the plate stays hot for a while.";
   }
   if (kit === "burner") {
     if (burnerOn) return "Turn the Bunsen burner off before you move it. Never carry a lit burner.";
-    if (placeOf.beaker === "tripod") return "Lift the beaker off the tripod before you move the burner.";
+    const on = standingOn("tripod");
+    if (on) return `Lift the ${vesselName(on)} off the tripod before you move the burner.`;
   }
   if (kit === "bath") {
-    const inBath = placeOf.beaker === "bath" ? "beaker" : placeOf.flask === "bath" ? "conical flask" : null;
-    if (inBath) return `Take the ${inBath} out of the water bath before you move it.`;
+    const inBath = standingOn("bath");
+    if (inBath) return `Take the ${vesselName(inBath)} out of the water bath before you move it.`;
   }
   return null;
 };
@@ -1665,13 +1712,15 @@ scene.unitInUse = (u) => {
     case "rack":
       return TUBE_IDS.some((t) => holds(t)) ? { reason: "Test tubes hold chemicals", locked: false } : null;
     case "hotplate":
-      if (placeOf.beaker === "hotplate" || placeOf.flask === "hotplate") return { reason: "A vessel stands on it", locked: true };
+      if (standingOn("hotplate")) return { reason: "A vessel stands on it", locked: true };
       return hotplateLevel !== "off" ? { reason: "It is switched on", locked: true } : null;
-    case "burner":
+    case "burner": {
       if (burnerOn) return { reason: "It is lit", locked: true };
-      return placeOf.beaker === "tripod" ? { reason: "The beaker stands on the tripod", locked: true } : null;
+      const on = standingOn("tripod");
+      return on ? { reason: `The ${vesselName(on)} stands on the tripod`, locked: true } : null;
+    }
     case "bath":
-      return placeOf.beaker === "bath" || placeOf.flask === "bath" ? { reason: "A vessel stands in it", locked: true } : null;
+      return standingOn("bath") ? { reason: "A vessel stands in it", locked: true } : null;
     default:
       return u.startsWith("stock:") && selected === u.slice(6) ? { reason: "It is the reagent you are using", locked: false } : null;
   }
@@ -1716,9 +1765,9 @@ function pourSessionFor(from: VesselId, to: PourTarget) {
   snapshot(drain ? [from] : [from, to]);
   pourSession = { from, to, fromStart: vessels[from].observations.length, toStart: drain ? 0 : vessels[to].observations.length, total: 0, peak: 0 };
   if (drain) {
-    const verdict = judgeDisposal(vessels[from], to);
+    const verdict = judgeDisposal(vessels[from], to as Drain);
     pourSession.verdict = verdict;
-    noteIn(vessels[from], t, verdict.text, verdict.ok ? "info" : "warning", { type: "disposed", ruleId: `disposal.${verdict.reasons[0]}` });
+    bridge.note(from, verdict.text, verdict.ok ? "info" : "warning", { type: "disposed", ruleId: `disposal.${verdict.reasons[0]}` });
     ui.toast(verdict.text, verdict.ok ? "info" : "warning");
     pourSession.fromStart = vessels[from].observations.length;
   }
@@ -1729,22 +1778,29 @@ scene.onVesselPour = (from, to, ml, rate) => {
   const drain = to === "sink" || to === "waste";
   if (!drain && shockCheck(to as VesselId, vessels[from].tempC)) return 0; // the receiving glass cracked
   const p = pourSessionFor(from, to);
-  const into = drain ? Object.assign(drainVessel, createVessel(1e6)) : vessels[to];
-  const before = vessels[from].volumeMl;
-  transfer(vessels[from], into, ml, t, rate);
-  const out = Math.max(0, before - vessels[from].volumeMl);
+  const r = drain ? bridge.pourAway(from, ml, rate) : bridge.pour(from, to, ml, rate);
+  if (!r.ok) {
+    if (!(p.total > 0 || p.solids)) {
+      pourSession = null; // nothing has been poured, so there is nothing to undo
+      dropUndo();
+    }
+    if (r.code === "engine-error") hud.flash(r.message);
+    return 0;
+  }
+  const out = r.value.leftMl;
   p.total += out;
   p.peak = Math.max(p.peak, rate);
-  collapsePourNotes(vessels[from], p.fromStart);
-  if (!drain) collapsePourNotes(vessels[to as VesselId], p.toStart);
+  bridge.tidyNotes(from, p.fromStart, collapsePourNotes);
+  if (!drain) bridge.tidyNotes(to, p.toStart, collapsePourNotes);
   renderTubes();
   return out;
 };
 scene.onTipOut = (from, to) => {
   const p = pourSessionFor(from, to);
-  if (tipOutSolids(vessels[from])) {
+  const r = bridge.tipOutSolids(from);
+  if (r.ok && r.value) {
     p.solids = true;
-    noteIn(vessels[from], t, `The solids slid out ${to === "sink" ? "into the sink" : "into the waste container"}.`, "info", { type: "disposed", ruleId: "disposal.tip-out" });
+    bridge.note(from, `The solids slid out ${to === "sink" ? "into the sink" : "into the waste container"}.`, "info", { type: "disposed", ruleId: "disposal.tip-out" });
     renderTubes();
   }
 };
@@ -1792,29 +1848,7 @@ scene.onLabelRequest = (id, at) => {
   input.addEventListener("blur", () => setTimeout(() => labelBox === f && f.requestSubmit(), 0));
 };
 
-const liveVessels = (): [VesselId, Vessel][] => [
-  ...(["beaker", "flask", ...TUBE_IDS] as VesselId[]).filter((id) => haveVessel(id)).map((id) => [id, vessels[id]] as [VesselId, Vessel]),
-];
-
-/* Dissolved air: whenever a vessel gains liquid, the new liquid brings its air with it; warming
- * drives some off (why bubbles form on the inside of a beaker long before it boils). */
-const airSeen = new WeakMap<Vessel, { ml: number; tempC: number }>();
-function airTick() {
-  for (const v of [...Object.values(vessels), volVessel]) {
-    const last = airSeen.get(v) ?? { ml: 0, tempC: v.tempC };
-    if (v.volumeMl > last.ml + 0.01) seedDissolvedAir(v, v.volumeMl - last.ml, v.tempC);
-    else if (v.volumeMl < last.ml - 0.01 && last.ml > 0) {
-      // Liquid taken out takes its share of dissolved gas with it.
-      const keep = Math.max(0, v.volumeMl / last.ml);
-      for (const g of ["O2(g)", "N2(g)"]) if (v.species[g]) v.species[g] *= keep;
-    }
-    if (v.tempC > last.tempC + 0.5) {
-      const off = degassedOnWarming(v, last.tempC, v.tempC);
-      for (const [g, n] of Object.entries(off)) if (v.species[g]) v.species[g] = Math.max(0, v.species[g] - n);
-    }
-    airSeen.set(v, { ml: v.volumeMl, tempC: Math.abs(v.tempC - last.tempC) > 0.5 ? v.tempC : last.tempC });
-  }
-}
+const liveVessels = () => registry.ids().filter(haveVessel).map((id): [VesselId, VesselView] => [id, vessels[id]]);
 
 /* Readouts pinned beside the vessels, with the reference product's toggles. */
 const LIVE_TOGGLES: { key: keyof LabelToggles; name: string }[] = [
@@ -1839,7 +1873,7 @@ liveLayer.className = "live-layer";
 $("stage").appendChild(liveLayer);
 const liveSig = new Map<VesselId, string>();
 
-function liveHtml(id: VesselId, v: Vessel): string {
+function liveHtml(id: VesselId, v: VesselView): string {
   const tg = togglesOf(id);
   const piece = { uid: id, defId: id, pos: { x: 0, y: 0 }, rotation: 0, z: 0, vessel: v, stoppered: v.sealed, labels: tg } as Piece;
   const def = { id, name: vesselName(id), kind: "vessel", category: "vessel", w: 0, h: 0, capacityMl: v.capacityMl } as PieceDef;
@@ -1935,7 +1969,7 @@ liveLayer.addEventListener("click", (e) => {
 
 /* Effects drawn over the 3D view: a stopper blowing out is a moment worth seeing. */
 const liveFx = new Effects($("stage"));
-const fxSeen = new WeakMap<Vessel, number>();
+const fxSeen = new WeakMap<VesselView, number>();
 /** Vessels whose stopper has just blown out, puffing gas from the mouth for a moment. */
 const puffs = new Map<VesselId, number>();
 /** Wisps of smoke from a splint that was blown out or went out (screen points). */
@@ -1979,7 +2013,12 @@ scene.onSplintTest = (id, splint, depth) => {
     return null;
   }
   // The result goes in that vessel's notes and on screen; the working vessel (and the camera) stay put.
-  const r = splintTest(v, splint, t, depth);
+  const done = bridge.splint(id, splint, depth);
+  if (!done.ok) {
+    note(done.message, "warning");
+    return null;
+  }
+  const r = done.value;
   recorder.log(t, "test", { test: `splint-${splint}`, vessel: id, depth: Math.round(depth * 100) / 100, outcome: r.outcome, result: r.text });
   ui.toast(r.text);
   return r;
@@ -1995,8 +2034,7 @@ scene.onVesselBroken = (id, how, at) => {
 scene.onShardsTap = (id) => {
   scene.clearShards(id);
   broken.delete(id);
-  vessels[id] = freshVessel(id);
-  if (id === activeId) vessel = vessels[id];
+  bridge.renew(id);
   glassC.set(id, roomC());
   wipeLabel(id);
   scene.setVesselGone(id, false);
@@ -2108,10 +2146,9 @@ function advanceSimulation(seconds: number): boolean {
     t += SIM_DT;
     applyHeat();
     roomTick(SIM_DT);
-    for (const id of Object.keys(vessels) as VesselId[]) {
-      const v = vessels[id];
-      step(v, data, SIM_DT, t);
-      eventLogs.get(id)!.capture(v, Math.round(t / SIM_DT));
+    for (const id of registry.ids()) {
+      bridge.step(id, SIM_DT);
+      eventLog(id).capture(vessels[id], Math.round(t / SIM_DT));
     }
   }
   ui.toast(`Waited ${seconds} s. The solution was left to stand.`);
@@ -2183,13 +2220,12 @@ titrationExperiment = new TitrationExperiment(
       }
       if (activeId !== "flask") setActive("flask");
       const p = set.pipettes[0];
-      const into = vessels.flask;
       const blocked = guardChemical(unknownAcid, "pipette");
       if (blocked) {
         recorder.log(t, "warning", { item: unknownAcid.id, how: "pipette", volumeMl: p.trueVolumeCm3, accepted: false, blocked: true, reason: blocked });
         return false;
       }
-      const check = canAccept(into, p.trueVolumeCm3, "conical flask");
+      const check = canAccept(vessels.flask, p.trueVolumeCm3, "conical flask");
       if (!check.ok) {
         note(check.message, "warning");
         recorder.log(t, "warning", {
@@ -2198,18 +2234,20 @@ titrationExperiment = new TitrationExperiment(
           volumeMl: p.trueVolumeCm3,
           accepted: false,
           reason: "overflow",
-          volumeBefore: into.volumeMl,
-          volumeAfter: into.volumeMl,
+          volumeBefore: vessels.flask.volumeMl,
+          volumeAfter: vessels.flask.volumeMl,
           headroomMl: check.roomMl,
         });
         return false;
       }
-      const before = into.volumeMl;
+      const before = vessels.flask.volumeMl;
       snapshot();
       // Commit the real pipette volume now; the 3D draining animation is cosmetic, so the
       // guided checklist and the flask can never disagree about what is in the flask.
-      const ok = addVolume(into, unknownAcid, p.trueVolumeCm3, data, t, { shown: `${p.spec.recordAs} cm³ by pipette` });
-      if (!ok) {
+      const r = bridge.addMeasured("flask", unknownAcid, p.trueVolumeCm3, { shown: `${p.spec.recordAs} cm³ by pipette` });
+      if (!r.ok) {
+        dropUndo();
+        sayNotAdded("flask", r);
         recorder.log(t, "warning", { item: unknownAcid.id, how: "pipette", volumeMl: p.trueVolumeCm3, accepted: false, reason: "delivery-refused" });
         return false;
       }
@@ -2220,7 +2258,7 @@ titrationExperiment = new TitrationExperiment(
         how: "pipette",
         volumeMl: p.trueVolumeCm3,
         volumeBefore: before,
-        volumeAfter: into.volumeMl,
+        volumeAfter: vessels.flask.volumeMl,
         accepted: true,
       });
       recorder.log(t, "pipette", { item: unknownAcid.id, nominal: p.spec.capacityCm3, how: "guided" });
@@ -2229,13 +2267,14 @@ titrationExperiment = new TitrationExperiment(
     },
     addIndicatorDrop: () => {
       if (!haveVessel("flask")) return false;
-      const ok = addItem(vessels.flask, indicatorItem, data, t);
-      if (ok) {
+      const r = bridge.add("flask", indicatorItem);
+      sayNotAdded("flask", r);
+      if (r.ok) {
         green.drops++;
         renderGreen();
         recorder.log(t, "indicator", { item: indicatorItem.id, drops: 1 });
       }
-      return ok;
+      return r.ok;
     },
     swirl: () => scene.swirl(),
     placeFlask: () => placeVessel("flask", "bench"),
@@ -2368,7 +2407,6 @@ $("hand-x").onclick = () => putDown();
 /* ---------- balance (tare, weigh by spatula) and volumetric flask (make up to the mark) ---------- */
 const BOAT_G = 1.85; // mass of the empty weighing boat
 const boat: { item: Item | null; massG: number } = { item: null, massG: 0 };
-const volVessel = createVessel(300);
 let volMixed = false;
 let volSpoiled = false;
 let topUp: { timer: number; water: Item } | null = null;
@@ -2381,35 +2419,36 @@ function renderBalance() {
   scene.setBalance(balanceText(), boat.item ? { color: boat.item.color, massG: boat.massG } : null);
 }
 function renderVolFlask() {
-  const r = readings(volVessel, data);
-  scene.setVolFlask(volVessel.volumeMl, set.flaskTrueCm3, r.liquidColor, r.liquidAlpha);
+  const r = readings(vessels.volflask, data);
+  scene.setVolFlask(vessels.volflask.volumeMl, set.flaskTrueCm3, r.liquidColor, r.liquidAlpha);
 }
 /** Where the meniscus is, as a learner would judge it by eye (to about 0.05 cm³ near the mark). */
 function volMarkText(): string {
-  const d = volVessel.volumeMl - set.flaskTrueCm3;
+  const d = vessels.volflask.volumeMl - set.flaskTrueCm3;
   if (volSpoiled || d > 0.05) return "<b>past the mark</b> – this solution is spoiled.";
   if (d >= -0.05) return "<b>on the mark ✓</b>";
   if (d > -2) return `just below the mark (about ${(-d).toFixed(1)} cm³ to go): add drop by drop.`;
   if (d > -12) return "in the neck, below the mark.";
-  return `${volVessel.volumeMl.toFixed(0)} cm³ in the flask: keep filling.`;
+  return `${vessels.volflask.volumeMl.toFixed(0)} cm³ in the flask: keep filling.`;
 }
 /** Tip a weighed solid into a vessel (all of it: the boat is rinsed in with distilled water). */
-function tipSolid(into: Vessel, intoName: string): boolean {
+function tipSolid(into: VesselId): boolean {
   if (held?.kind !== "boat") return false;
   const sp = Object.keys(held.item.dispense.adds)[0];
   const M = molarMass(held.item);
   const n = M > 0 ? held.massG / M : 0;
-  const ok = addItem(into, { ...held.item, dispense: { volumeMl: 0, adds: { [sp]: n } } }, data, t, { shown: `${held.recorded} weighed on the balance` });
-  if (ok) {
-    recorder.log(t, "transfer-solid", { item: held.item.id, massG: +held.massG.toFixed(4), recorded: held.recorded, into: intoName });
-    ui.toast(`${held.item.name} tipped into the ${intoName}; boat rinsed in with distilled water.`);
+  const r = bridge.add(into, { ...held.item, dispense: { volumeMl: 0, adds: { [sp]: n } } }, { shown: `${held.recorded} weighed on the balance` });
+  sayNotAdded(into, r);
+  if (r.ok) {
+    recorder.log(t, "transfer-solid", { item: held.item.id, massG: +held.massG.toFixed(4), recorded: held.recorded, into: vesselName(into) });
+    ui.toast(`${held.item.name} tipped into the ${vesselName(into)}; boat rinsed in with distilled water.`);
     boat.item = null;
     boat.massG = 0;
     held = null;
     renderBalance();
     renderHand();
   }
-  return ok;
+  return r.ok;
 }
 
 scene.describeBench = (bt) => {
@@ -2438,8 +2477,8 @@ scene.describeBench = (bt) => {
       return { name: "Burette tap", verb: instruments.buretteFilled ? "Tap: one drop · hold: let it run" : "Fill the burette first" };
     case "kit":
       if (bt.name === "Hot plate" && !held && !item) {
-        const on = placeOf[activeId as "beaker" | "flask"] === "hotplate";
-        return { name: `Hot plate (${hotplateLevel})`, verb: isTube(activeId) ? "Use" : on ? `Turn it ${NEXT_LEVEL[hotplateLevel]}` : `Stand the ${vesselName(activeId)} on it and heat` };
+        const on = placeFor(activeId) === "hotplate";
+        return { name: `Hot plate (${hotplateLevel})`, verb: !registry.type(activeId).heat.includes("hotplate") ? "Use" : on ? `Turn it ${NEXT_LEVEL[hotplateLevel]}` : `Stand the ${vesselName(activeId)} on it and heat` };
       }
       return { name: bt.name, verb: "Use" };
     case "burner":
@@ -2450,14 +2489,14 @@ scene.describeBench = (bt) => {
         if (!held && !item) return { name: `Top-pan balance (${balanceText()})`, verb: boat.massG > 0 ? "Pick up the weighing boat" : "Tare (zero) it" };
         return { name: "Top-pan balance", verb: "Put down what you hold first" };
       } else {
-        const name = `Volumetric flask, 250 cm³${volVessel.volumeMl > 0 ? ` (${volMixed ? "mixed" : "not mixed"})` : ""}`;
+        const name = `Volumetric flask, 250 cm³${vessels.volflask.volumeMl > 0 ? ` (${volMixed ? "mixed" : "not mixed"})` : ""}`;
         if (held?.kind === "boat") return { name, verb: "Tip the solid in" };
         if (held?.kind === "pipette") return { name, verb: held.load ? (held.fromVol ? "Not back in here" : "Run the pipette in") : volMixed ? "Fill the pipette from it" : "Mix it before pipetting" };
         if (held?.kind === "cylinder") return { name, verb: held.load ? `Pour in the ${held.m?.recorded} cm³` : "–" };
         if (item && /water/.test(item.id)) return { name, verb: "Hold: top up with water to the mark" };
         if (item?.kind === "liquid") return { name, verb: `Pour ${item.name} in` };
         if (volSpoiled) return { name, verb: "Wash it out and start again" };
-        return { name, verb: volVessel.volumeMl > 0 && !volMixed ? "Stopper and invert to mix" : "Volumetric flask" };
+        return { name, verb: vessels.volflask.volumeMl > 0 && !volMixed ? "Stopper and invert to mix" : "Volumetric flask" };
       }
     case "info":
       return null;
@@ -2500,10 +2539,9 @@ scene.benchTap = (bt) => {
     case "station":
       return stationTap(bt.id);
     case "kit": {
-      if (bt.name !== "Hot plate" || held || selected || isTube(activeId)) return false;
-      const id = activeId as "beaker" | "flask";
-      if (placeOf[id] !== "hotplate") {
-        placeVessel(id, "hotplate");
+      if (bt.name !== "Hot plate" || held || selected || !registry.type(activeId).heat.includes("hotplate")) return false;
+      if (placeFor(activeId) !== "hotplate") {
+        placeVessel(activeId, "hotplate");
         if (hotplateLevel === "off") setHotplate("medium");
       } else setHotplate(NEXT_LEVEL[hotplateLevel]);
       return true;
@@ -2513,16 +2551,20 @@ scene.benchTap = (bt) => {
       if (held?.kind === "boat") {
         if (activeId !== bt.id) setActive(bt.id);
         snapshot();
-        tipSolid(vessels[bt.id], vesselName(bt.id));
+        if (!tipSolid(bt.id)) dropUndo();
         return true;
       }
       if (held?.kind === "pipette" && held.fromVol && held.load) {
         if (activeId !== bt.id) setActive(bt.id);
         const p = set.pipettes[held.idx];
-        const into = vessels[bt.id];
+        const into = bt.id;
         snapshot();
-        void scene.deliverWith("pipette", bt.id, readings(volVessel, data).liquidColor).then(() => {
-          transfer(volVessel, into, p.trueVolumeCm3, t);
+        const target = vessels[into];
+        void scene.deliverWith("pipette", into, readings(vessels.volflask, data).liquidColor).then(() => {
+          // Undone or washed while it ran in: it left the volumetric flask, and is gone.
+          const gone = vessels[into] !== target;
+          const r = gone ? bridge.pourAway("volflask", p.trueVolumeCm3) : bridge.pour("volflask", into, p.trueVolumeCm3);
+          if (!r.ok) return gone ? undefined : refused(r);
           note(`${p.spec.recordAs} cm³ of your standard solution added by pipette.`);
           renderVolFlask();
         });
@@ -2605,12 +2647,12 @@ function stationTap(id: "balance" | "volflask"): boolean {
     return true;
   }
   // volumetric flask
-  if (held?.kind === "boat") return tipSolid(volVessel, "volumetric flask") && (volMixed = false, renderVolFlask(), true);
+  if (held?.kind === "boat") return tipSolid("volflask") && (volMixed = false, renderVolFlask(), true);
   if (held?.kind === "pipette") {
     const p = set.pipettes[held.idx];
     if (!held.load) {
       if (!volMixed || volSpoiled) return ui.toast(volSpoiled ? "This solution went past the mark: make it again." : "Stopper the flask and invert it to mix before you pipette from it.", "warning"), true;
-      if (volVessel.volumeMl < p.trueVolumeCm3) return ui.toast("Not enough solution left in the flask.", "warning"), true;
+      if (vessels.volflask.volumeMl < p.trueVolumeCm3) return ui.toast("Not enough solution left in the flask.", "warning"), true;
       held.load = items.find((i) => i.kind === "liquid")!; // placeholder item; the liquid comes from the flask
       held.fromVol = true;
       recorder.log(t, "pipette-fill", { item: "volflask", tool: held.tool });
@@ -2619,7 +2661,7 @@ function stationTap(id: "balance" | "volflask"): boolean {
       return true;
     }
     if (held.fromVol) return ui.toast("Run the pipette into a conical flask, not back into the volumetric flask.", "warning"), true;
-    addVolume(volVessel, held.load, p.trueVolumeCm3, data, t, { shown: `${p.spec.recordAs} cm³ by pipette` });
+    sayNotAdded("volflask", bridge.addMeasured("volflask", held.load, p.trueVolumeCm3, { shown: `${p.spec.recordAs} cm³ by pipette` }));
     recorder.log(t, "volflask-add", { item: held.load.id, how: "pipette" });
     held.load = null;
     volMixed = false;
@@ -2629,7 +2671,7 @@ function stationTap(id: "balance" | "volflask"): boolean {
   }
   if (held?.kind === "cylinder") {
     if (!held.load || !held.m) return true;
-    addVolume(volVessel, held.load, held.m.trueCm3, data, t, { shown: `${held.m.recorded} cm³ by cylinder` });
+    sayNotAdded("volflask", bridge.addMeasured("volflask", held.load, held.m.trueCm3, { shown: `${held.m.recorded} cm³ by cylinder` }));
     recorder.log(t, "volflask-add", { item: held.load.id, how: "cylinder" });
     held.load = null;
     held.m = null;
@@ -2640,14 +2682,14 @@ function stationTap(id: "balance" | "volflask"): boolean {
   }
   if (item?.kind === "liquid") {
     if (/water/.test(item.id)) return ui.toast("Press and hold to top up with water; let go at the mark."), true;
-    addItem(volVessel, item, data, t);
+    sayNotAdded("volflask", bridge.add("volflask", item));
     recorder.log(t, "volflask-add", { item: item.id, how: "pour" });
     volMixed = false;
     renderVolFlask();
     return true;
   }
-  if (volSpoiled || (volVessel.volumeMl > 0 && !volMixed && volVessel.volumeMl - set.flaskTrueCm3 > 0.05)) {
-    Object.assign(volVessel, createVessel(300));
+  if (volSpoiled || (vessels.volflask.volumeMl > 0 && !volMixed && vessels.volflask.volumeMl - set.flaskTrueCm3 > 0.05)) {
+    bridge.renew("volflask");
     volSpoiled = false;
     volMixed = false;
     recorder.log(t, "volflask-reset", {});
@@ -2655,9 +2697,9 @@ function stationTap(id: "balance" | "volflask"): boolean {
     renderVolFlask();
     return true;
   }
-  if (volVessel.volumeMl > 0 && !volMixed) {
+  if (vessels.volflask.volumeMl > 0 && !volMixed) {
     volMixed = true;
-    const d = volVessel.volumeMl - set.flaskTrueCm3;
+    const d = vessels.volflask.volumeMl - set.flaskTrueCm3;
     recorder.log(t, "volflask-mix", { atMark: Math.abs(d) <= 0.05, offsetCm3: +d.toFixed(3) });
     ui.toast(Math.abs(d) <= 0.05 ? "Stoppered and inverted 10 times: the solution is uniform and ready to use." : "Mixed, but the volume is not at the mark, so its concentration will be off.");
     return true;
@@ -2680,18 +2722,18 @@ scene.benchHold = (bt, down) => {
         const now = performance.now();
         const dt = Math.min(0.5, (now - last) / 1000);
         last = now;
-        const gap = set.flaskTrueCm3 - volVessel.volumeMl;
+        const gap = set.flaskTrueCm3 - vessels.volflask.volumeMl;
         // Pour quickly into the bulb, slower up the neck, then drops from the wash bottle near the mark.
         const rate = gap > 12 ? 20 : gap > 2 ? 2 : 0.15; // cm³ per second
-        addVolume(volVessel, topUp.water, rate * dt, data, t, { quiet: true });
-        if (volVessel.volumeMl - set.flaskTrueCm3 > 0.05) volSpoiled = true;
+        bridge.addMeasured("volflask", topUp.water, rate * dt, { quiet: true });
+        if (vessels.volflask.volumeMl - set.flaskTrueCm3 > 0.05) volSpoiled = true;
         renderVolFlask();
         renderHand();
       }, 120);
     } else if (topUp) {
       clearInterval(topUp.timer);
       topUp = null;
-      const d = volVessel.volumeMl - set.flaskTrueCm3;
+      const d = vessels.volflask.volumeMl - set.flaskTrueCm3;
       recorder.log(t, "volflask-topup", { offsetCm3: +d.toFixed(3), spoiled: volSpoiled });
       volMixed = false;
       ui.toast(volSpoiled ? "Past the mark: the concentration is now wrong. Tap the flask to wash it out and start again." : Math.abs(d) <= 0.05 ? "Bottom of the meniscus on the mark. Now stopper and invert to mix (tap the flask)." : "Below the mark: hold again to add a few more drops.", volSpoiled ? "warning" : "info");
@@ -2780,6 +2822,10 @@ scene.onTube = (k) => {
   if (activeId === id) void add();
   else setActive(id);
 };
+scene.onVessel = (id) => {
+  if (activeId === id) void add();
+  else setActive(id);
+};
 scene.onBuretteTap = () => instruments.tapDrop();
 scene.onBuretteTube = () => {
   ui.open("instruments");
@@ -2823,7 +2869,7 @@ scene.onPlace = (room, mode) => {
 renderTray();
 // Test hook (headless checks only): ?debug exposes the scene.
 if (new URLSearchParams(location.search).has("debug"))
-  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, volVessel, set, recorder, glassC, broken, setLabPlace, stepAircon, lab, getRoom, placeOf } });
+  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, get volVessel() { return vessels.volflask; }, set, recorder, glassC, broken, setLabPlace, stepAircon, lab, getRoom, placeOf, registry, bridge } });
 
 const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -3113,16 +3159,15 @@ function loop(now: number) {
     t += SIM_DT;
     applyHeat();
     roomTick(SIM_DT);
-    for (const id of Object.keys(vessels) as VesselId[]) {
-      const v = vessels[id];
-      step(v, data, SIM_DT, t);
-      glassTick(id, v, SIM_DT);
-      eventLogs.get(id)!.capture(v, Math.round(t / SIM_DT));
+    for (const id of registry.ids()) {
+      bridge.step(id, SIM_DT);
+      glassTick(id, vessels[id], SIM_DT);
+      eventLog(id).capture(vessels[id], Math.round(t / SIM_DT));
     }
-    step(volVessel, data, SIM_DT, t);
+    bridge.step("volflask", SIM_DT);
     acc -= SIM_DT;
   }
-  const r = readings(vessel, data);
+  const r = readings(vessel(), data);
   const rb = activeId === "beaker" ? r : readings(vessels.beaker, data);
   const rf = activeId === "flask" ? r : readings(vessels.flask, data);
   document.body.classList.toggle("holding", scene.holdingVessel);
@@ -3133,14 +3178,14 @@ function loop(now: number) {
   livePlace();
   fxTick(dt);
   if (frameCount % 6 === 0) {
-    airTick();
+    bridge.airTick();
     liveUpdate();
     updateReadPop();
     const ppeOk = ppe.goggles && ppe.coat && ppe.gloves;
     ui.setReadout(
       `<span class="sw" style="background:${r.hasLiquid ? r.liquidColor : "transparent"}"></span>` +
         `<span class="ro-name"><b>${vesselName(activeId)}</b><small>working vessel</small></span>` +
-        `<span class="ro-stat"><small>Volume</small><b>${vessel.volumeMl.toFixed(1)}</b> cm&sup3;</span>` +
+        `<span class="ro-stat"><small>Volume</small><b>${vessel().volumeMl.toFixed(1)}</b> cm&sup3;</span>` +
         `<span class="ro-stat"><small>Temp</small><b>${r.tempC.toFixed(1)}</b> &deg;C</span>` +
         `<span class="ro-note">${r.hasLiquid ? r.colourLabel : "empty"}${r.bubbleRate > 0 ? " - bubbling" : ""}${r.boiling ? " - boiling" : ""}</span>` +
         (ppeOk ? "" : `<span class="ro-warn" title="Goggles, lab coat and gloves are required for hazardous reagents">PPE</span>`),
@@ -3153,12 +3198,12 @@ function loop(now: number) {
   if (frameCount++ % 15 === 0) {
     if (isTube(activeId)) $("heat-status").textContent = `${vesselName(activeId)} in the rack`;
     else {
-      const p = placeOf[activeId as "beaker" | "flask"];
-      const heat = vessel.heatW ? ` · heating (${p === "hotplate" ? `hot plate ${hotplateLevel}` : "Bunsen"})` : vessel.bathC != null ? ` · bath set to ${bathSetC} °C` : "";
+      const p = placeFor(activeId);
+      const heat = vessel().heatW ? ` · heating (${p === "hotplate" ? `hot plate ${hotplateLevel}` : "Bunsen"})` : vessel().bathC != null ? ` · bath set to ${bathSetC} °C` : "";
       $("heat-status").textContent = `${vesselName(activeId)} ${PLACE_NAME[p]}${heat}${r.boiling ? ` · boiling at ${boilingPointC().toFixed(1)} °C` : ""}`;
     }
   }
-  const pptColour = (v: Vessel) => {
+  const pptColour = (v: VesselView) => {
     const p = (data.precipitates ?? []).find((q) => (v.species[q.species] ?? 0) > 1e-9);
     return v.centrifuged && p ? p.color : null;
   };
@@ -3167,6 +3212,11 @@ function loop(now: number) {
     const rr = id === activeId ? r : readings(v, data);
     return { volumeMl: rr.volumeMl, color: rr.liquidColor, alpha: rr.liquidAlpha, pellet: pptColour(v) };
   });
+  for (const id of registry.ids()) {
+    if (sceneMoves(id) || isTube(id)) continue; // scene.frame draws those
+    const rr = id === activeId ? r : readings(vessels[id], data);
+    scene.showVessel(id, haveVessel(id) && { volumeMl: rr.volumeMl, color: rr.liquidColor, alpha: rr.liquidAlpha });
+  }
   const bItem = items.find((i) => i.id === set.burette.itemId);
   scene.frame(dt, rb.boiling ? { ...rb, bubbleRate: Math.max(rb.bubbleRate, 0.004) } : rb, { volumeMl: rf.volumeMl, color: rf.liquidColor, alpha: rf.liquidAlpha }, {
     filled: !!bItem,
@@ -3177,7 +3227,7 @@ function loop(now: number) {
   taskAcc += dt;
   if (uiAcc > 0.2) {
     uiAcc = 0;
-    panel.update(r, vessel.observations);
+    panel.update(r, vessel().observations);
     titrationExperiment?.tick();
     titrationPanel?.render();
     const th = set.thermometer.reading(r.tempC);
