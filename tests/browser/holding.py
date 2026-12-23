@@ -298,10 +298,17 @@ def t11_no_goggles(L):
 def t12_not_heated_in_the_hand(L):
     L.kit("beaker250", "hotplate")
     L.fill(50)
+    # The lab's own controls: on the hot plate, set to high.
+    L.js("""()=>{document.querySelector('.place-row [data-place=hotplate]').click();const s=document.getElementById('hp-level');s.value='high';s.dispatchEvent(new Event('change',{bubbles:true}))}""")
+    temp = lambda: L.js("__edu.vessels.beaker.tempC")
+    need(L.poll(lambda: temp() > 27, 40), f"the hot plate does not heat it ({temp():.1f})")
     L.take("beaker")
-    check(L.js("__lab.inHand('beaker')"), "not known to be in the hand")
-    check(L.js("__lab.kept?.follow") is True, "not following")
-    return "a glass in the hand is off the heat"
+    L.move(L.scr(-0.6, 0, 1.0), 6)
+    a = temp()
+    time.sleep(6)
+    b = temp()
+    check(L.thing() and b <= a + 0.05, f"went on heating in the hand: {a:.2f} to {b:.2f}")
+    return f"heated to {a:.1f} °C on the plate, {b:.1f} °C after 6 s in the hand"
 
 
 def t13_press_and_drag_bottle_stays_in_hand(L):
