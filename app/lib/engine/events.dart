@@ -50,12 +50,12 @@ String explain(LabObservation o) {
     case 'predicted':
       final basis = ruleBasis(o.ruleId);
       return basis != null
-          ? '$basis EduLabs has no verified experiment for this pair, so it shows no result.'
+          ? '$basis EduLabs has no modelled experiment for this pair, so it shows no result.'
           : o.text;
     case 'not_simulated':
-      return 'EduLabs only states outcomes its verified data covers. Nothing in reactions.json or rules.json matches this pair, and the lab never invents a result.';
+      return 'EduLabs only states outcomes its modelled data covers. Nothing in reactions.json or rules.json matches this pair, and the lab never invents a result.';
     case 'unsupported':
-      return "This substance is outside EduLabs's verified model set, so its reactions and pH are withheld rather than guessed.";
+      return "This substance is outside the set of substances EduLabs models, so its reactions and pH are withheld rather than guessed.";
     case 'measured':
       return 'A gas test tells you which gas is present at the mouth of the vessel; it does not identify anything else in the mixture.';
     case 'settling':
@@ -100,7 +100,7 @@ String explain(LabObservation o) {
     case 'distilled':
       return 'Each liquid boils at its own temperature, so heating to a set head temperature collects the more volatile liquid first and leaves salts behind.';
     case 'added':
-      return 'Mixing puts the reagents in the same vessel, so every verified reaction in reactions.json and every rule in rules.json that matches now applies.';
+      return 'Mixing puts the reagents in the same vessel, so every modelled reaction in reactions.json and every rule in rules.json that matches now applies.';
     case 'observation':
       if (o.ruleId == 'law.boiling') {
         return "At 100 °C water's vapour pressure equals the air pressure; extra heat boils water away and leaves the dissolved substances behind.";

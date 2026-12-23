@@ -82,7 +82,7 @@ Python tool versions for the inventory are pinned in `chemicals/requirements.txt
 - `src/engine/chemistry.ts`: one generic engine applies every rule. Instant reactions (neutralisation,
   precipitation) go to completion; surface reactions (acid + metal, acid + carbonate, displacement)
   are rate-limited by concentration. Heat released changes the temperature (q = m c ΔT).
-  Unknown combinations produce a "no verified data" warning instead of an invented result.
+  Unknown combinations produce a "no modelled data" warning instead of an invented result.
 - `src/scene/lab.ts`: draws the engine's readings (liquid level and colour, bubbles from gas rate,
   precipitate particles, shrinking ribbon and chips). It contains no chemistry.
 - `src/input/gestures.ts`: decides who owns a press on the 3D lab (the camera, an object, a part that

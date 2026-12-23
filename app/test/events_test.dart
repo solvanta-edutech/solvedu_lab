@@ -44,7 +44,7 @@ void main() {
     test('a prediction cites the rule and refuses to fake a result', () {
       final why = explain(ev('predicted', 'activity-above'));
       expect(why, contains(ruleBasis('activity-above')!));
-      expect(why, contains('no verified experiment'));
+      expect(why, contains('no modelled experiment'));
     });
 
     test('the uncovered fallback explains the model boundary', () {

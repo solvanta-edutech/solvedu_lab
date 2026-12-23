@@ -1,6 +1,6 @@
 // Stage 5: data-driven general rules. classifyPair() must decide every reachable
-// pair from verified data (reactions.json + rules.json) and fall back to
-// not_simulated — the plain "no verified data" warning — when nothing covers it.
+// pair from modelled data (reactions.json + rules.json) and fall back to
+// not_simulated — the plain "no modelled data" warning — when nothing covers it.
 // Never invents: a rule either states NO REACTION or PREDICTS without faking a result.
 //
 // Shared fixture fixtures/scenarios/rules.json is the SAME file run by
@@ -137,7 +137,7 @@ describe("rules.json is well-formed data", () => {
     }
   });
 
-  it("never shadows a verified reaction or known no-reaction pair", () => {
+  it("never shadows a modelled reaction or known no-reaction pair", () => {
     for (const r of rules.pairRules) {
       const [a, b] = r.pair;
       expect(classifyPair(a, b, data).kind, `${r.id} must win the pair`).toBe(r.outcome === "no_reaction" ? "no_reaction" : "predicts");
@@ -153,7 +153,7 @@ describe("rules.json is well-formed data", () => {
 });
 
 describe("every reachable pair gets exactly one honest verdict", () => {
-  // The five deliberate gaps: real chemistry, no verified experiment in this lab,
+  // The five deliberate gaps: real chemistry, no modelled experiment in this lab,
   // and no simple school rule that states the outcome without inventing details.
   const KNOWN_GAPS = ["Cu2+|I-", "Cu2+|S2O3^2-", "CO3^2-|I2(aq)", "CO3^2-|Fe3+", "S2O3^2-|Fe3+"];
 
@@ -197,7 +197,7 @@ describe("addItem raises the right note for each verdict", () => {
     addItem(v, item("fas"), data, 0);
     expect(v.observations.filter((o) => o.text.startsWith("No reaction:")).length).toBeGreaterThanOrEqual(2); // Fe2+ and NH4+ are both cations
     expect(v.observations.every((o) => o.kind !== "warning" || !o.text.startsWith("No reaction:"))).toBe(true);
-    expect(hasNote(v, "no verified data")).toBe(false);
+    expect(hasNote(v, "no modelled data")).toBe(false);
   });
 
   it("a rule prediction warns and refuses to fake the result", () => {
@@ -206,8 +206,8 @@ describe("addItem raises the right note for each verdict", () => {
     v.species["Mg(s)"] = 0.004;
     addItem(v, item("fas"), data, 0);
     expect(hasNote(v, "The activity series says Mg is more reactive than Fe")).toBe(true);
-    expect(hasNote(v, "EduLabs has no verified experiment for this combination yet, so no result is shown.")).toBe(true);
-    expect(hasNote(v, "no verified data")).toBe(false);
+    expect(hasNote(v, "EduLabs has no modelled experiment for this combination yet, so no result is shown.")).toBe(true);
+    expect(hasNote(v, "no modelled data")).toBe(false);
     // Nothing happened chemically: the rules changed no state.
     expect(v.species["Mg(s)"]).toBe(0.004);
     expect(v.species["Fe2+"]).toBe(0.001);
@@ -218,7 +218,7 @@ describe("addItem raises the right note for each verdict", () => {
     v.volumeMl = 50;
     v.species["I-"] = 0.005;
     addItem(v, item("cuso4"), data, 0);
-    expect(hasNote(v, "EduLabs has no verified data for Cu2+ with I- yet, so no result is shown.")).toBe(true);
+    expect(hasNote(v, "EduLabs has no modelled data for Cu2+ with I- yet, so no result is shown.")).toBe(true);
     expect(hasNote(v, "No reaction:")).toBe(false);
   });
 
@@ -228,7 +228,7 @@ describe("addItem raises the right note for each verdict", () => {
     a.species["H+"] = 0.01;
     addItem(a, item("ki"), data, 0); // H+ + I- is a known no-reaction pair
     expect(hasNote(a, "No reaction:")).toBe(false);
-    expect(hasNote(a, "no verified data")).toBe(false);
+    expect(hasNote(a, "no modelled data")).toBe(false);
 
     const b = createVessel(250);
     b.volumeMl = 50;
@@ -236,7 +236,7 @@ describe("addItem raises the right note for each verdict", () => {
     b.species["Cl-"] = 0.01;
     addItem(b, item("cacl2"), data, 0); // expands to spectator ions only
     expect(hasNote(b, "No reaction:")).toBe(false);
-    expect(hasNote(b, "no verified data")).toBe(false);
+    expect(hasNote(b, "no modelled data")).toBe(false);
   });
 });
 

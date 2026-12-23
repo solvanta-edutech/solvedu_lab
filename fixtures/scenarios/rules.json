@@ -23,7 +23,7 @@
           "No reaction: two metal ions in the same solution"
         ],
         "noNotes": [
-          "no verified data",
+          "no modelled data",
           "activity series"
         ],
         "species": {
@@ -58,10 +58,10 @@
         "notes": [
           "The activity series says Mg is more reactive than Fe",
           "acidic ammonium ions would react slowly with magnesium",
-          "EduLabs has no verified experiment for this combination yet"
+          "EduLabs has no modelled experiment for this combination yet"
         ],
         "noNotes": [
-          "no verified data"
+          "no modelled data"
         ],
         "species": {
           "Mg(s)": 0.004,
@@ -94,10 +94,10 @@
       "expect": {
         "notes": [
           "copper(II) carbonate is insoluble: a precipitate would form",
-          "EduLabs has no verified experiment for this combination yet"
+          "EduLabs has no modelled experiment for this combination yet"
         ],
         "noNotes": [
-          "no verified data"
+          "no modelled data"
         ],
         "species": {
           "Cu2+": 0.005,
@@ -127,10 +127,10 @@
       "expect": {
         "notes": [
           "ammonium ions react with alkali to release ammonia",
-          "EduLabs has no verified experiment for this combination yet"
+          "EduLabs has no modelled experiment for this combination yet"
         ],
         "noNotes": [
-          "no verified data"
+          "no modelled data"
         ],
         "species": {
           "NH4+": 0.002,
@@ -143,7 +143,7 @@
     },
     {
       "id": "fallback-stays-plain",
-      "description": "Cu2+ + I- is deliberately outside the rules: the plain no-verified-data warning stands",
+      "description": "Cu2+ + I- is deliberately outside the rules: the plain no-modelled-data warning stands",
       "setup": {
         "capacityMl": 250,
         "volumeMl": 50,
@@ -160,7 +160,7 @@
       ],
       "expect": {
         "notes": [
-          "EduLabs has no verified data for Cu2+ with I- yet, so no result is shown."
+          "EduLabs has no modelled data for Cu2+ with I- yet, so no result is shown."
         ],
         "noNotes": [
           "No reaction:"
@@ -196,7 +196,7 @@
           "No reaction: CaCO3(s) is an insoluble solid"
         ],
         "noNotes": [
-          "no verified data"
+          "no modelled data"
         ],
         "species": {
           "CaCO3(s)": 0.005,
@@ -228,7 +228,7 @@
         "notes": [],
         "noNotes": [
           "No reaction:",
-          "no verified data",
+          "no modelled data",
           "activity series"
         ],
         "species": {
@@ -262,7 +262,7 @@
         "notes": [],
         "noNotes": [
           "No reaction:",
-          "no verified data"
+          "no modelled data"
         ],
         "species": {
           "Na+": 0.01,
@@ -295,7 +295,7 @@
           "No reaction: two oxidants together"
         ],
         "noNotes": [
-          "no verified data"
+          "no modelled data"
         ],
         "species": {
           "MnO4-": 0.0002,
