@@ -7,6 +7,7 @@ npm run build && npx vite preview --port 4173
 python3 tests/browser/gestures.py http://localhost:4173        # 23 gesture-ownership tests (add numbers to run only those)
 python3 tests/browser/practicals.py http://localhost:4173      # the 9 practicals, walking, carrying, Tidy Bench, keys
 python3 tests/browser/holding.py http://localhost:4173         # Stage B2: 22 tests of keeping things in the hand (mouse, scroll, keys, touch)
+python3 tests/browser/vessels.py http://localhost:4173         # Stage B3: the seven vessels, bad operations, and an eighth vessel used by hand
 ```
 
 `gestures.py` and `practicals.py` test press-and-drag, so they turn the "Pick things up with a click or tap" setting off. `EDULABS_KEEP=on` does every practical by hand instead: opening, tipping, dripping and scooping.

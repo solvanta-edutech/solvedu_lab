@@ -14,6 +14,7 @@ declare const process: {
 declare module "node:fs" {
   export function writeFileSync(path: string | URL, data: string): void;
   export function readFileSync(path: string | URL, encoding: "utf8"): string;
+  export function readdirSync(path: string, options: { recursive: true }): string[];
 }
 
 declare module "node:path" {
