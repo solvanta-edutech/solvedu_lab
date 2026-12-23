@@ -317,9 +317,9 @@ class Labs {
     const r = this.bridge.drainLower(from, into);
     if (!r.ok) {
       if (r.code === "full") {
-        // Before, it was all run off, whatever the room.
-        expect(low!.volumeMl).toBeGreaterThan(was[1].capacityMl - was[1].volumeMl);
-        expect(b.volumeMl).toBeGreaterThan(b.capacityMl);
+        // Since Stage B4 the engine itself refuses too, with a note.
+        expect(low).toBeNull();
+        expect(a.observations.slice(-1)[0]).toMatchObject({ type: "overflow", ruleId: "law.capacity" });
         this.count("drain-no-room");
       } else {
         // Before, an empty vessel was told that it had only one layer. Nothing else changed.
@@ -388,7 +388,14 @@ class Labs {
   }
   snapshot(ids: Id[]) {
     const bench = [...new Set(ids)].filter((id): id is BuiltInVesselId => id !== "volflask");
-    this.undos.push({ old: bench.map((id) => [id, structuredClone(this.old.vessels[id])]), now: bench.map((id) => [id, this.bridge.copy(id)]) });
+    // Stage B4: undo no longer gives a vessel its dissolved air a second time. The old lab is told what it has.
+    const oldCopy = (v: Vessel) => {
+      const c = structuredClone(v);
+      const air = this.old.airSeen.get(v);
+      if (air) this.old.airSeen.set(c, { ...air });
+      return c;
+    };
+    this.undos.push({ old: bench.map((id) => [id, oldCopy(this.old.vessels[id])]), now: bench.map((id) => [id, this.bridge.copy(id)]) });
     if (this.undos.length > 30) this.undos.shift();
   }
   undo() {
@@ -701,8 +708,10 @@ describe("and in any order", () => {
     }
     for (const op of OPS) expect(ran[op], op).toBeGreaterThan(20);
     for (const x of items) expect(ran[`item ${x.id}`], x.id).toBe(1);
-    // Every intended difference, and the engine's known faults, came up on the way.
-    for (const k of ["refused-add", "drain-no-room", "drain-empty", "distil-empty", "negative-amount", "liquid-lost"]) expect(seen[k], k).toBeGreaterThan(0);
+    // Every intended difference came up on the way.
+    for (const k of ["refused-add", "drain-no-room", "drain-empty", "distil-empty"]) expect(seen[k], k).toBeGreaterThan(0);
+    // Stage B4 corrected the engine: its old faults no longer come up at all.
+    for (const k of ["negative-amount", "over-capacity", "liquid-lost"]) expect(seen[k], k).toBeUndefined();
   }, 60_000);
 });
 
@@ -735,7 +744,7 @@ describe("differences from before B3", () => {
     for (let i = 0; i < 3; i++) l.add("beaker", "water");
     l.add("beaker", "hexane");
     const before = structuredClone(l.new("beaker"));
-    l.drain("beaker", "tube0"); // `drain` asserts that the old lab overfilled the tube
+    l.drain("beaker", "tube0"); // `drain` asserts that the engine refuses too
     expect(l.seen).toEqual({ "drain-no-room": 1 });
     expect(l.new("beaker")).toEqual(before);
     expect(l.new("tube0").volumeMl).toBe(0);
@@ -769,18 +778,15 @@ describe("differences from before B3", () => {
     l.stopper("flask");
   });
 
-  it("a liquid that the engine leaves behind when the water has boiled away can no longer be distilled", () => {
+  it("a liquid that has boiled away is gone, and is not there to distil", () => {
     const l = new Labs();
     l.measure("beaker", "kerosene", 5);
     l.measure("beaker", "hexane", 5);
     l.place.beaker = "hotplate";
     l.hotplate = "high";
     while (l.new("beaker").volumeMl > 0) l.wait(5);
-    expect(l.new("beaker").species["C6H14(l)"]).toBeGreaterThan(0);
-    // The old lab collected hexane from the dry beaker, whose volume went below nothing.
-    const [from, into] = [structuredClone(l.old.of("beaker")), createVessel()];
-    expect(distil(from, into, 72, l.t).collectedMl).toBeGreaterThan(4);
-    expect(from.volumeMl).toBeLessThan(-4);
+    // Before Stage B4 its amount stayed behind, and the still collected it from a dry beaker.
+    expect(l.new("beaker").species["C6H14(l)"]).toBe(0);
     l.distil("beaker", "flask", 72);
     expect(l.seen["distil-empty"]).toBe(1);
   });

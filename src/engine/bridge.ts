@@ -5,10 +5,8 @@
 // whose rules and results are not altered; then it checks that the engine left sound numbers behind,
 // and puts the vessels back exactly as they were if it did not.
 //
-// What it does not do is hide the engine's known faults (Stage B4 corrects those). An amount that has
-// gone negative, or liquid that has disappeared, is let through as before and named in `faults`.
-// One thing the engine allowed is refused here, because it broke the vessel's capacity outright: running
-// a lower layer into a vessel that has no room for it.
+// It does not hide a fault in the engine. An amount that has gone negative, or liquid that has disappeared,
+// is named in `faults`; Stage B4 corrected the causes that were known, so none is expected.
 
 import { degassedOnWarming, seedDissolvedAir } from "../live/air";
 import { addItem, addVolume, createVessel, gasTest, note as engineNote, seal, splintTest, step, unseal, type AddOptions, type SplintResult } from "./chemistry";
@@ -31,7 +29,7 @@ export type RefusalCode =
 export type FaultCode = "negative-amount" | "over-capacity" | "liquid-lost";
 
 export type Outcome<T> =
-  | { ok: true; value: T; /** Known engine faults that this operation showed. Nothing was done about them. */ faults: FaultCode[] }
+  | { ok: true; value: T; /** Faults of the engine that this operation showed. Nothing was done about them. */ faults: FaultCode[] }
   | { ok: false; code: RefusalCode; /** In plain English, for the learner. */ message: string };
 
 export interface Poured {
@@ -207,11 +205,14 @@ export class ChemistryBridge {
   filter(from: VesselId, into: VesselId): Outcome<Residue> {
     const no = this.between(from, into);
     if (no) return no;
-    const total = () => this.vessels.contents[from].volumeMl + this.vessels.contents[into].volumeMl;
+    const { [from]: a, [into]: b } = this.vessels.contents;
+    const start = a.observations.length;
+    const total = () => a.volumeMl + b.volumeMl;
     const before = total();
     const r = this.run([from, into], (a, b) => filter(a, b, this.now()));
-    // The paper keeps a little. Any more than that has disappeared.
-    if (r.ok && before - total() > sepData.filterPaperRetainsMl + 1e-6) r.faults.push("liquid-lost");
+    // The paper keeps a little, and what ran over is noted. Any more than that has disappeared.
+    const spilt = a.observations.slice(start).reduce((sum, o) => sum + (o.type === "overflow" ? Number(o.params?.lostMl ?? 0) : 0), 0);
+    if (r.ok && before - total() - spilt > sepData.filterPaperRetainsMl + 0.006) r.faults.push("liquid-lost");
     return r;
   }
 
@@ -232,7 +233,6 @@ export class ChemistryBridge {
     const no = this.between(from, into);
     if (no) return no;
     const ls = layers(this.vessels.engineVessel(from));
-    // The engine runs all of it off whatever the room, so this has to be asked first.
     if (ls.length > 1 && ls[0].volumeMl > this.roomMl(into) + EPS)
       return refuse("full", `The lower layer is ${ls[0].volumeMl.toFixed(1)} cm³ and the ${this.vessels.name(into)} has room for ${this.roomMl(into).toFixed(1)} cm³. Use a larger or an emptier vessel.`);
     return this.run([from, into], (a, b) => drainLowerLayer(a, b, this.now()));
@@ -331,7 +331,11 @@ export class ChemistryBridge {
   }
   /** A copy to come back to with `restore`, whatever state the engine left the vessel in. (Throws for an unknown vessel.) */
   copy(id: VesselId): VesselView {
-    return structuredClone(this.vessels.engineVessel(id));
+    const v = this.vessels.engineVessel(id);
+    const copy = structuredClone(v);
+    const air = this.airSeen.get(v);
+    if (air) this.airSeen.set(copy, { ...air }); // it already has its air: it must not be given it again
+    return copy;
   }
   restore(id: VesselId, copy: VesselView): Outcome<void> {
     const no = this.unknown(id);
@@ -340,7 +344,10 @@ export class ChemistryBridge {
     const like = this.vessels.fresh(id); // every part a vessel always has must be there, and of the same kind
     const same = !!copy && (Object.keys(like) as (keyof Vessel)[]).every((k) => typeof copy[k] === typeof like[k] && Array.isArray(copy[k]) === Array.isArray(like[k]));
     if (!same || copy.capacityMl !== type.capacityMl || copy.neck !== type.neck || unsound(copy as Vessel)) return refuse("bad-item", `That is not a copy of the ${this.vessels.name(id)}.`);
-    this.vessels.replace(id, structuredClone(copy) as Vessel); // the copy stays a copy
+    const v = structuredClone(copy) as Vessel; // the copy stays a copy
+    const air = this.airSeen.get(copy as Vessel);
+    if (air) this.airSeen.set(v, { ...air });
+    this.vessels.replace(id, v);
     return { ok: true, value: undefined, faults: [] };
   }
   /** Glass emptied after a rinse keeps only a film too thin to matter, so it counts as clean. */

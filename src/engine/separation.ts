@@ -154,14 +154,15 @@ export function transfer(from: Vessel, to: Vessel, ml: number, t: number, rateMl
   let splash = 0;
   if (into > 0 && rateMlS !== undefined && rateMlS > (isNarrow(to) ? apparatus.pour.splashAboveMlS.narrow : apparatus.pour.splashAboveMlS.wide)) {
     splash = into * apparatus.pour.splashLossPct;
-    if (splash > avail - into) splash = Math.max(0, avail - into);
+    // What runs over is lost too: only what is left after both can splash.
+    splash = Math.min(splash, avail - requested);
   }
   const bench = splash + spill; // lost to the bench, not received by anyone
   if (into + bench >= avail - 1e-9) recordUnrinsed(from); // the vessel ends empty: keep a drop's trace
   flushUnrinsed(to, t); // traces in an unrinsed receiver join what you pour in
 
   if (bench > 0) loseFraction(from, bench / avail);
-  if (into > 0) moveFraction(from, to, into / Math.max(avail - bench, 1e-9), (s) => !isSettled(s), into, (s) => from.settled[s] ?? 0);
+  if (into > 0) moveFraction(from, to, into >= avail - bench - 1e-9 ? 1 : into / (avail - bench), (s) => !isSettled(s), into, (s) => from.settled[s] ?? 0);
   if (splash > 0)
     note(from, t, `Poured too quickly: ${splash.toFixed(1)} cm³ splashed out and was lost.`, "warning", {
       type: "splash",
@@ -189,7 +190,8 @@ export interface Residue {
 
 /**
  * Filter a vessel into a receiver: every solid stays on the paper (the residue), the
- * filtrate runs through. The wet paper keeps about 1 cm³. The source vessel ends empty.
+ * filtrate runs through. The wet paper keeps about 1 cm³. The source vessel ends empty: filtrate
+ * that the receiver has no room for runs over its brim onto the bench, and is noted as lost.
  */
 export function filter(from: Vessel, into: Vessel, t: number): Residue {
   warnHot(from, t);
@@ -205,6 +207,7 @@ export function filter(from: Vessel, into: Vessel, t: number): Residue {
   const liquid = from.volumeMl;
   const through = Math.max(0, Math.min(liquid - sepData.filterPaperRetainsMl, into.capacityMl - into.volumeMl));
   if (liquid > 0 && through > 0) moveFraction(from, into, through / liquid, (s) => !isSolid(s), through);
+  const over = Math.max(0, liquid - sepData.filterPaperRetainsMl) - through;
   // What is left soaks the paper and goes to waste with it
   for (const s of Object.keys(from.species)) from.species[s] = 0;
   from.forms = {}; // the solids left with the paper: no particle forms remain in the flask
@@ -214,6 +217,12 @@ export function filter(from: Vessel, into: Vessel, t: number): Residue {
   from.centrifuged = false;
   from.settled = {}; // nothing left in the vessel to settle
   const solids = Object.keys(residue.species);
+  if (over > 0)
+    note(from, t, `The receiving vessel was too small for the filtrate: ${over.toFixed(1)} cm³ ran over the brim onto the bench and was lost.`, "warning", {
+      type: "overflow",
+      ruleId: "apparatus.pour.overflow",
+      params: { lostMl: Math.round(over * 100) / 100 },
+    });
   note(into, t, `Filtrate collected (${through.toFixed(1)} cm³).${solids.length ? "" : " The filter paper is clean: there was no solid to remove."}`, "info", {
     type: "filtered",
     ruleId: "action.filter",
@@ -314,7 +323,7 @@ export function layers(v: Vessel): Layer[] {
   return out.sort((a, b) => b.density - a.density);
 }
 
-/** Run the lower layer out of the separating funnel into a receiver. Returns that layer. */
+/** Run the lower layer out of the separating funnel into a receiver. Returns that layer, or null if nothing was run off. */
 export function drainLowerLayer(from: Vessel, into: Vessel, t: number): Layer | null {
   const ls = layers(from);
   if (ls.length < 2) {
@@ -326,6 +335,15 @@ export function drainLowerLayer(from: Vessel, into: Vessel, t: number): Layer | 
     return null;
   }
   const low = ls[0];
+  const room = into.capacityMl - into.volumeMl;
+  if (low.volumeMl > room + 1e-9) {
+    note(from, t, `The lower layer is ${low.volumeMl.toFixed(1)} cm³ and the receiving vessel has room for ${room.toFixed(1)} cm³. The tap stays closed: use a larger or an emptier vessel.`, "warning", {
+      type: "overflow",
+      ruleId: "law.capacity",
+      params: { capacityMl: into.capacityMl },
+    });
+    return null;
+  }
   flushUnrinsed(into, t);
   for (const [s, n] of Object.entries(low.species)) {
     from.species[s] = Math.max(0, (from.species[s] ?? 0) - n);
@@ -365,7 +383,7 @@ export function distil(from: Vessel, into: Vessel, headC: number, t: number): { 
     .filter(([s, d]) => (from.species[s] ?? 0) > 0 && d.bp <= headC)
     .sort((a, b) => a[1].bp - b[1].bp);
   for (const [s, d] of order) {
-    const ml = organicVolume(from, s);
+    const ml = Math.min(organicVolume(from, s), from.volumeMl); // never more than there is
     const room = into.capacityMl - into.volumeMl;
     const f = Math.min(1, room / Math.max(ml, 1e-9));
     const n = (from.species[s] ?? 0) * f;

@@ -414,30 +414,35 @@ describe("when the engine fails, the vessels are put back", () => {
   });
 });
 
-describe("known engine faults are named, not hidden", () => {
-  it("a quick pour of more than fits a nearly full tube: negative-amount", () => {
+describe("the faults that Stage B4 corrected in the engine, and what the bridge says if one comes back", () => {
+  it("a quick pour of more than fits a nearly full tube leaves nothing negative", () => {
     const l = lab();
     put(l, "beaker", salt, 10);
     put(l, "tube0", item("water"), 18);
-    // 2 cm³ fit, 8 run over, and the splash is counted on top of them.
-    const r = l.bridge.pour("beaker", "tube0", 10, 5);
-    expect(r).toMatchObject({ ok: true, faults: ["negative-amount"] });
-    expect(l.reg.contents.beaker.species["Na+"]).toBeLessThan(0);
+    // 2 cm³ fit and 8 run over: that is all there was, so nothing is left to splash.
+    expect(l.bridge.pour("beaker", "tube0", 10, 5)).toEqual({ ok: true, value: { landedMl: 2, leftMl: 10 }, faults: [] });
+    expect(l.reg.contents.beaker.species["Na+"]).toBeCloseTo(0, 12);
+    expect(l.reg.contents.beaker.species["Na+"]).toBeGreaterThanOrEqual(0);
 
-    // It was there before, so nothing later is blamed for it.
+    // A fault that was there before is not blamed on a later operation.
+    vi.mocked(separation.transfer).mockImplementationOnce((a) => {
+      a.species["Na+"] = -1e-3;
+      return 0;
+    });
+    put(l, "beaker", item("water"), 1);
+    expect(l.bridge.pour("beaker", "tube1", 1)).toMatchObject({ ok: true, faults: ["negative-amount"] });
     expect(l.bridge.addMeasured("beaker", item("water"), 1)).toMatchObject({ ok: true, faults: [] });
-    expect(l.reg.contents.beaker.species["Na+"]).toBeLessThan(0);
     expect(l.bridge.pour("beaker", "tube1", 0.5)).toMatchObject({ ok: true, faults: [] });
     expect(l.bridge.gasTest("beaker", "splint")).toMatchObject({ ok: true, faults: [] });
   });
 
-  it("indicator drops that go negative in the same way: negative-amount", () => {
+  it("nor do its indicator drops go negative", () => {
     const l = lab();
     put(l, "beaker", item("water"), 10);
     good(l.bridge.add("beaker", item("phth")));
     put(l, "tube0", item("water"), 18);
-    expect(l.bridge.pour("beaker", "tube0", 10.15, 5)).toMatchObject({ ok: true, faults: ["negative-amount"] });
-    expect(Object.values(l.reg.contents.beaker.indicatorDrops)[0]).toBeLessThan(0);
+    expect(l.bridge.pour("beaker", "tube0", 10.15, 5)).toMatchObject({ ok: true, faults: [] });
+    expect(Object.values(l.reg.contents.beaker.indicatorDrops)[0]).toBeGreaterThanOrEqual(0);
   });
 
   it("the same pour done slowly, or into a tube with room, has no fault", () => {
@@ -449,10 +454,11 @@ describe("known engine faults are named, not hidden", () => {
     }
   });
 
-  it("filtering 100 cm³ into a tube: liquid-lost", () => {
+  it("filtering 100 cm³ into a tube accounts for all of it", () => {
     const l = lab();
     put(l, "beaker", salt, 100);
-    expect(l.bridge.filter("beaker", "tube0")).toMatchObject({ ok: true, faults: ["liquid-lost"] });
+    expect(l.bridge.filter("beaker", "tube0")).toMatchObject({ ok: true, faults: [] });
+    expect(l.reg.contents.beaker.observations.slice(-1)[0]).toMatchObject({ type: "overflow", params: { lostMl: 79 } }); // 100 = 20 + 1 in the paper + 79
     expect(l.reg.contents.beaker.volumeMl).toBe(0);
     expect(l.reg.contents.tube0.volumeMl).toBe(20);
     put(l, "beaker", salt, 100);
@@ -690,7 +696,7 @@ describe("3000 random operations", () => {
     const anyMl = () => (rnd() < 0.12 ? pick([NaN, Infinity, 0, -3]) : pick([0.05, 1, 3, 8, 15, 40, 120]) * (0.5 + rnd()));
     const anyRate = () => pick([undefined, undefined, 1, 3, 6, 20, NaN, -1]);
     const reagents = [salt, salt, item("water"), item("hexane"), item("mg"), item("phth")];
-    const count = { ok: 0, refused: 0, fault: 0 };
+    const count = { ok: 0, refused: 0 };
     const amount = (v: Vessel, s: string) => (s === "volume" ? v.volumeMl : (v.species[s] ?? 0));
 
     for (let i = 0; i < 3000; i++) {
@@ -748,13 +754,7 @@ describe("3000 random operations", () => {
       const two = ["pour", "filter", "decant", "drain", "distil"].includes(op);
       for (const [id, w] of was) if (id !== from && !(two && id === into)) expect(asText(reg.engineVessel(id)), at).toBe(w.json);
 
-      if (r.faults.length) {
-        // Named, so its numbers need not add up. Start those two afresh.
-        count.fault++;
-        good(b.renew(from));
-        good(b.renew(into));
-        continue;
-      }
+      expect(r.faults, at).toEqual([]);
       if (op !== "renew" && op !== "undo") {
         const a0 = was.get(from)!.copy;
         const receiver = two ? into : from;
@@ -772,7 +772,8 @@ describe("3000 random operations", () => {
           if (op === "away") expected -= (amount(a0, s) * poured.leftMl) / (s === "volume" ? a0.volumeMl : Math.max(a0.volumeMl, 1e-9)); // the engine takes no share from a film thinner than this
           if (op === "filter") {
             const lostMl = a0.volumeMl - (reg.contents[into].volumeMl - c0.volumeMl);
-            expect(lostMl, at).toBeLessThanOrEqual(separation.sepData.filterPaperRetainsMl + 1e-6);
+            const spilt = reg.contents[from].observations.slice(a0.observations.length).reduce((n, o) => n + (o.type === "overflow" ? Number(o.params!.lostMl) : 0), 0);
+            expect(lostMl - spilt, at).toBeLessThanOrEqual(separation.sepData.filterPaperRetainsMl + 0.006); // the note is rounded
             expected -= (amount(a0, s) * lostMl) / a0.volumeMl;
           }
           if (op === "step" && s === "volume") expect(after, at).toBeLessThanOrEqual(before + 1e-9); // it may boil away
@@ -788,6 +789,5 @@ describe("3000 random operations", () => {
     // It was a real mixture.
     expect(count.ok).toBeGreaterThan(1000);
     expect(count.refused).toBeGreaterThan(300);
-    expect(count.fault).toBeGreaterThan(5);
   });
 });

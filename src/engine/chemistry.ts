@@ -389,6 +389,7 @@ export function heatStep(v: Vessel, dt: number, t: number) {
   if (v.tempC > BOIL_C) {
     const excessJ = (v.tempC - BOIL_C) * heatCap;
     v.volumeMl = Math.max(0, v.volumeMl - excessJ / LATENT_J_PER_G);
+    boilOffOrganics(v);
     v.tempC = BOIL_C;
   }
   const boiling = v.tempC >= BOIL_C - 0.05 && !!v.heatW;
@@ -401,6 +402,17 @@ export function heatStep(v: Vessel, dt: number, t: number) {
   } else if (!boiling) {
     v.boilingSince = undefined;
   }
+}
+
+/**
+ * The model boils water away first. Once there is none, what boils away is the organic liquid itself, so
+ * its amount has to fall with the volume: otherwise the vessel would hold more liquid than it has room in.
+ */
+function boilOffOrganics(v: Vessel) {
+  const liquids = sepJson.liquids as Record<string, { molarMass: number; density: number }>;
+  const present = Object.keys(v.species).filter((s) => s in liquids && v.species[s] > 0);
+  const ml = present.reduce((sum, s) => sum + (v.species[s] * liquids[s].molarMass) / liquids[s].density, 0);
+  if (ml > v.volumeMl) for (const s of present) v.species[s] *= v.volumeMl / ml;
 }
 
 /** Pieces and crystals that are already at the bottom (never "suspended"). */

@@ -92,10 +92,16 @@ export class Burette {
     this.calFactor = 1 + calibrationError(rand, spec.toleranceCm3) / spec.capacityCm3;
   }
 
-  /** Fill (via a funnel, then let a little run out to clear the jet): the meniscus ends a little below 0.00. */
-  fill(itemId: string) {
+  /**
+   * Fill (via a funnel, then let a little run out to clear the jet): the meniscus ends a little below 0.00.
+   * The same solution is topped up. Another one replaces what was left, which goes to waste: that volume
+   * (true cm³) is returned, for the caller to record.
+   */
+  fill(itemId: string): number {
+    const toWaste = this.itemId === itemId ? 0 : this.remainingCm3;
     this.itemId = itemId;
     this.scale = this.rand() * this.spec.fillStartMaxCm3;
+    return toWaste;
   }
 
   get remainingCm3(): number {
