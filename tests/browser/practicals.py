@@ -107,6 +107,10 @@ HELPERS = r"""
 """
 
 
+# EDULABS_KEEP=on: a click picks things up, and every reagent is opened, tipped, dripped or scooped by hand.
+HAND = os.environ.get("EDULABS_KEEP") == "on"
+
+
 class Fail(Exception):
     pass
 
@@ -114,6 +118,8 @@ class Fail(Exception):
 class Lab:
     def __init__(self, browser):
         self.ctx = browser.new_context(viewport={"width": 1000, "height": 640})
+        # Press-and-drag, unless EDULABS_KEEP=on (holding.py tests what a click picks up).
+        self.ctx.add_init_script(f"try {{ localStorage.setItem('edulabs-keep', '{os.environ.get('EDULABS_KEEP', 'off')}') }} catch {{}}")
         self.p = self.ctx.new_page()
         self.p.set_default_timeout(30000)
         self.errors = []
@@ -148,7 +154,7 @@ class Lab:
 
     def settle(self):
         """No pour running, camera and beaker at rest."""
-        self.until("() => !__lab.busy && !__lab.camTween && !__lab.vesselDrag && !__lab.bottleDrag", "scene to settle", 40)
+        self.until("() => !__lab.busy && !__lab.camTween && (__lab.hand.thing || (!__lab.vesselDrag && !__lab.bottleDrag && !__lab.reagent))", "scene to settle", 40)
         self.frames(2)
 
     def ppe(self):
@@ -202,6 +208,11 @@ class Lab:
         self.backpack(False)
 
     def put_down(self):
+        if self.js("() => !!__lab.hand.thing"):
+            self.js("() => document.activeElement && document.activeElement.blur()")
+            self.p.keyboard.press("Escape")
+            self.until("() => !__lab.hand.thing && !__lab.reagent", "put back", 10)
+            return
         for sel in ("#hand-x", "#ctx-x"):
             if self.p.is_visible(sel):
                 self.p.click(sel)
@@ -257,14 +268,62 @@ class Lab:
         return q["x"], q["y"]
 
     # ---- reagents
+    def take(self, item):
+        """By hand: open it if it has a cap, then click it."""
+        if self.js("(i) => __lab.reagent?.id === i || (__lab.hand.thing && __lab.bottleDrag?.itemId === i)", item):
+            return
+        self.put_down()
+        self.settle()
+        if self.js("(i) => ['pour', 'scoop'].includes(__lab.styleOf(i)) && !__lab.isOpen(i)", item):
+            x, y = self.at("item", item)
+            self.p.mouse.click(x, y, button="right")
+            self.until("(i) => __lab.isOpen(i)", f"{item} opened", 10, item)
+            self.frames(4)
+        self.tap("item", item)
+        self.until("() => __lab.hand.thing", f"{item} in the hand", 10)
+
+    def pour_by_hand(self, item, into, ml=10):
+        self.take(item)
+        style = self.js("(i) => __lab.styleOf(i)", item)
+        ml = {"water": 21, "diwater": 29}.get(item, ml)  # their fixed dose is 20 cm³; a poured bottle is levelled at 0.7 of this
+        q = self.mouth(into)
+        self.p.mouse.move(*q, steps=8)
+        self.until("(v) => (__lab.reagent ?? __lab.bottleDrag)?.target === v", f"{item} over the {into}", 10, into)
+        v0 = self.js("(v) => __edu.vessels[v].volumeMl", into)
+        gained = "([v, a]) => __edu.vessels[v].volumeMl > a"
+        if style == "squeeze":
+            self.p.mouse.down()
+            self.until(gained, f"{item} squeezed in", 30, [into, v0 + ml])
+            self.p.mouse.up()
+        elif style == "pour":
+            for _ in range(60):
+                if self.js(gained, [into, v0 + ml * 0.7]):
+                    break
+                if self.js("() => __lab.reagent.rate < 4"):
+                    self.p.mouse.wheel(0, 20)
+                self.frames(1)
+            for _ in range(10):
+                self.p.mouse.wheel(0, -60)
+        else:
+            self.p.mouse.click(*q)
+            if style == "drop":
+                self.until(gained, "a drop landed", 10, [into, v0])
+        self.frames(3)
+        if style != "scoop":
+            self.put_down()
+
     def pick(self, item):
+        if HAND:
+            return self.take(item)
         if self.js("() => __lab.selectedId") != item:
             self.tap("item", item)
             self.until("(i) => __lab.selectedId === i", f"{item} picked up by a click", 10, item)
 
     def pour(self, item, how="tap", into="beaker"):
         n = self.js("(i) => __t.evs('pour').filter((e) => e.detail.item === i && e.detail.accepted).length", item)
-        if how == "drag":
+        if HAND:
+            self.pour_by_hand(item, into)
+        elif how == "drag":
             self.settle()
             self.drag(self.at("item", item), self.mouth(into))
         else:
@@ -451,6 +510,8 @@ def P_hotox(L):
     L.pick("kmno4")
     L.tap("tube")
     L.until("() => __t.evs('burette-fill').some((e) => e.detail.item === 'kmno4')", "burette filled", 10)
+    if HAND:
+        L.put_down()
     # pipette by hand
     L.tap("tool", "pipette25")
     L.tap("item", "oxa")
@@ -534,7 +595,7 @@ def P_tit(L):
     def act(*ids):
         act_open()
         for i in ids:
-            L.p.click(f"#tit-actions [data-tit-action={i}]")
+            L.p.click(f"#tit-actions [data-tit-action={i}]", force=HAND)  # the card redraws its buttons, which a slow machine never sees at rest
     act("read", "inspect", "clamp", "stopcock", "rinse-burette", "fill", "bubbles")
     check(L.js("() => __edu.titration.burette.filled && __edu.titration.burette.bubblesCleared"), "burette not ready")
     out = []
@@ -549,6 +610,8 @@ def P_tit(L):
             k = L.count("burette-fill")
             L.tap("tube")
             L.until("(n) => __t.evs('burette-fill').length > n", "burette refilled", 10, k)
+            if HAND:
+                L.put_down()
         L.clear_ui()
         record(L, "initial")
         if trial == 0:
@@ -737,7 +800,7 @@ def W5(L):
     k.press("i"); L.until(inv, "I reopens the inventory", 5)
     k.press("Escape"); check(not L.js(inv), "Escape did not close the inventory")
     L.js("() => document.activeElement && document.activeElement.blur()")
-    L.pick("hcl")
+    L.js("() => __edu.select('hcl')") if HAND else L.pick("hcl")  # these keys act on a selected bottle
     r0 = L.js(rot); k.press("]"); r1 = L.js(rot); k.press("["); k.press("["); r2 = L.js(rot)
     check(abs(r1 - r0 - math.pi / 12) < 1e-3, f"] turned {r1 - r0}")
     check(abs(r2 - r0 + math.pi / 12) < 1e-3, f"[ turned {r2 - r1}")

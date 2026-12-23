@@ -101,10 +101,12 @@ def f(v):
 
 
 class Lab:
-    def __init__(self, browser, touch=False):
+    def __init__(self, browser, touch=False, keep="off"):
+        """keep: the "keep holding" setting. These tests are about press-and-drag, so it is off here; holding.py has it on."""
         self.touch = touch
         opts = dict(viewport=dict(width=844, height=390), has_touch=True, is_mobile=True) if touch else dict(viewport=dict(width=1000, height=640))
         self.ctx = browser.new_context(**opts)
+        self.ctx.add_init_script(f"try {{ localStorage.setItem('edulabs-keep', '{keep}') }} catch {{}}")
         self.page = self.ctx.new_page()
         self.page.set_default_timeout(120000)
         self.errors = []
@@ -876,14 +878,16 @@ def main():
                 lab.close()
             report(num, name, status, detail, time.time() - t)
         browser.close()
-    if not ONLY or 23 in ONLY:
+    last = len(TESTS) + 1
+    if not ONLY or last in ONLY:
         if results:
-            report(23, "no_page_errors", "FAIL" if errors else "PASS", "; ".join(errors)[:600] or f"none in {len(results)} tests", 0)
+            report(last, "no_page_errors", "FAIL" if errors else "PASS", "; ".join(errors)[:600] or f"none in {len(results)} tests", 0)
         else:
-            report(23, "no_page_errors", "SKIP", "no other test ran", 0)
+            report(last, "no_page_errors", "SKIP", "no other test ran", 0)
     n = save()
     print(f"{n['PASS']} passed, {n['FAIL']} failed, {n['SKIP']} skipped in {time.time() - t0:.0f} s -> {OUT}")
     sys.exit(1 if n["FAIL"] else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()
