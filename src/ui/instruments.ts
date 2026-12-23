@@ -27,8 +27,22 @@ export interface InstrumentHooks {
   guard?: (item: Item | undefined, action: "pipette" | "cylinder" | "fill" | "run" | "drop", volumeCm3?: number) => string | null;
   /** Free space in the conical flask under the burette, cm³. Used before the tap opens. */
   buretteHeadroom?: () => number;
+  /** Called just before the burette or the results table changes, so that the step can be undone. */
+  checkpoint?: () => void;
+  /** The step just announced was refused and changed nothing. */
+  discard?: () => void;
+  /** What was left of another solution went to waste, cm³. */
+  wasted?: (item: Item | undefined, cm3: number) => void;
   /** Whether the camera is level with the meniscus (parallax gate). Omit in tests/free play. */
   eyeLevel?: () => boolean;
+}
+
+/** What the burette and the results table hold, for undo. */
+export interface MeasuringState {
+  burette: { itemId: string | null; scale: number };
+  announced: boolean;
+  rows: TitrationRow[];
+  pendingInitial: number | null;
 }
 
 /** Which instruments the learner has collected from the equipment store. */
@@ -77,6 +91,7 @@ export class InstrumentPanel {
     $("bur-final").onclick = () => this.record("final");
     $("inst-fetch").onclick = () => this.hooks.fetch();
     $("titr-clear").onclick = () => {
+      this.hooks.checkpoint?.();
       this.rows = [];
       this.pendingInitial = null;
       $<HTMLInputElement>("bur-rough").checked = false;
@@ -163,11 +178,36 @@ export class InstrumentPanel {
     const item = this.liquid();
     if (!item) return;
     if (!this.allow(item, "fill")) return;
-    this.set.burette.fill(item.id);
-    this.pendingInitial = null;
-    this.announced = false;
+    this.refill(item);
     this.msg(`Burette rinsed and filled with ${item.name}. Read the initial reading at eye level.`);
     this.hooks.log("burette-fill", { item: item.id });
+    this.drawBurette();
+  }
+
+  /** Top the burette up, or replace what is in it: the rest of another solution goes to waste, and is recorded. */
+  private refill(item: Item) {
+    this.hooks.checkpoint?.();
+    const before = this.bItem();
+    const wasted = this.set.burette.fill(item.id);
+    if (wasted > 0) this.hooks.wasted?.(before, wasted);
+    this.pendingInitial = null;
+    this.announced = false;
+  }
+
+  /** Everything here that a step on the bench can change. */
+  saveState(): MeasuringState {
+    const { itemId, scale } = this.set.burette;
+    return { burette: { itemId, scale }, announced: this.announced, rows: this.rows.map((r) => ({ ...r })), pendingInitial: this.pendingInitial };
+  }
+  /** `readings`: false leaves the results table alone (it belongs to another practical by now). */
+  loadState(s: MeasuringState, readings: boolean) {
+    Object.assign(this.set.burette, s.burette);
+    this.announced = s.announced;
+    if (readings) {
+      this.rows = s.rows.map((r) => ({ ...r }));
+      this.pendingInitial = s.pendingInitial;
+      this.renderTable();
+    }
     this.drawBurette();
   }
 
@@ -177,24 +217,26 @@ export class InstrumentPanel {
 
   private deliverFromBurette(v: number, how: "run" | "drop") {
     const item = this.bItem();
-    if (!item) return this.msg("Fill the burette first.");
-    if (v <= 0) return this.msg("The burette is empty: refill it before you go on.");
-    // Safety gate before a drop leaves the jet. Refund the scale if blocked.
-    if (!this.allow(item, how, v)) {
-      this.set.burette.refund(v);
-      this.drawBurette();
-      return;
+    if (!item || v <= 0) {
+      this.hooks.discard?.();
+      return this.msg(item ? "The burette is empty: refill it before you go on." : "Fill the burette first.");
     }
+    // Every refusal below puts the liquid back, once, here: `deliver` only says no.
+    const putBack = () => {
+      this.set.burette.refund(v);
+      this.hooks.discard?.();
+      this.drawBurette();
+    };
+    // Safety gate before a drop leaves the jet. Refund the scale if blocked.
+    if (!this.allow(item, how, v)) return putBack();
     // Conservation gate before the liquid is committed: the flask must have room for it.
     const room = this.hooks.buretteHeadroom?.();
     if (room !== undefined && v > room + 1e-9) {
-      this.set.burette.refund(v);
       this.msg(
         `The conical flask has only ${room.toFixed(1)} cm³ of space left; ${v.toFixed(2)} cm³ would overflow. Refill a clean flask or dispose of some solution first.`,
       );
       this.hooks.log("warning", { item: item.id, volumeMl: v, accepted: false, reason: "overflow", headroomMl: room });
-      this.drawBurette();
-      return;
+      return putBack();
     }
     if (!this.announced) {
       this.hooks.note(`Titrating with ${item.name} from the burette. Swirl the flask after each addition.`);
@@ -202,11 +244,9 @@ export class InstrumentPanel {
     }
     const ok = this.hooks.deliver(item, v, "burette");
     if (!ok) {
-      this.set.burette.refund(v);
       this.msg("The flask refused the liquid (full or not under the burette). The burette volume was put back.");
       this.hooks.log("warning", { item: item.id, volumeMl: v, accepted: false, reason: "delivery-refused" });
-      this.drawBurette();
-      return;
+      return putBack();
     }
     this.hooks.log(`burette-${how}`, { item: item.id, volumeMl: v, accepted: true });
     this.drawBurette();
@@ -214,6 +254,7 @@ export class InstrumentPanel {
   }
 
   private run() {
+    this.hooks.checkpoint?.();
     this.deliverFromBurette(this.set.burette.run(1), "run");
   }
 
@@ -224,9 +265,7 @@ export class InstrumentPanel {
     if (!this.avail.burette) return this.msg("Collect a burette from the equipment store first."), false;
     if (item.kind !== "liquid") return this.msg(`${item.name} is not a solution: it cannot go in a burette.`), false;
     if (!this.allow(item, "fill")) return false;
-    this.set.burette.fill(item.id);
-    this.pendingInitial = null;
-    this.announced = false;
+    this.refill(item);
     this.msg(`Burette rinsed and filled with ${item.name}. Look at the scale at eye level and record the initial reading.`);
     this.hooks.log("burette-fill", { item: item.id, how: "hands" });
     this.drawBurette();
@@ -236,9 +275,10 @@ export class InstrumentPanel {
   /** Let the open tap run for `seconds` at the burette's rated flow (held open in 3D). Returns the volume delivered. */
   runFor(seconds: number): number {
     if (!this.avail.burette || !this.avail.flask) return 0;
+    if (!this.set.burette.itemId) return 0;
+    this.hooks.checkpoint?.();
     const v = this.set.burette.run(seconds);
-    if (v > 0) this.deliverFromBurette(v, "run");
-    else if (this.set.burette.itemId) this.msg("The burette is empty: refill it before you go on.");
+    this.deliverFromBurette(v, "run");
     return v;
   }
 
@@ -337,6 +377,7 @@ export class InstrumentPanel {
   }
 
   private drop() {
+    this.hooks.checkpoint?.();
     this.deliverFromBurette(this.set.burette.drop(), "drop");
   }
 

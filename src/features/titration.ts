@@ -533,6 +533,24 @@ export class TitrationExperiment {
     return "Flask swirled to mix the solution.";
   }
 
+  /**
+   * The part of the practical that follows from what is in the flask and the burette, for undo. Setting-up
+   * steps, marks already lost and the calculation are not in it: undoing a pour does not undo those.
+   */
+  saveState() {
+    const { filled, bubblesCleared, levelOk } = this.burette;
+    return structuredClone({
+      burette: { filled, bubblesCleared, levelOk }, acidAdded: this.acidAdded, acidMl: this.acidMl, indicatorDrops: this.indicatorDrops, lastSwirlAt: this.lastSwirlAt,
+      endpointSeen: this.endpointSeen, endpointObserved: this.endpointObserved, bubbleRemaining: this.bubbleRemaining, endpoint: this.endpoint, trialsSeen: this.trialsSeen,
+      confirmedTrials: this.confirmedTrials, endpointUnconfirmedRows: this.endpointUnconfirmedRows, lastVolumeMl: this.lastVolumeMl, lastAddAt: this.lastAddAt,
+    });
+  }
+  loadState(s: ReturnType<TitrationExperiment["saveState"]>) {
+    const { burette, ...rest } = structuredClone(s);
+    Object.assign(this.burette, burette);
+    Object.assign(this, rest);
+  }
+
   /** Called when the conical flask is disposed and replaced between trials. */
   onFlaskReset() {
     this.acidAdded = false;

@@ -23,7 +23,7 @@ Everything the lab does to the contents of a vessel is a method of `ChemistryBri
 2. calls the engine, whose files and rules are unchanged;
 3. puts the vessels back if the engine failed or left something that is not a number.
 
-It returns `{ ok: true, value, faults }` or `{ ok: false, code, message }`. `faults` names the engine's known faults when an operation shows one (`negative-amount`, `over-capacity`, `liquid-lost`). They are reported, not hidden or corrected: that is B4.
+It returns `{ ok: true, value, faults }` or `{ ok: false, code, message }`. `faults` names the engine's known faults when an operation shows one (`negative-amount`, `over-capacity`, `liquid-lost`). None is expected since B4.
 
 `tests/boundary.test.ts` fails if any file outside the engine imports a function that changes a vessel.
 
@@ -44,4 +44,4 @@ Only where the lab was already wrong, or said nothing:
 - An added vessel can be picked up, poured, filled and tapped. It cannot stand on a heater yet, and Tidy Bench and newly collected equipment do not know that it is there. That belongs with the assembly system, Stage C.
 - The burette, pipettes and cylinders still keep their own volumes. They become vessels in Stage C.
 - Liquid can still be poured into, or filtered from, a stoppered flask by the panel's buttons, as before.
-- For B4: a fast pour into a nearly full tube leaves negative amounts; filtering more than fits loses liquid; boiling an organic liquid lowers its volume but not its amount, so distilling it afterwards can leave a negative volume; many portions of urea cool a drop of liquid below absolute zero; undo gives a vessel its dissolved air twice.
+- The engine faults listed here at the end of B3 are corrected in B4: see STAGE_B4_CONSERVATION.md.

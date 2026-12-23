@@ -23,7 +23,7 @@ import { canAccept } from "./engine/transfer";
 import { TitrationExperiment } from "./features/titration";
 import { TitrationPanel } from "./ui/titration";
 import { assetUrl, isFlammable, portionMassG, recordFor, withInventory } from "./data/inventory";
-import { InstrumentPanel } from "./ui/instruments";
+import { InstrumentPanel, type MeasuringState } from "./ui/instruments";
 import { instrumentSpecs } from "./engine/instruments";
 import { Colorimeter, conductivity, formatStopwatch, meterSpecs, PhMeter, Stopwatch } from "./engine/meters";
 import { isTube, LabScene, toolFor, TUBE_IDS, type PourTarget, type CameraPreset, type InfoKey, type MovableKit, type Place } from "./scene/lab";
@@ -79,22 +79,65 @@ const ppe: Record<PPEKey, boolean> = { goggles: false, coat: false, gloves: fals
 let safetySlips = 0;
 let burnerOn = false;
 const green: GreenTally = { liquidMl: 0, portions: 0, drops: 0, wasteMl: 0, wasteSolids: 0 };
-const undoStack: { id: VesselId; vessel: VesselView; green: GreenTally; others: { id: VesselId; vessel: VesselView }[] }[] = [];
+interface UndoStep {
+  id: VesselId;
+  green: GreenTally;
+  vessels: { id: VesselId; vessel: VesselView }[];
+  measuring: MeasuringState;
+  titration: ReturnType<TitrationExperiment["saveState"]> | null;
+  volFlask: { mixed: boolean; spoiled: boolean };
+  boat: { item: Item | null; massG: number };
+  /** Which run of a practical the readings belong to. */
+  epoch: number;
+  /** Set where the step also clears the practical's checklist. */
+  task?: { flags: TaskFlags; complete: boolean; startIdx: number };
+}
+const undoStack: UndoStep[] = [];
+/** Goes up when the results table is wiped for a new practical or test: older steps then leave it alone. */
+let epoch = 0;
 
 const hasSolids = (v: VesselView) => Object.keys(v.species).some((k) => k.endsWith("(s)") && v.species[k] > 1e-6);
 
-/** Save the working vessel, and any other vessels this step will change (a pour's receiver), for undo. */
-function snapshot(also: (VesselId | null | undefined)[] = []) {
-  const others = [...new Set(also)].filter((id): id is VesselId => !!id && id !== activeId).map((id) => ({ id, vessel: bridge.copy(id) }));
-  undoStack.push({ id: activeId, vessel: bridge.copy(activeId), green: { ...green }, others });
-  if (undoStack.length > 30) undoStack.shift();
+/**
+ * Save the bench before a step, so that Undo can bring all of it back: the working vessel and any others the
+ * step will change, the volumetric flask, the burette and its readings, and the weighing boat. Everything
+ * saved here must be saved again before each step that changes it, or undoing an older step would take a
+ * newer change with it.
+ */
+function snapshot(also: (VesselId | null | undefined)[] = [], withTask = false) {
+  const ids = [...new Set<VesselId | null | undefined>([activeId, "volflask", ...also])].filter((id): id is VesselId => !!id);
+  undoStack.push({
+    id: activeId,
+    green: { ...green },
+    vessels: ids.map((id) => ({ id, vessel: bridge.copy(id) })),
+    measuring: instruments.saveState(),
+    titration: titrationExperiment?.saveState() ?? null,
+    volFlask: { mixed: volMixed, spoiled: volSpoiled },
+    boat: { ...boat },
+    epoch,
+    ...(withTask ? { task: { flags: { ...task.flags }, complete: task.complete, startIdx: task.startIdx } } : {}),
+  });
+  if (undoStack.length > 60) undoStack.shift();
   renderUndo();
 }
 
-/** Take back the last undo step: what it was saved for did not happen. */
+/** The step just saved for undo changed nothing: forget it. */
 function dropUndo() {
   undoStack.pop();
   renderUndo();
+}
+
+/** One hold of the burette tap is one step, however many times a second it delivers. */
+let tapRun: { saved: boolean; delivered: boolean } | null = null;
+function buretteCheckpoint() {
+  if (tapRun?.saved) return;
+  snapshot(["flask"]);
+  if (tapRun) tapRun.saved = true;
+}
+function buretteDiscard() {
+  if (tapRun?.delivered) return;
+  dropUndo();
+  if (tapRun) tapRun.saved = false;
 }
 
 /** The operation just tried was refused and changed nothing: no undo step for it, and say why. */
@@ -110,16 +153,37 @@ function sayNotAdded(id: VesselId, r: Outcome<unknown>) {
 
 function undo() {
   if (scene.busy || !undoStack.length) return;
+  // Nothing may go on running into what is being put back.
+  clearInterval(flowTimer);
+  tapRun = null;
+  if (topUp) clearInterval(topUp.timer);
+  topUp = null;
   const u = undoStack.pop()!;
-  const failed = [...u.others, u].map((o) => bridge.restore(o.id, o.vessel)).find((r) => !r.ok);
+  const failed = u.vessels.map((o) => bridge.restore(o.id, o.vessel)).find((r) => !r.ok);
   if (u.id !== activeId) setActive(u.id);
   Object.assign(green, u.green);
+  const readings = u.epoch === epoch;
+  instruments.loadState(u.measuring, readings);
+  if (readings && u.titration) titrationExperiment?.loadState(u.titration);
+  if (readings && u.task) Object.assign(task, u.task);
+  volMixed = u.volFlask.mixed;
+  volSpoiled = u.volFlask.spoiled;
+  Object.assign(boat, u.boat);
+  // What was taken from the boat or the volumetric flask is back where it was, so it is not in the hand too.
+  if (held?.kind === "boat") held = null;
+  else if (held?.kind === "pipette" && held.fromVol) Object.assign(held, { load: null, fromVol: false });
   panel.resetObs();
   if (failed && !failed.ok) note(failed.message, "warning");
   else note("Last step undone. Practice mode: mistakes are how you learn.");
   recorder.log(t, "undo");
   renderUndo();
   renderGreen();
+  renderBalance();
+  renderVolFlask();
+  renderTask();
+  renderTubes();
+  renderHand();
+  titrationPanel?.render();
 }
 
 function afterPour(item: Item, ok: boolean) {
@@ -135,7 +199,7 @@ function afterPour(item: Item, ok: boolean) {
 function disposeAndReset() {
   const disposedMl = vessel().volumeMl;
   if (disposedMl > 0 || hasSolids(vessel())) {
-    snapshot();
+    snapshot([], true);
     green.wasteMl += disposedMl;
     if (hasSolids(vessel())) green.wasteSolids++;
   }
@@ -182,6 +246,7 @@ function resetExperiment() {
     bridge.renew(id);
     wipeLabel(id);
   }
+  disposedMl += set.burette.remainingCm3; // emptied below
   green.wasteMl += disposedMl;
   green.wasteSolids += disposedSolids;
   green.liquidMl = 0;
@@ -189,6 +254,7 @@ function resetExperiment() {
   green.drops = 0;
 
   undoStack.length = 0;
+  tapRun = null;
   instruments.resetExperiment();
   titrationExperiment?.reset();
   $<HTMLInputElement>("tit-avg").value = "";
@@ -487,6 +553,7 @@ function chooseTask(id: string) {
   if (!id && previous === "tit" && ui.current === "titration") ui.close();
   if (id === "tit") {
     if (changed) {
+      epoch++;
       instruments.clearResults();
       titrationExperiment?.reset();
     }
@@ -965,7 +1032,7 @@ $("sep-filter").onclick = () => {
   lastResidue = r.value;
   const solids = Object.keys(lastResidue.species).filter((s) => lastResidue!.species[s] > 1e-9);
   $("sep-residue").textContent = solids.length ? `Residue on the filter paper: ${solids.map(solidLabel).join(", ")}. The filtrate is in the ${vesselName(into)}.` : `No residue. The filtrate is in the ${vesselName(into)}.`;
-  note(`Filtered through a fluted filter paper in the funnel. Filtrate in the ${vesselName(into)}.`);
+  note(`Filtered through a fluted filter paper in the funnel. Filtrate in the ${vesselName(into)}. The wet paper keeps about ${sepData.filterPaperRetainsMl} cm³.`);
   sepDone("filter", into, { residue: solids });
 };
 $("sep-centrifuge").onclick = () => {
@@ -1248,10 +1315,9 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
     // The burette always delivers into the conical flask clamped under it.
     if (activeId !== "flask") setActive("flask");
     // Capacity is checked *before* the animation. If it fails, the caller (the panel)
-    // or the refund below puts the liquid back: a refused transfer must conserve volume.
+    // puts the liquid back: a refused transfer must conserve volume.
     const check = canAccept(vessels.flask, trueCm3, "conical flask");
     if (!check.ok) {
-      set.burette.refund(trueCm3);
       note(check.message, "warning");
       recorder.log(t, "warning", {
         item: item.id,
@@ -1271,9 +1337,11 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
     const airCm3 = task.id === "tit" ? titrationExperiment?.takeBubble(trueCm3) ?? 0 : 0;
     const chemicalCm3 = Math.max(0, trueCm3 - airCm3);
     const target = vessels.flask;
+    const falling = trueCm3 < 0.2; // a drop, which lands later
     const land = (): boolean => {
       // Undone or washed while the drop fell: it lands in nothing, and must not appear in the clean flask.
-      const ok = vessels.flask !== target || bridge.addMeasured("flask", item, chemicalCm3, { quiet: true }).ok;
+      // All air: the level in the burette falls, and nothing reaches the flask.
+      const ok = vessels.flask !== target || chemicalCm3 <= 0 || bridge.addMeasured("flask", item, chemicalCm3, { quiet: true }).ok;
       if (ok) {
         green.liquidMl += chemicalCm3;
         recorder.log(t, "transfer", {
@@ -1287,7 +1355,7 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
           accepted: true,
         });
       } else {
-        set.burette.refund(trueCm3);
+        if (falling) set.burette.refund(trueCm3); // the panel, which puts a refused run back, is long gone
         note("The conical flask refused the liquid. The burette volume was put back; nothing was lost.", "warning");
         recorder.log(t, "warning", {
           item: item.id,
@@ -1301,14 +1369,16 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
       }
       return ok;
     };
-    if (trueCm3 < 0.2) {
+    if (falling) {
       scene.buretteDrop(item.color, land);
       if (task.id === "tit") titrationExperiment?.noteSwirl();
       return true;
     }
     scene.buretteRun(item.color, trueCm3 / set.burette.spec.flowCm3PerS);
     if (task.id === "tit") titrationExperiment?.noteSwirl();
-    return land();
+    const landed = land();
+    if (tapRun && landed) tapRun.delivered = true;
+    return landed;
   }
   if (!haveVessel(activeId)) {
     note("Collect a beaker or conical flask from the equipment store to measure into.", "warning");
@@ -1364,6 +1434,13 @@ const instruments = new InstrumentPanel(items, {
   note,
   fetch: () => scene.goTo("store"),
   guard: (item, action) => guardChemical(item, action),
+  checkpoint: buretteCheckpoint,
+  discard: buretteDiscard,
+  wasted: (item, cm3) => {
+    green.wasteMl += cm3;
+    renderGreen();
+    note(`${cm3.toFixed(1)} cm³ of ${item?.name ?? "solution"} left in the burette was run to waste, and the burette was rinsed with the new solution.`);
+  },
   buretteHeadroom: () => vessels.flask.capacityMl - vessels.flask.volumeMl,
   eyeLevel: () => scene.atEyeLevel,
 });
@@ -2618,12 +2695,23 @@ scene.benchTap = (bt) => {
   }
 };
 
+/** Add to the volumetric flask as one undoable step. If it does not fit, nothing leaves the hand. */
+function addToVolFlask(add: () => Outcome<unknown>): boolean {
+  snapshot();
+  const r = add();
+  if (r.ok) return true;
+  dropUndo();
+  sayNotAdded("volflask", r);
+  return false;
+}
+
 function stationTap(id: "balance" | "volflask"): boolean {
   const item = itemOf(selected);
   if (id === "balance") {
     if (item && !held) {
       if (item.kind !== "solid") return ui.toast("Weigh solids on the balance; measure solutions by volume.", "warning"), true;
       if (boat.item && boat.item.id !== item.id) return ui.toast("The boat already holds a different solid: tip it out first.", "warning"), true;
+      snapshot();
       const portion = portionMassG(item) ?? 0.3;
       const m = portion * (0.75 + 0.5 * Math.random()); // one spatula is never exactly the same
       boat.item = item;
@@ -2647,7 +2735,13 @@ function stationTap(id: "balance" | "volflask"): boolean {
     return true;
   }
   // volumetric flask
-  if (held?.kind === "boat") return tipSolid("volflask") && (volMixed = false, renderVolFlask(), true);
+  if (held?.kind === "boat") {
+    snapshot();
+    if (!tipSolid("volflask")) return dropUndo(), false;
+    volMixed = false;
+    renderVolFlask();
+    return true;
+  }
   if (held?.kind === "pipette") {
     const p = set.pipettes[held.idx];
     if (!held.load) {
@@ -2661,7 +2755,8 @@ function stationTap(id: "balance" | "volflask"): boolean {
       return true;
     }
     if (held.fromVol) return ui.toast("Run the pipette into a conical flask, not back into the volumetric flask.", "warning"), true;
-    sayNotAdded("volflask", bridge.addMeasured("volflask", held.load, p.trueVolumeCm3, { shown: `${p.spec.recordAs} cm³ by pipette` }));
+    const { load } = held;
+    if (!addToVolFlask(() => bridge.addMeasured("volflask", load, p.trueVolumeCm3, { shown: `${p.spec.recordAs} cm³ by pipette` }))) return true; // still in the hand
     recorder.log(t, "volflask-add", { item: held.load.id, how: "pipette" });
     held.load = null;
     volMixed = false;
@@ -2671,7 +2766,8 @@ function stationTap(id: "balance" | "volflask"): boolean {
   }
   if (held?.kind === "cylinder") {
     if (!held.load || !held.m) return true;
-    sayNotAdded("volflask", bridge.addMeasured("volflask", held.load, held.m.trueCm3, { shown: `${held.m.recorded} cm³ by cylinder` }));
+    const { load, m } = held;
+    if (!addToVolFlask(() => bridge.addMeasured("volflask", load, m.trueCm3, { shown: `${m.recorded} cm³ by cylinder` }))) return true; // still in the hand
     recorder.log(t, "volflask-add", { item: held.load.id, how: "cylinder" });
     held.load = null;
     held.m = null;
@@ -2682,13 +2778,16 @@ function stationTap(id: "balance" | "volflask"): boolean {
   }
   if (item?.kind === "liquid") {
     if (/water/.test(item.id)) return ui.toast("Press and hold to top up with water; let go at the mark."), true;
-    sayNotAdded("volflask", bridge.add("volflask", item));
+    if (!addToVolFlask(() => bridge.add("volflask", item))) return true;
     recorder.log(t, "volflask-add", { item: item.id, how: "pour" });
     volMixed = false;
     renderVolFlask();
     return true;
   }
   if (volSpoiled || (vessels.volflask.volumeMl > 0 && !volMixed && vessels.volflask.volumeMl - set.flaskTrueCm3 > 0.05)) {
+    snapshot();
+    green.wasteMl += vessels.volflask.volumeMl;
+    renderGreen();
     bridge.renew("volflask");
     volSpoiled = false;
     volMixed = false;
@@ -2698,6 +2797,7 @@ function stationTap(id: "balance" | "volflask"): boolean {
     return true;
   }
   if (vessels.volflask.volumeMl > 0 && !volMixed) {
+    snapshot();
     volMixed = true;
     const d = vessels.volflask.volumeMl - set.flaskTrueCm3;
     recorder.log(t, "volflask-mix", { atMark: Math.abs(d) <= 0.05, offsetCm3: +d.toFixed(3) });
@@ -2715,6 +2815,7 @@ scene.benchHold = (bt, down) => {
   if (bt.kind === "station" && bt.id === "volflask") {
     if (down) {
       const water = itemOf(selected)!;
+      snapshot(); // one hold is one step
       topUp = { water, timer: 0 };
       let last = performance.now();
       topUp.timer = window.setInterval(() => {
@@ -2743,6 +2844,7 @@ scene.benchHold = (bt, down) => {
   }
   if (bt.kind === "buretteTap") {
     clearInterval(flowTimer);
+    tapRun = down ? { saved: false, delivered: false } : null;
     if (down) {
       // The longer you hold, the wider the tap opens: a slow run at first, a full stream after about 2 s.
       const t0 = performance.now();
@@ -3079,6 +3181,7 @@ function startTest(id: string) {
   const p = PRACTICALS[id];
   Object.assign(testState, { on: true, id, startWall: Date.now(), limitMin: p.test!.minutes, slips0: safetySlips });
   document.body.classList.add("testing");
+  epoch++;
   instruments.clearTable();
   chooseTask(id);
   recorder.log(t, "test-start", { id, minutes: p.test!.minutes });

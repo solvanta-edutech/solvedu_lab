@@ -8,6 +8,7 @@ python3 tests/browser/gestures.py http://localhost:4173        # 23 gesture-owne
 python3 tests/browser/practicals.py http://localhost:4173      # the 9 practicals, walking, carrying, Tidy Bench, keys
 python3 tests/browser/holding.py http://localhost:4173         # Stage B2: 22 tests of keeping things in the hand (mouse, scroll, keys, touch)
 python3 tests/browser/vessels.py http://localhost:4173         # Stage B3: the seven vessels, bad operations, and an eighth vessel used by hand
+python3 tests/browser/undo.py http://localhost:4173            # Stage B4: undo of the whole bench, refilling, refusals and spills
 ```
 
 `gestures.py` and `practicals.py` test press-and-drag, so they turn the "Pick things up with a click or tap" setting off. `EDULABS_KEEP=on` does every practical by hand instead: opening, tipping, dripping and scooping.
