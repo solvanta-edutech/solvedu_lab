@@ -3,6 +3,7 @@
  * vessel; its liquid column follows the engine (volume, colour, cloudiness). Metres.
  */
 import * as THREE from "three";
+import { acrylicMaterial, glassWalls, LIQUID, liquidGeometry, liquidMaterial, pane, turned } from "./glass";
 
 export const TUBES = 5;
 export const TUBE_H = 0.15;
@@ -22,7 +23,7 @@ export interface TubeLook {
 
 export class TubeRack {
   readonly group = new THREE.Group();
-  private liquids: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>[] = [];
+  private liquids: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
   private pellets: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>[] = [];
   private shownH: number[] = [];
   /** One group per tube (glass, hit box, liquid, pellet), so a tube can be lifted out and tipped. */
@@ -33,9 +34,8 @@ export class TubeRack {
   constructor() {
     // Stage 4B: a clear acrylic two-tier rack (top plate with rimmed holes, a base with shallow
     // recesses, end plates with handle cut-outs). The tubes, their places and behaviour are unchanged.
-    const acrylic = new THREE.MeshStandardMaterial({ color: "#dfeef8", transparent: true, opacity: 0.22, roughness: 0.08, metalness: 0, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 1.2 });
+    const acrylic = acrylicMaterial();
     const edge = new THREE.MeshStandardMaterial({ color: "#cfe3f1", transparent: true, opacity: 0.55, roughness: 0.1, depthWrite: false });
-    const glass = new THREE.MeshStandardMaterial({ color: "#d6ecff", transparent: true, opacity: 0.28, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false });
     const w = SPACING * TUBES + 0.02;
     const D = 0.06;
     const plate = (y: number) => {
@@ -72,19 +72,27 @@ export class TubeRack {
       cup.position.set(x, 0.0068, 0);
       this.group.add(ring, cup);
     }
-    const pts = [new THREE.Vector2(0, 0.012), new THREE.Vector2(TUBE_R * 0.9, 0.014), new THREE.Vector2(TUBE_R, 0.02), new THREE.Vector2(TUBE_R, TUBE_H), new THREE.Vector2(TUBE_R + 0.0012, TUBE_H + 0.002)];
+    // Round-bottomed borosilicate tube with a beaded rim; the liquid's floor is rounded to sit in it.
+    const tubeGeo = turned([
+      ...Array.from({ length: 7 }, (_, i): [number, number, number, number] => {
+        const a = (i / 6) * (Math.PI / 2);
+        return [TUBE_R * Math.sin(a), 0.012 + TUBE_R * (1 - Math.cos(a)), 0, 0.55 * Math.cos(a)];
+      }),
+      [TUBE_R, TUBE_H - 0.003, 0.002],
+      [TUBE_R + 0.0012, TUBE_H + 0.0004, 0.001, 0.9],
+      [TUBE_R + 0.0004, TUBE_H + 0.002, 0.0008, 0.9],
+      [INNER_R, TUBE_H + 0.0002, 0, 0.5],
+    ], 22, undefined, 1);
+    const liquidGeo = liquidGeometry({ r: () => INNER_R, y0: 0, y1: 1, climb: 0.0014, edge: 0.0022, floor: INNER_R, floorM: 0.0052, seg: 22 });
     for (let k = 0; k < TUBES; k++) {
       const x = this.tubeX(k);
       const slot = new THREE.Group();
       slot.position.x = x;
-      const tube = new THREE.Mesh(new THREE.LatheGeometry(pts, 16), glass);
       // Invisible hit box so a tube is easy to tap
       const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, TUBE_H, 8), new THREE.MeshBasicMaterial({ visible: false }));
       hit.position.set(0, TUBE_H / 2, 0);
       hit.userData.tube = k;
-      const geo = new THREE.CylinderGeometry(INNER_R, INNER_R, 1, 12);
-      geo.translate(0, 0.5, 0);
-      const liquid = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: "#dff1ff", transparent: true, opacity: 0.6, depthWrite: false }));
+      const liquid = pane(new THREE.Mesh(liquidGeo, liquidMaterial("#dff1ff", 0.6)), slot, LIQUID, TUBE_H / 2);
       liquid.position.set(0, 0.015, 0);
       liquid.visible = false;
       const pellet = new THREE.Mesh(new THREE.SphereGeometry(INNER_R * 0.95, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#8ec5f0", roughness: 1 }));
@@ -93,7 +101,7 @@ export class TubeRack {
       this.liquids.push(liquid);
       this.pellets.push(pellet);
       this.shownH.push(0);
-      slot.add(tube, hit, liquid, pellet);
+      slot.add(...glassWalls(tubeGeo, slot, TUBE_H / 2), hit, liquid, pellet);
       this.slots.push(slot);
       this.group.add(slot);
     }
