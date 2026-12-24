@@ -15,7 +15,9 @@ import { World, type InfoKey } from "./world";
 import { Walker } from "./walk";
 import { Stage, shadowFlags } from "./stage";
 import { FLASK_H, TitrationRig, type VesselLook, flaskR } from "./titration-rig";
-import { makeApparatus, setScreenText } from "./apparatus-models";
+import { bunsenBody, makeApparatus, setScreenText } from "./apparatus-models";
+import { makeFlame, makePop } from "./flame";
+import { bend, BRASS, CHROME, fuse, HOLE, live, plastic, ribbedHose, roundedBox, SATIN, softRing, STEEL, turned, wood } from "./parts";
 import { InteractOverlay, type Focus } from "./interact";
 
 const INFO_NAMES: Record<InfoKey, string> = {
@@ -178,29 +180,74 @@ export const toolFor = (item: Pick<Item, "form">): SolidTool => (item.form === "
 /** The white tile at the front of the bench where the spatula and forceps rest (bench units). */
 const TOOL_TILE_POS = new THREE.Vector3(0.78, 0, 1.45);
 
+/** Pressed steel sheet, seen from both sides. */
+const SHEET = SATIN.clone();
+SHEET.side = THREE.DoubleSide;
+
+const ringShapes = new Map<number, THREE.BufferGeometry>();
+/** The ring round a vessel of this radius (bench units). */
+function activeRingFor(r: number): THREE.BufferGeometry {
+  let g = ringShapes.get(r);
+  if (!g) ringShapes.set(r, (g = softRing(r + 0.07, 0.02, 0.05)));
+  return g;
+}
+
+/** A strip of ribbon as it comes off the reel: a slight curl and twist along its length. */
+function ribbonStrip(len: number, width: number) {
+  return bend(new THREE.BoxGeometry(len, 0.007, width, 18, 1, 1), (v) => {
+    const u = v.x / len;
+    v.y += Math.cos(u * 9) * 0.006 + v.z * Math.sin(u * 5) * 0.12;
+    v.z += Math.sin(u * 4 + 0.6) * 0.012;
+  });
+}
+
+/** A broken chip of stone, r in radius: flat faces, no two alike. */
+function stone(r: number) {
+  return bend(new THREE.IcosahedronGeometry(r, 1), (v) => {
+    const n = Math.sin(v.x * 71 + 1.3) * Math.sin(v.y * 83 + 0.4) * Math.sin(v.z * 67 + 2.1);
+    v.multiplyScalar(0.98 + 0.42 * n);
+    v.y *= 0.82;
+    v.x *= 1.12;
+  });
+}
+
+/** A low, lumpy heap lying in its own x-y plane (z up), as a loose deposit settles. */
+function heap(r: number, h: number) {
+  return bend(new THREE.RingGeometry(0.001, r, 22, 5), (v) => {
+    const d = Math.hypot(v.x, v.y) / r;
+    const a = Math.atan2(v.y, v.x);
+    const k = 1 + 0.16 * Math.sin(a * 3 + 1) + 0.09 * Math.sin(a * 7);
+    v.z = h * (1 - d * d) * (0.7 + 0.3 * Math.sin(v.x * 90) * Math.sin(v.y * 77 + 1));
+    v.x *= k;
+    v.y *= k;
+  });
+}
+
 /** True when the object and all its parents are visible. */
 function shown(o: THREE.Object3D | null): boolean {
   for (; o; o = o.parent) if (!o.visible) return false;
   return true;
 }
 
-function labelTexture(text: string) {
+/** A small printed card: white, a thin rule, words as large as they fit. */
+function labelTexture(text: string, w = 768, h = 288) {
   const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 96;
+  c.width = w;
+  c.height = h;
   const g = c.getContext("2d")!;
-  g.fillStyle = "#fffdf6";
-  g.fillRect(0, 0, 256, 96);
-  g.strokeStyle = "#6b6b6b";
-  g.lineWidth = 4;
-  g.strokeRect(2, 2, 252, 92);
-  g.fillStyle = "#1d1d1f";
-  g.font = "bold 30px system-ui, sans-serif";
+  g.fillStyle = "#fbfaf4";
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = "#8a9299";
+  g.lineWidth = h * 0.014;
+  g.strokeRect(h * 0.05, h * 0.05, w - h * 0.1, h * 0.9);
+  g.fillStyle = "#17222c";
+  g.font = `600 ${Math.round(h * 0.36)}px system-ui, sans-serif`;
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText(text, 128, 50, 236);
+  g.fillText(text, w / 2, h * 0.52, w - h * 0.24);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -355,6 +402,7 @@ export class LabScene {
   /** Heating kit (shown when collected) and where each vessel stands. */
   private hotplate = new THREE.Group();
   private hotplateTop!: THREE.MeshStandardMaterial;
+  private hotplateLamp?: THREE.MeshStandardMaterial;
   private tripod = new THREE.Group();
   private bath = new THREE.Group();
   private placeOf: Record<"beaker" | "flask", Place> = { beaker: "bench", flask: "bench" };
@@ -496,7 +544,6 @@ export class LabScene {
     aim: { ws: string; local: P2 } | { why: string } | null;
   } | null = null;
   private flame = new THREE.Group();
-  private flameLight = new THREE.PointLight("#ffb347", 0, 2.2);
 
   constructor(
     private host: HTMLElement,
@@ -721,8 +768,8 @@ export class LabScene {
     this.root.add(spoutDown);
 
     this.ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.22, 0.27, 40),
-      new THREE.MeshBasicMaterial({ color: "#2f7fe0", transparent: true, opacity: 0.85 }),
+      softRing(0.245, 0.022, 0.04),
+      new THREE.MeshBasicMaterial({ color: "#2f7fe0", vertexColors: true, transparent: true, depthWrite: false, toneMapped: false }),
     );
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.position.y = 0.005;
@@ -778,8 +825,8 @@ export class LabScene {
     g.add(this.liquid);
 
     this.ribbon = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.012, 0.05),
-      new THREE.MeshStandardMaterial({ color: "#b9bcc2", metalness: 0.6, roughness: 0.35 }),
+      ribbonStrip(0.34, 0.05),
+      new THREE.MeshStandardMaterial({ color: "#b9bcc2", metalness: 0.75, roughness: 0.32 }),
     );
     this.ribbon.position.set(-0.08, 0.02, 0.05);
     this.ribbon.rotation.y = 0.4;
@@ -787,8 +834,8 @@ export class LabScene {
     g.add(this.ribbon);
 
     this.copper = new THREE.Mesh(
-      new THREE.CircleGeometry(0.12, 24),
-      new THREE.MeshStandardMaterial({ color: "#9a4f24", roughness: 0.9 }),
+      heap(0.12, 0.022),
+      new THREE.MeshStandardMaterial({ color: "#9a4f24", metalness: 0.25, roughness: 0.75, flatShading: true }),
     );
     this.copper.rotation.x = -Math.PI / 2;
     this.copper.position.set(0.05, 0.012, -0.05);
@@ -796,8 +843,8 @@ export class LabScene {
     g.add(this.copper);
 
     this.chips = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(0.05, 0),
-      new THREE.MeshStandardMaterial({ color: "#f2efe8", roughness: 0.9 }),
+      stone(0.05),
+      new THREE.MeshStandardMaterial({ color: "#f2efe8", roughness: 0.7, flatShading: true }),
       16,
     );
     this.chips.count = 0;
@@ -831,16 +878,19 @@ export class LabScene {
     g.add(this.bubbles);
 
     this.precip = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.012, 6, 4),
+      new THREE.IcosahedronGeometry(0.0125, 0),
       new THREE.MeshStandardMaterial({ color: "#8ec5f0", roughness: 1 }),
       220,
     );
     this.precip.count = 0;
     g.add(this.precip);
+    // Their outline is worked out once, while they are still empty, and then the drawing takes them to be
+    // out of sight for good: chips and precipitate would never show. Always draw them.
+    for (const o of [this.chips, this.precip, this.bubbles, this.naFizz, this.naTrails]) o.frustumCulled = false;
 
     const tag = new THREE.Mesh(
       new THREE.PlaneGeometry(0.42, 0.16),
-      new THREE.MeshBasicMaterial({ map: labelTexture("Beaker 250 mL") }),
+      new THREE.MeshStandardMaterial({ map: labelTexture("Beaker 250 mL"), roughness: 0.6 }),
     );
     tag.position.set(0, 0.004, BEAKER_R + 0.3);
     tag.rotation.x = -Math.PI / 2;
@@ -1267,8 +1317,8 @@ export class LabScene {
     this.root.add(this.rig.group);
     // Green ring under the vessel you are working in
     this.activeRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.5, 0.56, 48),
-      new THREE.MeshBasicMaterial({ color: "#2e9a4a", transparent: true, opacity: 0.7 }),
+      activeRingFor(BEAKER_R),
+      new THREE.MeshBasicMaterial({ color: "#2ea04d", vertexColors: true, transparent: true, depthWrite: false, toneMapped: false }),
     );
     this.activeRing.rotation.x = -Math.PI / 2;
     this.activeRing.position.set(BEAKER_POS.x, 0.004, BEAKER_POS.z);
@@ -1283,10 +1333,11 @@ export class LabScene {
     hp.scale.setScalar(big);
     hp.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (m && "metalness" in m && (o.userData.heatTop || m.metalness === 0.4)) {
+      if (m && (o.userData.heatTop || o.userData.heatLamp)) {
         const own = m.clone();
         (o as THREE.Mesh).material = own;
-        this.hotplateTop = own;
+        if (o.userData.heatTop) this.hotplateTop = own;
+        else this.hotplateLamp = own;
       }
     });
     this.hotplate.add(hp);
@@ -1310,22 +1361,36 @@ export class LabScene {
   }
 
   private buildProbes() {
-    const mk = (body: string, tip: string) => {
+    const mk = (body: string, tip: string, glassBulb: boolean) => {
       const g = new THREE.Group();
-      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.1, 12), new THREE.MeshStandardMaterial({ color: body, roughness: 0.5 }));
-      rod.position.y = 0.55;
-      const end = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), new THREE.MeshStandardMaterial({ color: tip, transparent: true, opacity: 0.8 }));
-      const cable = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 1.1, 0), new THREE.Vector3(0.1, 1.35, -0.2), new THREE.Vector3(0.3, 1.2, -0.9)]), 12, 0.012, 6),
-        new THREE.MeshStandardMaterial({ color: "#222" }),
-      );
-      g.add(rod, end, cable);
+      const shell = plastic(body, 0.42);
+      // Shaft, a collar where it meets the grip, and a strain relief for the lead.
+      g.add(turned([[0.026, 0.045], [0.03, 0.05], [0.03, 0.78], [0.0345, 0.785], [0.035, 0.8], [0.035, 1.06], [0.029, 1.085], [0.017, 1.095], [0.014, 1.15], [0, 1.15]], shell, 18));
+      if (glassBulb) {
+        const bulb = new THREE.MeshStandardMaterial({ color: tip, transparent: true, opacity: 0.55, roughness: 0.04, depthWrite: false });
+        g.add(turned([[0, -0.045], [0.026, -0.036], [0.04, -0.012], [0.042, 0.004], [0.034, 0.028], [0.026, 0.045]], bulb, 18));
+        // the silver wire and reference inside it
+        g.add(turned([[0, -0.012], [0.007, -0.01], [0.007, 0.05]], STEEL, 8));
+        g.add(turned([[0.0305, 0.09], [0.0312, 0.095], [0.0312, 0.12], [0.0305, 0.125]], plastic("#e9edf0", 0.5), 18));
+      } else {
+        // An open cell: two plates behind a slot in the sleeve.
+        g.add(turned([[0.02, -0.045], [0.029, -0.045], [0.03, -0.04], [0.03, 0.05], [0.02, 0.05]], shell, 18));
+        g.add(turned([[0, -0.03], [0.021, -0.03], [0.021, 0.045]], plastic(tip, 0.6), 10));
+        for (const s of [-1, 1]) {
+          const slot = roundedBox(0.024, 0.055, 0.004, HOLE, 0.0018);
+          slot.position.set(0, 0.002, s * 0.0292);
+          g.add(slot);
+        }
+      }
+      const lead = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 1.12, 0), new THREE.Vector3(0.015, 1.24, -0.03), new THREE.Vector3(0.1, 1.35, -0.2), new THREE.Vector3(0.3, 1.2, -0.9)]);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(lead, 24, 0.012, 7), plastic("#1c1f22", 0.6)));
+      fuse(g);
       g.visible = false;
       this.root.add(g);
       return g;
     };
-    this.probes.ph = mk("#2b3a46", "#cfe8ff"); // glass bulb electrode
-    this.probes.cond = mk("#9aa5ae", "#555"); // conductivity cell
+    this.probes.ph = mk("#2b3a46", "#cfe8ff", true); // glass bulb electrode
+    this.probes.cond = mk("#9aa5ae", "#555", false); // conductivity cell
     this.probes.ph.userData.tool = this.probes.cond.userData.tool = "meters";
   }
 
@@ -1418,6 +1483,7 @@ export class LabScene {
     if (!this.hotplateTop) return;
     this.hotplateTop.emissive = new THREE.Color("#ff3b1f");
     this.hotplateTop.emissiveIntensity = level * 0.9;
+    if (this.hotplateLamp) this.hotplateLamp.emissiveIntensity = level > 0 ? 1 : 0;
   }
 
   /** Does the flask stand under the burette jet? */
@@ -1445,7 +1511,8 @@ export class LabScene {
     const at = this.vesselAt(id).pos;
     this.activeRing.position.set(at.x, 0.004, at.z);
     const b = this.extra(id);
-    this.activeRing.scale.setScalar(b ? Math.max(0.16, b.widest / S / BEAKER_R) : id === "beaker" ? 1 : id === "flask" ? 0.42 : 0.16);
+    // Its line is as wide round a test tube as round the beaker, so it is never hard to see.
+    this.activeRing.geometry = activeRingFor(BEAKER_R * (b ? Math.max(0.16, b.widest / S / BEAKER_R) : id === "beaker" ? 1 : id === "flask" ? 0.42 : 0.16));
     // Only needed when there is a choice of vessel
     this.activeRing.visible = [this.rig.flask.visible, this.beaker.visible, this.rack.group.visible, ...this.extrasShown()].filter(Boolean).length > 1;
     if (changed && this.mode === "bench" && !this.benchView) {
@@ -1563,54 +1630,75 @@ export class LabScene {
   private dropping: { m: THREE.Mesh; v: THREE.Vector3; floor: number; spin: number }[] = [];
 
   private buildSolidTools() {
-    const steel = new THREE.MeshStandardMaterial({ color: "#c9ced4", metalness: 0.85, roughness: 0.28 });
-    const handleMat = new THREE.MeshStandardMaterial({ color: "#2b3138", roughness: 0.6 });
-    const tile = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.025, 0.5), new THREE.MeshStandardMaterial({ color: "#f4f6f8", roughness: 0.4 }));
+    const grip = plastic("#2b3138", 0.5);
+    const tile = roundedBox(1.0, 0.025, 0.5, plastic("#f4f6f8", 0.22), 0.009);
     tile.position.copy(TOOL_TILE_POS).setY(0.0125);
-    tile.receiveShadow = true;
     this.root.add(tile);
     this.toolTile = tile;
-    const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.12), new THREE.MeshBasicMaterial({ map: labelTexture("Spatula · Forceps"), transparent: true }));
+    const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.085), new THREE.MeshStandardMaterial({ map: labelTexture("Spatula · Forceps", 1024, 218), roughness: 0.6 }));
     tag.rotation.x = -Math.PI / 2;
-    tag.position.copy(TOOL_TILE_POS).add(new THREE.Vector3(0, 0.027, 0.2));
+    tag.position.copy(TOOL_TILE_POS).add(new THREE.Vector3(0.265, 0.0262, 0.2));
     this.root.add(tag);
     this.toolTag = tag;
 
-    // Spatula: a flat steel blade with a shallow scoop at the tip (the origin) and a dark handle.
+    // Spatula: a pressed steel blade with a shallow scoop at the tip (the origin) and a dark handle.
     const spatula = new THREE.Group();
     const roll = new THREE.Group();
-    const scoop = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), steel);
+    const scoop = new THREE.Mesh(new THREE.SphereGeometry(0.06, 20, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), SHEET);
     scoop.scale.set(1.15, 0.35, 0.8);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.012, 0.05), steel);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.0028, 5, 24).rotateX(Math.PI / 2), STEEL);
+    lip.scale.set(1.15, 1, 0.8);
+    // The blade narrows from the scoop to a round shank.
+    const blade = new THREE.Mesh(
+      bend(new THREE.BoxGeometry(0.46, 0.012, 0.05, 10, 1, 2), (v) => {
+        const u = v.x / 0.46 + 0.5;
+        v.z *= 1 - 0.55 * Math.sin(Math.min(1, u * 1.15) * Math.PI * 0.5);
+        v.y *= 0.7 + 0.8 * u;
+      }),
+      SATIN,
+    );
     blade.position.x = 0.28;
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.34, 12), handleMat);
-    handle.rotation.z = Math.PI / 2;
+    const handle = turned([[0, -0.17], [0.014, -0.17], [0.0225, -0.158], [0.0255, -0.1], [0.022, 0], [0.025, 0.12], [0.022, 0.158], [0.013, 0.17], [0, 0.171]], grip, 16);
+    handle.rotation.z = -Math.PI / 2;
     handle.position.x = 0.66;
-    const mound = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1 }));
+    const ferrule = turned([[0.0115, 0], [0.017, 0.002], [0.0185, 0.03], [0.0185, 0.034]], CHROME, 14);
+    ferrule.rotation.z = -Math.PI / 2;
+    ferrule.position.x = 0.465;
+    const mound = new THREE.Mesh(new THREE.SphereGeometry(0.05, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1 }));
+    bend(mound.geometry, (v) => v.multiplyScalar(1 + 0.09 * Math.sin(v.x * 120) * Math.sin(v.z * 140 + 1)));
     mound.scale.set(1.1, 0.55, 0.75);
     mound.position.y = -0.004;
     mound.visible = false;
-    roll.add(scoop, blade, handle, mound);
+    roll.add(scoop, lip, blade, handle, ferrule, live(mound));
+    fuse(roll);
     spatula.add(roll);
     spatula.userData.info = "spatula";
 
     // Forceps: two springy steel prongs joined at the back, tips at the origin.
     const forceps = new THREE.Group();
-    const prong = () => {
+    const prong = (side: 1 | -1) => {
       const g = new THREE.Group();
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.016, 0.018), steel);
+      // Bows outwards in the middle, and tapers to a fine tip.
+      const bow = (x: number) => side * 0.017 * Math.sin(Math.min(1, x / 0.6) * Math.PI);
+      const arm = new THREE.Mesh(
+        bend(new THREE.BoxGeometry(0.62, 0.016, 0.018, 16, 1, 1), (v) => {
+          const x = v.x + 0.31;
+          const u = x / 0.62;
+          v.y *= 0.5 + 2.1 * Math.sin(Math.min(1, u * 1.1 + 0.05) * Math.PI * 0.62);
+          v.z = v.z * (0.32 + 0.3 * u) + bow(x);
+        }),
+        SATIN,
+      );
       arm.position.x = 0.31;
-      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 0.024), new THREE.MeshStandardMaterial({ color: "#aeb4ba", metalness: 0.6, roughness: 0.55 }));
-      grip.position.x = 0.38;
-      g.add(arm, grip);
+      g.add(arm);
       return g;
     };
-    const p1 = prong();
-    const p2 = prong();
-    const joint = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.07), steel);
-    joint.position.x = 0.62;
-    const chip = new THREE.Mesh(new THREE.DodecahedronGeometry(0.045, 0), new THREE.MeshStandardMaterial({ color: "#f2efe8", roughness: 0.9 }));
-    const ribbon = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.006, 0.035), new THREE.MeshStandardMaterial({ color: "#b9bcc2", metalness: 0.7, roughness: 0.35 }));
+    const p1 = prong(1);
+    const p2 = prong(-1);
+    const joint = roundedBox(0.06, 0.03, 0.026, SATIN, 0.006);
+    joint.position.x = 0.615;
+    const chip = new THREE.Mesh(stone(0.045), new THREE.MeshStandardMaterial({ color: "#f2efe8", roughness: 0.75, flatShading: true }));
+    const ribbon = new THREE.Mesh(ribbonStrip(0.16, 0.035), new THREE.MeshStandardMaterial({ color: "#b9bcc2", metalness: 0.75, roughness: 0.32 }));
     ribbon.rotation.y = Math.PI / 2;
     chip.visible = ribbon.visible = false;
     forceps.add(p1, p2, joint, chip, ribbon);
@@ -1633,9 +1721,10 @@ export class LabScene {
     this.buildMarker();
     this.buildWasteCan();
 
-    this.grains = new THREE.InstancedMesh(new THREE.SphereGeometry(0.011, 5, 4), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1 }), 60);
+    this.grains = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.0115, 0), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1 }), 60);
     this.grains.count = 60;
     for (let i = 0; i < 60; i++) this.grainState.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), floor: 0 });
+    this.grains.frustumCulled = false; // (see buildBeaker)
     this.root.add(this.grains);
     this.hideGrains();
   }
@@ -1781,6 +1870,7 @@ export class LabScene {
       this.grains.setMatrixAt(i, this.dummy.matrix);
     });
     if (any) this.grains.instanceMatrix.needsUpdate = true;
+    this.grains.visible = any;
     for (const d of [...this.dropping]) {
       d.v.y -= 6 * dt;
       d.m.position.addScaledVector(d.v, dt);
@@ -1810,22 +1900,20 @@ export class LabScene {
     moved: boolean; target: VesselId | null; inFlame: boolean; flameT: number; depth: number;
     shakeT: number; lastX: number; lastY: number; lastMs: number; done: number;
   } | null = null;
-  private popBurst?: { m: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>; t: number };
+  private popBurst?: { m: THREE.Sprite; t: number };
 
   private buildSplints() {
-    const wood = new THREE.MeshStandardMaterial({ color: "#d9b77e", roughness: 0.85 });
     // A small pot of splints at the right of the tile.
     const pot = new THREE.Group();
-    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.2, 20, 1, true), new THREE.MeshStandardMaterial({ color: "#e8eef2", roughness: 0.3, side: THREE.DoubleSide }));
-    cup.position.y = 0.1;
-    pot.add(cup);
+    pot.add(turned([[0, 0.004], [0.06, 0.004], [0.062, 0], [0.066, 0.004], [0.0755, 0.188], [0.0775, 0.192], [0.0775, 0.197], [0.075, 0.2], [0.071, 0.197], [0.062, 0.012], [0, 0.01]], plastic("#e8eef2", 0.28), 22));
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2;
-      const stick = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.36, 0.014), wood);
+      const stick = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.36 - (i % 3) * 0.012, 0.0095), wood());
       stick.position.set(Math.cos(a) * 0.035, 0.2, Math.sin(a) * 0.035);
-      stick.rotation.set(Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12);
+      stick.rotation.set(Math.sin(a) * 0.12, a * 1.7, -Math.cos(a) * 0.12);
       pot.add(stick);
     }
+    fuse(pot);
     pot.position.copy(TOOL_TILE_POS).add(new THREE.Vector3(0.38, 0.025, -0.05));
     pot.traverse((o) => {
       o.castShadow = true;
@@ -1837,19 +1925,24 @@ export class LabScene {
 
     // The splint in your hand: tip at the origin, the stick running back along +x.
     const g = new THREE.Group();
-    const stick = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.016, 0.016), wood);
+    const stick = roundedBox(0.019, 0.62, 0.011, wood(), 0.002);
+    stick.rotation.z = Math.PI / 2;
     stick.position.x = 0.31;
-    const char = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.018, 0.018), new THREE.MeshStandardMaterial({ color: "#2a1d14", roughness: 1 }));
-    char.position.x = 0.03;
+    // Burnt end: black, thinner at the tip, with a brown edge.
+    const char = new THREE.Mesh(
+      bend(new THREE.BoxGeometry(0.075, 0.021, 0.013, 6, 1, 1), (v) => {
+        const u = v.x / 0.075 + 0.5;
+        v.y *= 0.62 + 0.4 * u + 0.05 * Math.sin(u * 17);
+        v.z *= 0.7 + 0.32 * u;
+      }),
+      new THREE.MeshStandardMaterial({ color: "#1d1511", roughness: 1 }),
+    );
+    char.position.x = 0.034;
     char.visible = false;
     const ember = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8), new THREE.MeshBasicMaterial({ color: "#ff5a1f" }));
     ember.visible = false;
     const flame = new THREE.Group();
-    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.16, 14, 1, true), new THREE.MeshBasicMaterial({ color: "#ffb02e", transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    outer.position.y = 0.07;
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.08, 12, 1, true), new THREE.MeshBasicMaterial({ color: "#fff1b0", transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    inner.position.y = 0.04;
-    flame.add(outer, inner);
+    flame.add(makeFlame("wood", 0.04, 0.17));
     flame.visible = false;
     g.add(stick, char, ember, flame);
     g.visible = false;
@@ -2007,7 +2100,7 @@ export class LabScene {
 
   private startPop(at: THREE.Vector3) {
     if (!this.popBurst) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), new THREE.MeshBasicMaterial({ color: "#ffd27a", transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const m = makePop();
       this.root.add(m);
       this.popBurst = { m, t: 1 };
     }
@@ -2050,7 +2143,7 @@ export class LabScene {
     if (p && p.t < 1) {
       p.t += dt / 0.3;
       p.m.visible = p.t < 1;
-      p.m.scale.setScalar(0.6 + p.t * 2.4);
+      p.m.scale.setScalar(0.16 + Math.sqrt(p.t) * 0.55);
       p.m.material.opacity = 0.9 * (1 - p.t);
     } else if (p) p.m.visible = false;
   }
@@ -2062,20 +2155,30 @@ export class LabScene {
 
   private buildWasteCan() {
     const g = new THREE.Group();
-    const hdpe = new THREE.MeshStandardMaterial({ color: "#eef1ea", roughness: 0.65 });
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.22, 0.56, 24), hdpe);
-    body.position.y = 0.28;
-    const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.21, 0.08, 24), hdpe);
-    shoulder.position.y = 0.6;
-    const funnel = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.03, 0.17, 24, 1, true),
-      new THREE.MeshStandardMaterial({ color: "#1d2329", roughness: 0.5, side: THREE.DoubleSide }),
-    );
-    funnel.position.y = 0.72;
+    const hdpe = plastic("#eceee6", 0.5);
+    // A blow-moulded drum: rolled foot, two hoops, a rounded shoulder and a threaded neck.
+    g.add(turned([[0, 0.012], [0.19, 0.012], [0.2, 0], [0.214, 0.004], [0.22, 0.02], [0.219, 0.15], [0.2235, 0.158], [0.2235, 0.172], [0.219, 0.18], [0.215, 0.43], [0.2195, 0.438], [0.2195, 0.452], [0.215, 0.46], [0.212, 0.54], [0.2, 0.578], [0.17, 0.606], [0.1, 0.63], [0.084, 0.637], [0.08, 0.645]], hdpe, 24));
+    // screw collar that the funnel sits in
+    const collar = new THREE.CylinderGeometry(0.092, 0.092, 0.045, 40, 1, true);
+    bend(collar, (v) => {
+      if (Math.round((Math.atan2(v.z, v.x) / Math.PI) * 20) % 2) v.multiply(new THREE.Vector3(0.95, 1, 0.95));
+    });
+    const ring = new THREE.Mesh(collar, plastic("#c0392b", 0.45));
+    ring.position.y = 0.655;
+    g.add(ring, turned([[0.092, 0.677], [0.086, 0.683], [0.04, 0.685]], plastic("#c0392b", 0.45), 20));
+    // black funnel with a rolled lip, dark inside
+    g.add(turned([[0.024, 0.66], [0.034, 0.688], [0.15, 0.792], [0.158, 0.8], [0.163, 0.803], [0.163, 0.807], [0.157, 0.808], [0.146, 0.798], [0.03, 0.694], [0.024, 0.68], [0, 0.68]], plastic("#22282e", 0.42), 22));
+    // moulded carrying handle on each side of the shoulder
+    for (const s of [-1, 1]) {
+      const arc = new THREE.CatmullRomCurve3([new THREE.Vector3(s * 0.2, 0.572, -0.05), new THREE.Vector3(s * 0.205, 0.61, -0.04), new THREE.Vector3(s * 0.205, 0.61, 0.04), new THREE.Vector3(s * 0.2, 0.572, 0.05)]);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(arc, 7, 0.012, 6), hdpe));
+    }
+    fuse(g);
     const c = document.createElement("canvas");
-    c.width = 512;
-    c.height = 256;
+    c.width = 1024;
+    c.height = 512;
     const x = c.getContext("2d")!;
+    x.scale(2, 2);
     x.fillStyle = "#ffd84a";
     x.fillRect(0, 0, 512, 256);
     x.strokeStyle = "#1d1d1d";
@@ -2083,16 +2186,17 @@ export class LabScene {
     x.strokeRect(10, 10, 492, 236);
     x.fillStyle = "#1d1d1d";
     x.textAlign = "center";
-    x.font = "bold 62px system-ui, sans-serif";
-    x.fillText("LIQUID", 256, 90);
-    x.fillText("CHEMICAL WASTE", 256, 160);
-    x.font = "bold 30px system-ui, sans-serif";
-    x.fillText("No sink disposal of these", 256, 215);
+    x.font = "bold 46px system-ui, sans-serif";
+    x.fillText("LIQUID", 256, 94);
+    x.fillText("CHEMICAL WASTE", 256, 150);
+    x.font = "bold 23px system-ui, sans-serif";
+    x.fillText("No sink disposal of these", 256, 197);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const label = new THREE.Mesh(new THREE.CylinderGeometry(0.2205, 0.2205, 0.2, 32, 1, true, -Math.PI / 2.2, Math.PI / 1.1), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+    tex.anisotropy = 8;
+    const label = new THREE.Mesh(new THREE.CylinderGeometry(0.2215, 0.2215, 0.2, 32, 1, true, -Math.PI / 2.2, Math.PI / 1.1), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
     label.position.y = 0.3; // the arc is centred on +z: the label faces the learner
-    g.add(body, shoulder, funnel, label);
+    g.add(label);
     g.position.copy(WASTE_POS);
     g.traverse((o) => {
       o.castShadow = true;
@@ -2131,17 +2235,17 @@ export class LabScene {
 
   private buildMarker() {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.3, 14), new THREE.MeshStandardMaterial({ color: "#20242a", roughness: 0.45 }));
-    body.rotation.z = Math.PI / 2;
-    body.position.x = 0.2;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0265, 0.0265, 0.05, 14), new THREE.MeshStandardMaterial({ color: "#e9edf0", roughness: 0.5 }));
-    band.rotation.z = Math.PI / 2;
-    band.position.x = 0.2;
-    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.008, 0.05, 12), new THREE.MeshStandardMaterial({ color: "#20242a" }));
-    cone.rotation.z = -Math.PI / 2;
-    cone.position.x = 0.03;
-    const nib = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), new THREE.MeshStandardMaterial({ color: "#050505" }));
-    g.add(body, band, cone, nib);
+    const black = plastic("#20242a", 0.38);
+    const along = (m: THREE.Mesh) => {
+      m.rotation.z = -Math.PI / 2; // turned upright, laid along +x
+      g.add(m);
+    };
+    along(turned([[0.0085, 0.006], [0.0115, 0.03], [0.018, 0.045], [0.0205, 0.05], [0.0205, 0.066], [0.026, 0.07], [0.0265, 0.16]], black, 18));
+    along(turned([[0.0268, 0.16], [0.0268, 0.29]], plastic("#e9edf0", 0.45), 18));
+    along(turned([[0.0265, 0.29], [0.026, 0.335], [0.0225, 0.348], [0, 0.35]], black, 18));
+    along(turned([[0.0269, 0.166], [0.0269, 0.176]], plastic("#2c6fbf", 0.45), 18));
+    along(turned([[0, -0.007], [0.004, -0.005], [0.006, 0.006]], HOLE, 10));
+    fuse(g);
     g.traverse((o) => {
       o.castShadow = true;
       o.userData.info = "marker";
@@ -2275,6 +2379,7 @@ export class LabScene {
     for (let i = 0; i < 70; i++) this.naTrails.setMatrixAt(i, this.dummy.matrix);
     this.naFizz.instanceMatrix.needsUpdate = true;
     this.naTrails.instanceMatrix.needsUpdate = true;
+    this.naFizz.visible = this.naTrails.visible = false; // nothing to draw until there is sodium
   }
 
   /**
@@ -2292,6 +2397,7 @@ export class LabScene {
       if (wasOn) this.hideNaExtras();
       return;
     }
+    this.naFizz.visible = this.naTrails.visible = true;
     const s = Math.max(0.3, Math.cbrt(na / 0.0022)); // the ball shrinks with what is left
     this.naBall.scale.set(s, s * 0.85, s);
     this.naTurn -= dt;
@@ -3852,8 +3958,9 @@ export class LabScene {
   private buildSpot() {
     const sign = (text: string, color: string) => {
       const c = document.createElement("canvas");
-      c.width = c.height = 64;
+      c.width = c.height = 128;
       const g = c.getContext("2d")!;
+      g.scale(2, 2);
       g.fillStyle = color;
       g.beginPath();
       g.arc(32, 32, 30, 0, Math.PI * 2);
@@ -3865,12 +3972,13 @@ export class LabScene {
       g.fillText(text, 32, 35);
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
       return tex;
     };
     const tick = sign("✓", "#2f7fe0");
     const cross = sign("✕", "#e08a00");
     const flat = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false } as const;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.9, side: THREE.DoubleSide }));
+    const ring = new THREE.Mesh(softRing(0.96, 0.045, 0.09), new THREE.MeshBasicMaterial({ ...flat, vertexColors: true, side: THREE.DoubleSide }));
     const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), new THREE.MeshBasicMaterial({ ...flat, map: tick }));
     ring.rotation.x = mark.rotation.x = -Math.PI / 2;
     ring.renderOrder = mark.renderOrder = 9;
@@ -4483,33 +4591,27 @@ export class LabScene {
 
   /** Bunsen burner beside the beaker. Tap it to light or turn it off. */
   private buildBurner() {
-    const metal = new THREE.MeshStandardMaterial({ color: "#9aa3ab", metalness: 0.7, roughness: 0.35 });
-    const dark = new THREE.MeshStandardMaterial({ color: "#2b2f33", roughness: 0.6 });
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.05, 28), dark);
-    base.position.y = 0.025;
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.52, 20), metal);
-    barrel.position.y = 0.31;
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.07, 20), metal);
-    collar.position.y = 0.13;
-    const inlet = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 12), metal);
-    inlet.rotation.z = Math.PI / 2;
-    inlet.position.set(0.11, 0.09, 0);
-    const hose = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.2, 0.09, 0), new THREE.Vector3(0.45, 0.03, -0.1), new THREE.Vector3(0.7, 0.03, -0.5),
-      ]), 20, 0.022, 10),
-      new THREE.MeshStandardMaterial({ color: "#c0392b", roughness: 0.8 }),
-    );
-    // Flame: pale blue inner cone inside a fainter outer cone (roaring blue flame, air hole open).
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 16, 1, true), new THREE.MeshBasicMaterial({ color: "#3d7bff", transparent: true, opacity: 0.85, depthWrite: false }));
-    inner.position.y = 0.06;
-    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.26, 16, 1, true), new THREE.MeshBasicMaterial({ color: "#8fb8ff", transparent: true, opacity: 0.35, depthWrite: false }));
-    outer.position.y = 0.13;
-    this.flame.add(inner, outer);
+    const body = bunsenBody(0.2 * S, 0.57 * S, 0.045 * S);
+    body.scale.setScalar(1 / S); // built in metres
+    const path = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.15, 0.09, 0), new THREE.Vector3(0.24, 0.088, 0), new THREE.Vector3(0.45, 0.03, -0.1), new THREE.Vector3(0.62, 0.028, -0.32), new THREE.Vector3(0.68, 0.028, -0.47),
+    ]);
+    const hose = ribbedHose(path, 0.0235, 60, plastic("#a8332a", 0.7), 6);
+    // The far end is pushed onto a brass gas connector.
+    const end = new THREE.Group();
+    end.add(turned([[0.0145, 0], [0.0145, 0.03], [0.019, 0.034], [0.0145, 0.05], [0.0145, 0.062]], BRASS, 12));
+    const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.03, 6), BRASS);
+    nut.position.y = 0.045;
+    end.add(nut);
+    end.position.set(0.677, 0.028, -0.463);
+    end.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), path.getTangentAt(1));
+    // Roaring blue flame, air hole open.
+    this.flame.add(makeFlame("burner", 0.05, 0.26));
+    this.burner.add(body, hose, end);
+    fuse(this.burner);
     this.flame.position.y = 0.57;
     this.flame.visible = false;
-    this.flameLight.position.y = 0.75;
-    this.burner.add(base, barrel, collar, inlet, hose, this.flame, this.flameLight);
+    this.burner.add(this.flame);
     this.burner.position.set(1.2, 0, 0.55);
     this.burner.userData.isBurner = true;
     this.root.add(this.burner);
@@ -4553,7 +4655,6 @@ export class LabScene {
 
   setBurner(on: boolean) {
     this.flame.visible = on;
-    this.flameLight.intensity = on ? 0.6 : 0;
   }
 
   /** Swap the stand-in for the real bottle model once it has loaded. */
@@ -5335,15 +5436,16 @@ export class LabScene {
       const H = 0.07;
       const t = 0.035;
       for (const [w, d, x, z, m] of [
-        [W, t, 0, -D / 2, pp],
-        [W, t, 0, D / 2, teal],
+        [W + t, t, 0, -D / 2, pp],
+        [W + t, t, 0, D / 2, teal],
         [t, D, -W / 2, 0, pp],
         [t, D, W / 2, 0, pp],
       ] as const) {
-        const b = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), m);
+        const b = roundedBox(w, H, d, m, 0.013, 2);
         b.position.set(x, H / 2, z);
         rim.add(b);
       }
+      fuse(rim);
       rim.userData.handKit = "caddy";
       const stand = new THREE.Mesh(new THREE.BoxGeometry(1, 0.025, 1), pp);
       stand.userData.handKit = "cylinder-stand";
@@ -5382,7 +5484,7 @@ export class LabScene {
     this.scene.add(mark);
     this.activeMark = mark;
     // Where a carried piece of equipment would be set down.
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40), new THREE.MeshBasicMaterial({ color: "#2a9d8f", transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    const ring = new THREE.Mesh(softRing(0.95, 0.05, 0.1), new THREE.MeshBasicMaterial({ color: "#2a9d8f", vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
     ring.rotation.x = -Math.PI / 2;
     ring.renderOrder = 3;
     ring.visible = false;
@@ -5459,7 +5561,7 @@ export class LabScene {
     this.tilePos = this.rootOf(ws.layout.spots.toolTile, 0, ws.id);
     this.toolTile.position.copy(this.tilePos).setY(0.0125);
     this.toolTile.rotation.y = ws.yaw;
-    this.toolTag.position.copy(this.tilePos).add(this.handOff(0, 0.027, 0.2));
+    this.toolTag.position.copy(this.tilePos).add(this.handOff(0.265, 0.0262, 0.2));
     this.toolTag.rotation.set(-Math.PI / 2, 0, ws.yaw);
     this.splintPot.position.copy(this.tilePos).add(this.handOff(0.38, 0.025, -0.05));
     this.restTool("spatula");
