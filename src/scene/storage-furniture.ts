@@ -10,8 +10,9 @@
  */
 import * as THREE from "three";
 import { Batch } from "./architecture";
-import { BENCH_SCALE, BENCH_TOP } from "./layout";
+import { BACK_WALL_FACE, BENCH_SCALE, BENCH_TOP, DESKS, ISLANDS, MY_BENCH, PERIMETER } from "./layout";
 import { storageLayout } from "./storage";
+import { Shade } from "./surfaces";
 import { buildWorkstations, localToWorld, type Rect, type WorkstationDef } from "./workstations";
 
 type K = "tray" | "trayGrey" | "rim" | "teal";
@@ -66,6 +67,47 @@ function cornerMarks(b: Batch<K>, ws: WorkstationDef, r: Rect) {
     }
 }
 
+/** Baked shade round the fixed furniture: on the floor, under the worktops' edges and against the spines. */
+function furnitureShade(): THREE.Mesh {
+  const s = new Shade();
+  const F = 0.002; // just off the floor
+  const T = BENCH_TOP + 0.0016;
+  for (const isl of ISLANDS) {
+    const x0 = isl.cx - isl.w / 2 + 0.03;
+    const x1 = isl.cx + isl.w / 2 - 0.03;
+    const half = isl.d / 2 - 0.025; // the cabinet fronts
+    const z0 = isl.cz - half + 0.06;
+    const z1 = isl.cz + half - 0.06;
+    s.flat([x0, F, z0], [x1 - x0, 0, 0], [0, 0, z1 - z0], 0.5);
+    s.around(x0, x1, z0, z1, F, 0.42, 0.5);
+    for (const e of [1, -1]) {
+      s.strip([x0, BENCH_TOP - 0.032, isl.cz + e * (half + 0.0015)], [x1 - x0, 0, 0], [0, -0.055, 0], 0.4);
+      // The service spine runs from the inner end, 2.2 m of the island's length.
+      const inner = isl.cx >= 0 ? isl.cx - isl.w / 2 + 0.05 : isl.cx + isl.w / 2 - 2.2;
+      s.strip([inner, T, isl.cz + e * 0.056], [2.15, 0, 0], [0, 0, e * 0.2], 0.5, 0.05);
+      const end = isl.cx + e * (isl.w / 2 - 0.0055);
+      s.strip([end, BENCH_TOP - 0.032, isl.cz - half], [0, 0, 2 * half], [0, -0.055, 0], 0.4);
+    }
+  }
+  // The back run: your bench, then the side bench and on past the fume cupboards to the corner.
+  const front = -5.125;
+  const left = MY_BENCH.cx - MY_BENCH.w / 2 - 0.02;
+  s.strip([left, F, front - 0.06], [8 - left, 0, 0], [0, 0, 0.5], 0.5);
+  s.strip([left, F, BACK_WALL_FACE], [0, 0, front - BACK_WALL_FACE], [-0.35, 0, 0], 0.4);
+  for (const p of PERIMETER) {
+    if (p.id === "west-washup") {
+      s.strip([p.x1 - 0.085, F, p.z0], [0, 0, p.z1 - p.z0], [0.5, 0, 0], 0.5);
+      s.strip([p.x1 - 0.0235, BENCH_TOP - 0.032, p.z0], [0, 0, p.z1 - p.z0], [0, -0.055, 0], 0.4);
+      s.strip([p.x0 + 0.015, T, p.z0], [0, 0, p.z1 - p.z0], [0.14, 0, 0], 0.45);
+    } else {
+      s.strip([p.x0, T, p.z0 + 0.015], [p.x1 - p.x0, 0, 0], [0, 0, 0.16], 0.45);
+      s.strip([p.x0, BENCH_TOP - 0.032, front + 0.0015], [p.x1 - p.x0, 0, 0], [0, -0.055, 0], 0.4);
+    }
+  }
+  for (const d of DESKS) for (const e of [1, -1]) s.strip([d.cx - d.w / 2, F, d.cz], [d.w, 0, 0], [0, 0, e * (d.d / 2 + 0.1)], 0.3, 0.1);
+  return s.mesh("storage:shade");
+}
+
 export function buildStorageFurniture(): THREE.Group {
   const g = new THREE.Group();
   g.name = "storage-furniture";
@@ -99,5 +141,6 @@ export function buildStorageFurniture(): THREE.Group {
     g,
     "storage",
   );
+  g.add(furnitureShade());
   return g;
 }

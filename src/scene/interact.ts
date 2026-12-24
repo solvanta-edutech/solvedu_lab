@@ -49,6 +49,9 @@ export class InteractOverlay {
   private glints: HTMLDivElement[] = [];
   private shownId = "";
   private liveEl: HTMLElement | null = null;
+  /** The prompt's size, measured once for each thing it says (measuring makes the browser lay the page out). */
+  private size: [number, number] | null = null;
+  private at = "";
   focus: Focus | null = null;
 
   constructor(host: HTMLElement) {
@@ -98,10 +101,15 @@ export class InteractOverlay {
     this.focus = f;
     this.reticle.classList.toggle("hot", !!f);
     const id = f ? `${f.id}|${f.verb}|${f.name}|${f.alt ?? ""}|${f.key ?? ""}` : "";
-    if (f?.live !== undefined && this.liveEl && id === this.shownId) this.liveEl.textContent = f.live;
+    if (f?.live !== undefined && this.liveEl && id === this.shownId && this.liveEl.textContent !== f.live) {
+      this.liveEl.textContent = f.live;
+      this.size = null;
+    }
     if (id === this.shownId) return;
     const pop = f?.id !== this.shownId.split("|")[0];
     this.shownId = id;
+    this.size = null;
+    this.at = "";
     this.liveEl = null;
     if (!f) {
       this.brackets.hidden = this.prompt.hidden = this.actBtn.hidden = this.altBtn.hidden = true;
@@ -143,6 +151,7 @@ export class InteractOverlay {
     }
     if (behind === 8) {
       this.brackets.hidden = this.prompt.hidden = true;
+      this.at = "";
       return;
     }
     // Keep a sensible size: tiny objects still get a visible frame; huge ones are clipped to the view.
@@ -150,20 +159,23 @@ export class InteractOverlay {
     l = Math.max(4, l - pad); t = Math.max(4, t - pad); r = Math.min(w - 4, r + pad); b = Math.min(h - 4, b + pad);
     if (r - l < 28) { const c = (l + r) / 2; l = c - 14; r = c + 14; }
     if (b - t < 28) { const c = (t + b) / 2; t = c - 14; b = c + 14; }
+    const at = `${l.toFixed(1)},${t.toFixed(1)},${r.toFixed(1)},${b.toFixed(1)},${w},${h}`;
+    if (at === this.at && this.size) return; // nothing has moved
+    this.at = at;
     const s = this.brackets.style;
     s.transform = `translate(${l}px, ${t}px)`;
     s.width = `${r - l}px`;
     s.height = `${b - t}px`;
     this.brackets.hidden = false;
     // Prompt to the right of the frame, or to the left if there is no room.
-    const pw = this.prompt.offsetWidth || 180;
-    const ph = this.prompt.offsetHeight || 60;
+    this.prompt.hidden = false;
+    this.size ??= [this.prompt.offsetWidth || 180, this.prompt.offsetHeight || 60];
+    const [pw, ph] = this.size;
     let px = r + 12;
     if (px + pw > w - 8) px = l - 12 - pw;
     if (px < 8) px = Math.min(w - pw - 8, Math.max(8, (l + r) / 2 - pw / 2));
     const py = Math.min(h - ph - 90, Math.max(8, (t + b) / 2 - ph / 2));
     this.prompt.style.transform = `translate(${px}px, ${py}px)`;
-    this.prompt.hidden = false;
   }
 
   /** Soft glints on usable things nearby (walking mode), like item glints in action games. */

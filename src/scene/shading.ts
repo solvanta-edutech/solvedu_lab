@@ -12,7 +12,7 @@
  */
 import * as THREE from "three";
 
-type Chunk = "common" | "colorspace_pars_fragment" | "lights_fragment_maps" | "lights_fragment_begin" | "shadowmap_pars_fragment" | "cube_uv_reflection_fragment" | "envmap_physical_pars_fragment";
+type Chunk = "normal_pars_vertex" | "normal_vertex" | "common" | "colorspace_pars_fragment" | "lights_fragment_maps" | "lights_fragment_begin" | "shadowmap_pars_fragment" | "cube_uv_reflection_fragment" | "envmap_physical_pars_fragment";
 
 function patch(chunk: Chunk, from: string, to: string) {
   const src = THREE.ShaderChunk[chunk];
@@ -40,6 +40,11 @@ const PEAK = "( 1.6 + 0.18 * level * level )";
 const ROUGH = 0.21;
 /** From this roughness on, a surface that is not metal reflects nothing that has a shape. */
 const MATT = 0.7;
+/** The sharp map, for glass and polished metal: each half size (a mip level) is one blur level further on, from 8 down. */
+const SHARP = 512;
+const SHARP_PEAK = 9.5;
+
+const num = (x: number) => x.toFixed(6);
 
 /** Draws one blurred map: `level` of the environment, folded. Edge cells sit on the edge itself, so blending never crosses it. */
 function folder(env: THREE.Texture) {
@@ -47,19 +52,24 @@ function folder(env: THREE.Texture) {
   const max = Math.log2(h) - 2;
   return new THREE.ShaderMaterial({
     defines: { ENVMAP_TYPE_CUBE_UV: "", CUBEUV_TEXEL_WIDTH: 1 / (3 * Math.max(2 ** max, 7 * 16)), CUBEUV_TEXEL_HEIGHT: 1 / h, CUBEUV_MAX_MIP: `${max}.0` },
-    uniforms: { map: { value: env }, level: { value: 0 } },
+    uniforms: { map: { value: env }, level: { value: 0 }, side: { value: 0 } },
     vertexShader: "void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }",
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
       uniform float level;
+      uniform float side; // of a level of the sharp map (0: this is one of the blurred maps)
       #include <cube_uv_reflection_fragment>
       void main() {
-        vec2 p = ( gl_FragCoord.xy - 0.5 ) / ${FOLD - 1}.0 * 2.0 - 1.0;
+        vec2 p = side > 0.0 ? ( gl_FragCoord.xy / side - 0.5 ) * ${num((2 * SHARP) / (SHARP - 1))} : ( gl_FragCoord.xy - 0.5 ) / ${FOLD - 1}.0 * 2.0 - 1.0;
         vec3 n = vec3( p.x, 1.0 - abs( p.x ) - abs( p.y ), p.y );
         float t = max( - n.y, 0.0 );
         n.x += n.x >= 0.0 ? - t : t;
         n.z += n.z >= 0.0 ? - t : t;
         n = normalize( n );
+        if ( side > 0.0 ) {
+          gl_FragColor = vec4( sqrt( bilinearCubeUV( map, n, level ) / ${num(SHARP_PEAK)} ), 1.0 );
+          return;
+        }
         vec3 c = mix( bilinearCubeUV( map, n, floor( level ) - 2.0 ), bilinearCubeUV( map, n, floor( level ) - 1.0 ), fract( level ) ) / ${PEAK};
         gl_FragColor = vec4( level > 0.0 ? sqrt( c ) : c, 1.0 );
       }`,
@@ -68,7 +78,17 @@ function folder(env: THREE.Texture) {
   });
 }
 
-const num = (x: number) => x.toFixed(6);
+
+/** Where a direction (of any length) is on a blurred map. */
+const FOLDED = `uniform mediump sampler2DArray labBlur[ 1 ];
+
+	vec2 labFold( const in vec3 dir ) {
+		vec3 n = dir / ( abs( dir.x ) + abs( dir.y ) + abs( dir.z ) );
+		vec2 p = n.xz - ( step( 0.0, n.xz ) * 2.0 - 1.0 ) * min( n.y, 0.0 );
+		return p * ${num((0.5 * (FOLD - 1)) / FOLD)} + 0.5;
+	}`;
+/** The light from all round changes so gently that the corners of a mesh are enough, where each has one normal and one side. */
+const BY_CORNER = "defined( LAB_ROUGH ) && ! defined( FLAT_SHADED ) && ! defined( DOUBLE_SIDED ) && ! defined( FLIP_SIDED ) && ! defined( USE_NORMALMAP )";
 
 /** Make the blurred maps and tell the shaders to use them. Call once, before anything lit is drawn. */
 export function leanReflections(renderer: THREE.WebGLRenderer, env: THREE.Texture) {
@@ -86,24 +106,28 @@ export function leanReflections(renderer: THREE.WebGLRenderer, env: THREE.Textur
     renderer.setRenderTarget(stack, i);
     renderer.render(quad, cam);
   }
+  const sharp = new THREE.WebGLRenderTarget(SHARP, SHARP, { ...opts, minFilter: THREE.LinearMipmapLinearFilter });
+  const sizes = Array.from({ length: Math.log2(SHARP) + 1 }, (_, i) => SHARP >> i);
+  // (three.js takes the number of levels to make from this list; they are drawn, not sent)
+  sharp.texture.mipmaps = sizes.map((n) => ({ width: n, height: n })) as unknown as THREE.Texture["mipmaps"];
+  sizes.forEach((n, i) => {
+    mat.uniforms.level.value = Math.max(8 - i, -2);
+    mat.uniforms.side.value = n;
+    sharp.viewport.set(0, 0, n, n);
+    renderer.setRenderTarget(sharp, 0, i);
+    renderer.render(quad, cam);
+  });
   renderer.setRenderTarget(before);
   mat.dispose();
   quad.geometry.dispose();
 
   // (three.js copies a material's uniforms: inside a list the texture itself is passed on, not a copy)
-  (THREE.ShaderLib.standard.uniforms as Record<string, THREE.IUniform>).labBlur = { value: [stack.texture] };
-  (THREE.ShaderLib.physical.uniforms as Record<string, THREE.IUniform>).labBlur = { value: [stack.texture] };
+  for (const lib of [THREE.ShaderLib.standard, THREE.ShaderLib.physical]) Object.assign(lib.uniforms, { labBlur: { value: [stack.texture] }, labSharp: { value: [sharp.texture] } });
 
   patch(
     "envmap_physical_pars_fragment",
     "vec3 getIBLIrradiance( const in vec3 normal ) {",
-    `uniform mediump sampler2DArray labBlur[ 1 ];
-
-	vec2 labFold( const in vec3 dir ) {
-		vec3 n = dir / ( abs( dir.x ) + abs( dir.y ) + abs( dir.z ) );
-		vec2 p = n.xz - ( step( 0.0, n.xz ) * 2.0 - 1.0 ) * min( n.y, 0.0 );
-		return p * ${num((0.5 * (FOLD - 1)) / FOLD)} + 0.5;
-	}
+    `${FOLDED}
 
 	vec3 labReflection( const in vec3 dir, const in float roughness ) {
 		// (the nearest level)
@@ -111,6 +135,15 @@ export function leanReflections(renderer: THREE.WebGLRenderer, env: THREE.Textur
 		level = max( level, ${num(1 / STEPS)} );
 		vec3 c = texture( labBlur[ 0 ], vec3( labFold( dir ), level * ${STEPS}.0 ) ).rgb;
 		return c * c * ${PEAK};
+	}
+
+	uniform mediump sampler2D labSharp[ 1 ];
+
+	vec3 labMirror( const in vec3 dir, const in float roughness ) {
+		// three.js's own levels: 8 - 2 log2, then even steps from roughness 0.21 to 0.4
+		float level = roughness < 0.21 ? 8.0 + 2.0 * log2( 1.16 * roughness ) : 4.0 + 10.526 * ( roughness - 0.21 );
+		vec3 c = textureLod( labSharp[ 0 ], ( labFold( dir ) - 0.5 ) * ${num(((SHARP - 1) / SHARP) * (FOLD / (FOLD - 1)))} + 0.5, level ).rgb;
+		return c * c * ${num(SHARP_PEAK)};
 	}
 
 	vec3 getIBLIrradiance( const in vec3 normal ) {`,
@@ -123,13 +156,25 @@ export function leanReflections(renderer: THREE.WebGLRenderer, env: THREE.Textur
     `#ifdef LAB_ROUGH
 				vec3 lean = mix( reflect( - viewDir, normal ), normal, roughness * roughness );
 				return labReflection( lean * mat3( viewMatrix ), roughness ) * envMapIntensity;
+			#else
+				vec3 lean = mix( reflect( - viewDir, normal ), normal, roughness * roughness );
+				return labMirror( lean * mat3( viewMatrix ), roughness ) * envMapIntensity;
 			#endif
 			vec3 reflectVec = reflect( - viewDir, normal );`,
   );
-  patch("envmap_physical_pars_fragment", "vec4 envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );", "vec3 envMapColor = texture( labBlur[ 0 ], vec3( labFold( worldNormal ), 0.0 ) ).rgb * 1.6;");
+  patch("envmap_physical_pars_fragment", "vec4 envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );", `#if ${BY_CORNER}
+				vec3 envMapColor = vLabLight;
+			#else
+				vec3 envMapColor = texture( labBlur[ 0 ], vec3( labFold( worldNormal ), 0.0 ) ).rgb * 1.6;
+			#endif`);
   patch("envmap_physical_pars_fragment", "return PI * envMapColor.rgb * envMapIntensity;", "return PI * envMapColor * envMapIntensity;");
   patch("envmap_physical_pars_fragment", "vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );", "vec3 envMapColor = textureCubeUV( envMap, reflectVec, roughness ).rgb;");
   patch("envmap_physical_pars_fragment", "return envMapColor.rgb * envMapIntensity;", "return envMapColor * envMapIntensity;");
+  patch("normal_pars_vertex", "varying vec3 vNormal;", `varying vec3 vNormal;\n#if ${BY_CORNER}\n	varying vec3 vLabLight;\n	${FOLDED}\n#endif`);
+  patch("normal_vertex", "vNormal = normalize( transformedNormal );", `vNormal = normalize( transformedNormal );\n#if ${BY_CORNER}\n	vLabLight = texture( labBlur[ 0 ], vec3( labFold( vNormal * mat3( viewMatrix ) ), 0.0 ) ).rgb * 1.6;\n#endif`);
+  patch("envmap_physical_pars_fragment", "uniform mediump sampler2DArray labBlur[ 1 ];", `uniform mediump sampler2DArray labBlur[ 1 ];\n#if ${BY_CORNER}\n	varying vec3 vLabLight;\n#endif`);
+  // Glass and clear liquid take their colour from the reflections alone (glass.ts): no light from all round.
+  patch("lights_fragment_maps", "iblIrradiance += getIBLIrradiance( geometryNormal );", "#ifndef LAB_CLEAR\n			iblIrradiance += getIBLIrradiance( geometryNormal );\n		#endif");
   // Paint, paper and wall reflect a few hundredths of nearly the light that falls on them: one look does for both.
   patch(
     "lights_fragment_maps",
@@ -142,11 +187,30 @@ export function leanReflections(renderer: THREE.WebGLRenderer, env: THREE.Textur
   );
 }
 
-/** Mark a material whose reflections the blurred maps can give. */
-export function markRough(m: THREE.Material) {
+const floors = new WeakMap<THREE.Texture, number>();
+/** The smoothest place in a roughness map, 0 to 1 (0 when its pixels cannot be read). */
+function smoothest(t: THREE.Texture): number {
+  let low = floors.get(t);
+  if (low === undefined) {
+    const px = (t.image as { data?: Uint8Array } | null)?.data;
+    low = px ? 255 : 0;
+    if (px) for (let i = 1; i < px.length; i += 4) if (px[i] < low) low = px[i];
+    floors.set(t, (low /= 255));
+  }
+  return low;
+}
+
+/** Tell a material's shader what it can do without. `clear` is for glass and liquid as glass.ts draws them. */
+export function lean(m: THREE.Material, clear: boolean) {
   const s = m as THREE.MeshStandardMaterial;
-  if (!s.isMeshStandardMaterial || s.roughnessMap || s.roughness < ROUGH || (s as THREE.MeshPhysicalMaterial).clearcoat || s.defines?.LAB_ROUGH !== undefined) return;
-  s.defines = { ...s.defines, LAB_ROUGH: "", ...(s.roughness >= MATT && s.metalness < 0.1 && !s.metalnessMap ? { LAB_MATT: "" } : {}) };
+  if (!s.isMeshStandardMaterial || (s as THREE.MeshPhysicalMaterial).clearcoat || s.defines?.LAB_SEEN !== undefined) return;
+  const rough = s.roughness * (s.roughnessMap ? smoothest(s.roughnessMap) : 1);
+  const d: Record<string, string> = { LAB_SEEN: "" };
+  if (rough >= ROUGH) d.LAB_ROUGH = "";
+  if (rough >= MATT && s.metalness < 0.1 && !s.metalnessMap) d.LAB_MATT = "";
+  if (s.transparent) d.LAB_NO_SHADE = ""; // see-through things take no shadow (shadowFlags)
+  if (clear) d.LAB_CLEAR = "";
+  s.defines = { ...s.defines, ...d };
   s.needsUpdate = true;
 }
 
@@ -182,6 +246,7 @@ export function leanLights() {
 	return vec4( mix( 0.662002687 * r2 + 0.68412206 * r4 - 0.323583601 * sqrt( r4 ) - 0.022541147 * value.rgb, value.rgb * 12.92, vec3( lessThanEqual( value.rgb, vec3( 0.0031308 ) ) ) ), value.a );`,
   );
 
+  patch("lights_fragment_begin", "#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )", "#if defined( USE_SHADOWMAP ) && ! defined( LAB_NO_SHADE ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )");
   const direct = "RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );";
   patch(
     "lights_fragment_begin",

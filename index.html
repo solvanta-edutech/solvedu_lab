@@ -48,7 +48,13 @@
         <div class="ctx-actions" id="ctx-actions"></div>
         <button class="ctx-x" id="ctx-x" aria-label="Clear selection">✕</button>
       </div>
-      <section id="stage" aria-label="3D lab. Tap a bottle, then tap the beaker or conical flask. Tap the burette tap for a drop, or the burette tube to read it at eye level. Press Walk around to visit the stockroom and equipment store."></section>
+      <section id="stage" aria-label="3D lab. Tap a bottle, then tap the beaker or conical flask. Tap the burette tap for a drop, or the burette tube to read it at eye level. Press Walk around to visit the stockroom and equipment store.">
+        <div class="boot" id="boot" role="status">
+          <div class="boot-bench" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <p id="boot-text">Setting out the lab…</p>
+          <div class="boot-bar" id="boot-bar" aria-hidden="true"></div>
+        </div>
+      </section>
       <aside class="panel" id="panel" aria-label="Lab controls">
         <div class="card-head"><h2 id="card-title"></h2><button id="card-x" class="card-x" aria-label="Close">✕</button></div>
         <section data-card="help" data-title="Help and settings">
@@ -304,6 +310,48 @@
       <button class="fs-btn" id="fs-btn" title="Full screen">⛶</button>
       <button class="bag-btn" id="bag-btn" title="Backpack: your lab tools (Tab)">🎒</button>
     </main>
+    <script>
+      // The loading picture: gone once the lab is drawn; says what is wrong if it cannot be.
+      (function () {
+        var boot = document.getElementById("boot"), text = document.getElementById("boot-text"), stage = document.getElementById("stage");
+        var done = false;
+        function fail(why) {
+          if (done) return;
+          done = true;
+          boot.className = "boot failed";
+          boot.setAttribute("role", "alert");
+          text.textContent = why;
+        }
+        function has3d() {
+          try {
+            return !!document.createElement("canvas").getContext("webgl2");
+          } catch (e) {
+            return false;
+          }
+        }
+        var NO_3D = "This device or browser cannot show the 3D lab: it needs WebGL 2. Update your browser (Chrome, Edge, Firefox or Safari), turn on “Use graphics acceleration” in its settings and open the page again, or try another device.";
+        window.addEventListener("error", function (e) {
+          var el = e.target;
+          if (el && el.tagName && el.tagName !== "SCRIPT") return; // a picture that did not come does not stop the lab
+          if (el && el.tagName) fail("The lab could not be fetched. Check the internet connection, then open the page again.");
+          else fail(has3d() ? "The lab could not start. Open the page again; if it still does not start, try another browser." : NO_3D);
+        }, true);
+        if (!("noModule" in document.createElement("script"))) fail(NO_3D);
+        // Drawn: the canvas is there and the browser has shown a frame since.
+        (function look() {
+          if (done) return;
+          if (!stage.querySelector("canvas")) return void requestAnimationFrame(look);
+          requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+              if (done) return;
+              done = true;
+              boot.className = "boot done";
+              setTimeout(function () { boot.remove(); }, 400);
+            });
+          });
+        })();
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

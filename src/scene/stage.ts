@@ -10,7 +10,7 @@
 
 import * as THREE from "three";
 import type { RoomSight } from "./still";
-import { leanLights, leanReflections, markRough, shadowDepth } from "./shading";
+import { leanLights, leanReflections, lean, shadowDepth } from "./shading";
 
 /** What a lab's ceiling panels, window and pale walls look like to a shiny surface. */
 export function labEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
@@ -48,7 +48,7 @@ export function shadowFlags(m: THREE.Mesh, cast = true) {
   m.userData.shadowed = true;
   const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as Mat;
   if (!mat || !("roughness" in mat)) return;
-  markRough(mat);
+  lean(mat, /^edulabs-(glass|liquid)$/.test(mat.customProgramCacheKey()));
   m.receiveShadow = !mat.transparent;
   m.castShadow = cast && !mat.transparent && m.geometry.type !== "PlaneGeometry" && m.geometry.type !== "CircleGeometry";
 }
