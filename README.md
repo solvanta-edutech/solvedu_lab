@@ -662,8 +662,10 @@ Burette, pipettes, measuring cylinders, volumetric flask, thermometer and balanc
 
 - Bottles come from the EduLabs chemical inventory (`src/data/chemicals_inventory.json`, CHEM-0001 to CHEM-0013):
   real container models, GHS labels, and a label and safety sheet in the side panel when you pick one.
-- Models are in `public/chemicals/models/` as self-contained glTF JSON (`.gltf.json`), because the artifact
-  host does not serve `.glb`. The original GLBs are in the inventory asset bundle.
+- Models are in `public/chemicals/models/` as glTF JSON (`.gltf.json`), because the artifact host does not
+  serve `.glb`. Beside each is its small label (`LBL-*.webp`, 1024 px). `src/scene/label-images.ts` fetches the
+  shelf's bottles first, hangs the small labels, and swaps in the full 4096 px PNG only for a label that is read
+  close up. `chemicals/tools/sync_to_apps.py` makes all of them from the GLBs of `build_batch.py`.
 - Engine: dissolved carbonate equilibrium (pKa 6.35 / 10.33), so sodium carbonate shows two end points;
   sulphuric acid releases 2 H⁺; CO₂ escapes as bubbles above saturation (0.033 mol/L); indicator drops are counted.
 - New practical: "WASSCE: titrate sodium carbonate with 0.1 M HCl (two indicators)".
