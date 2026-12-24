@@ -11,6 +11,7 @@ python3 tests/browser/vessels.py http://localhost:4173         # Stage B3: the s
 python3 tests/browser/undo.py http://localhost:4173            # Stage B4: undo of the whole bench, refilling, refusals and spills
 python3 tests/browser/replay.py http://localhost:4173          # Stage B5: real sessions, played back to the same lab
 python3 tests/browser/profile.py http://localhost:4173         # Stage B6: measurements (nothing passes or fails)
+python3 tests/browser/looks.py http://localhost:4173 outdir   # the same seven views each time, with what they cost to draw
 ```
 
 `gestures.py` and `practicals.py` test press-and-drag, so they turn the "Pick things up with a click or tap" setting off. `EDULABS_KEEP=on` does every practical by hand instead: opening, tipping, dripping and scooping.
