@@ -1,12 +1,20 @@
 /**
- * Phase 3 instrument models: simple, recognisable shapes in metres, built from boxes and
- * cylinders (no external assets). Origin at the base centre; the front faces +z.
+ * Phase 3 instrument models: simple, recognisable shapes in metres, built from rounded
+ * boxes and turned parts (no external assets), joined by material so each is a few draw calls. Origin at the base centre; the front faces +z.
  * Each has a small display screen that setScreenText() can update during a run.
  */
 import * as THREE from "three";
 import { screen } from "./apparatus-models";
+import { fuse, roundedBox, STEEL, turned } from "./parts";
 
-const m = (color: string, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, ...o });
+const made = new Map<string, THREE.MeshStandardMaterial>();
+/** One material for each look, so parts that share it can be joined. */
+const m = (color: string, o: THREE.MeshStandardMaterialParameters = {}) => {
+  const k = color + JSON.stringify(o);
+  let x = made.get(k);
+  if (!x) made.set(k, (x = new THREE.MeshStandardMaterial({ color, roughness: 0.42, ...o })));
+  return x;
+};
 const WHITE = m("#eef1f4");
 const GREY = m("#9aa5ae");
 const DARK = m("#2b3238");
@@ -14,20 +22,28 @@ const ACCENT = m("#2f7fe0");
 const GLASS = new THREE.MeshStandardMaterial({ color: "#cfe6f5", transparent: true, opacity: 0.35, roughness: 0.1 });
 
 function box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = h / 2, z = 0) {
-  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const b = roundedBox(w, h, d, mat, Math.min(0.014, Math.min(w, h, d) * 0.3));
   b.position.set(x, y, z);
   return b;
 }
 function cyl(r: number, h: number, mat: THREE.Material, x = 0, y = h / 2, z = 0, seg = 28) {
-  const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
+  // A small chamfer top and bottom catches the light.
+  const e = Math.min(0.006, r * 0.2, h * 0.2);
+  const c = turned([[0, -h / 2], [r - e, -h / 2], [r, -h / 2 + e], [r, h / 2 - e], [r - e, h / 2], [0, h / 2]], mat, seg);
   c.position.set(x, y, z);
   return c;
 }
 function scr(g: THREE.Group, w: number, h: number, x: number, y: number, z: number, text = "READY", tilt = 0) {
-  const s = screen(w, h, text);
-  s.position.set(x, y, z);
-  s.rotation.x = -tilt;
-  g.add(s);
+  // The display stands in a dark bezel.
+  const p = new THREE.Group();
+  p.position.set(x, y, z);
+  p.rotation.x = -tilt;
+  const bezel = roundedBox(w + 0.022, h + 0.022, 0.012, DARK, 0.005);
+  bezel.position.z = -0.0035;
+  const s = screen(w, h, text, true);
+  s.position.z = 0.0032;
+  p.add(bezel, s);
+  g.add(p);
 }
 
 const builders: Record<string, () => THREE.Group> = {
@@ -45,7 +61,7 @@ const builders: Record<string, () => THREE.Group> = {
   haem() {
     const g = new THREE.Group();
     g.add(box(0.55, 0.5, 0.5, WHITE), box(0.55, 0.06, 0.5, m("#c0392b"), 0, 0.03));
-    g.add(cyl(0.008, 0.1, GREY, -0.18, 0.2, 0.27, 8)); // sample probe
+    g.add(cyl(0.008, 0.1, STEEL, -0.18, 0.2, 0.27, 8)); // sample probe
     scr(g, 0.26, 0.16, 0.08, 0.34, 0.255, "FBC");
     return g;
   },
@@ -129,7 +145,7 @@ const builders: Record<string, () => THREE.Group> = {
   flowcyto() {
     const g = new THREE.Group();
     g.add(box(0.55, 0.4, 0.55, WHITE), box(0.55, 0.04, 0.55, m("#2e8b57"), 0, 0.42));
-    g.add(cyl(0.008, 0.08, GREY, 0.18, 0.15, 0.3, 8));
+    g.add(cyl(0.008, 0.08, STEEL, 0.18, 0.15, 0.3, 8));
     for (const [x, c] of [[-0.35, "#cfe6f5"], [-0.48, "#f3d36b"]] as const) g.add(cyl(0.05, 0.25, m(c, { transparent: true, opacity: 0.8 }), x, 0.125, 0.1, 16));
     scr(g, 0.22, 0.12, -0.05, 0.3, 0.28, "FSC/SSC");
     return g;
@@ -157,7 +173,7 @@ const builders: Record<string, () => THREE.Group> = {
 };
 
 export function makeInstrument(id: string): THREE.Group {
-  const g = (builders[id] ?? builders.cellcounter)();
+  const g = fuse((builders[id] ?? builders.cellcounter)());
   g.userData.model = id;
   return g;
 }
