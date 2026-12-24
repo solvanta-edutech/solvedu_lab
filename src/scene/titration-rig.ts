@@ -7,10 +7,10 @@
  * draining into a vessel and a measuring cylinder being poured.
  */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { asLiquid, groundMark, type GroundMark, glassWalls, LIQUID, liquidGeometry, liquidMaterial, pane, PRINT, printed, settle, turned } from "./glass";
 
-const SEG = 24;
-const glass = () =>
-  new THREE.MeshStandardMaterial({ color: "#d6ecff", transparent: true, opacity: 0.28, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false });
+const SEG = 40;
 const steel = new THREE.MeshStandardMaterial({ color: "#a4adb5", metalness: 0.7, roughness: 0.35 });
 const dark = new THREE.MeshStandardMaterial({ color: "#2b2f33", roughness: 0.6 });
 const marks = new THREE.MeshBasicMaterial({ color: "#2a3a48" });
@@ -62,9 +62,6 @@ const PER_CM3 = (ZERO_Y - FIFTY_Y) / 50;
 export const TIP_Y = BY + 0.07; // rig y of the jet
 const TUBE_R = 0.0058;
 
-function lathe(profile: [number, number][], m: THREE.Material) {
-  return new THREE.Mesh(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), SEG), m);
-}
 function cylAt(rt: number, rb: number, h: number, m: THREE.Material, x: number, y: number, z: number, seg = 14) {
   const c = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m);
   c.position.set(x, y + h / 2, z);
@@ -98,11 +95,12 @@ export class TitrationRig {
   readonly tap: THREE.Mesh;
   readonly tile: THREE.Mesh;
   readonly flask = new THREE.Group();
-  private column: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
+  private column: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private tipFill: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
   /** The curved surface: a darker band whose bottom edge is the bottom of the meniscus. */
   private meniscus: THREE.Mesh<THREE.LatheGeometry, THREE.MeshStandardMaterial>;
-  private flaskLiquid: THREE.Mesh<THREE.LatheGeometry, THREE.MeshStandardMaterial>;
+  private flaskLiquid: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  private flaskMark: GroundMark;
   private flaskH = 0;
   private flaskShownH = -1;
   /** True while the learner holds the flask: it leaves its stand, tips, and its liquid fills to the brim (clipped level by the bench). */
@@ -131,12 +129,23 @@ export class TitrationRig {
     this.stand.add(this.clamp);
     this.group.add(this.stand);
 
-    // Burette: tube, jet, tap, scale
-    const g = glass();
-    this.burette.add(cylAt(TUBE_R + 0.0012, TUBE_R + 0.0012, 0.6, g, 0, TUBE_BOTTOM, 0, 16));
-    this.burette.add(cylAt(0.0045, 0.0045, 0.03, g, 0, 0.09, 0, 12));
-    this.burette.add(cylAt(0.0045, 0.0012, 0.02, g, 0, 0.07, 0, 12));
-    this.tap = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.009, 0.009), new THREE.MeshStandardMaterial({ color: "#2c6fbf", roughness: 0.5 }));
+    // Burette: tube with a flared mouth, drawn in to the tap, jet; tap; scale
+    const bore = TUBE_R + 0.0012;
+    const mid = 0.4;
+    const T = TUBE_BOTTOM;
+    this.burette.add(
+      ...glassWalls(turned([[0.0045, 0.109], [0.0045, T - 0.004, 0.003], [bore, T + 0.006, 0.004, 0.3], [bore, T + 0.588, 0.004], [bore + 0.0012, T + 0.597, 0.002, 0.4], [bore + 0.0008, T + 0.6, 0.0006, 1], [TUBE_R, T + 0.596, 0, 0.6]], 20, undefined, 1), this.burette, mid),
+      ...glassWalls(turned([[0.0012, 0.07, 0, 1], [0.0045, 0.089, 0.005], [0.0045, 0.099]], 16, undefined, 1), this.burette, mid),
+    );
+    // PTFE stopcock: a barrel across the tube, a T-shaped key on its end
+    const barrel = new THREE.CylinderGeometry(0.0048, 0.0042, 0.026, 20);
+    const nut = new THREE.CylinderGeometry(0.0056, 0.0056, 0.003, 20);
+    for (const g of [barrel, nut]) g.rotateZ(Math.PI / 2);
+    nut.translate(-0.0145, 0, 0);
+    const key = new THREE.CylinderGeometry(0.0026, 0.0026, 0.026, 12);
+    key.translate(0.0155, 0, 0);
+    const joint = new THREE.CylinderGeometry(0.0062, 0.0062, 0.011, 20);
+    this.tap = new THREE.Mesh(mergeGeometries([barrel, nut, key, joint])!, new THREE.MeshStandardMaterial({ color: "#2c6fbf", roughness: 0.38 }));
     this.tap.position.set(0, 0.104, 0);
     this.tap.userData.buretteTap = true;
     // Bigger invisible hit box for the tap
@@ -154,18 +163,17 @@ export class TitrationRig {
       ticks.setMatrixAt(i, m4);
     }
     this.burette.add(ticks);
-    for (let i = 0; i <= 50; i++) this.burette.add(this.number(String(i), ZERO_Y - i * PER_CM3));
+    this.burette.add(this.numbers());
     const tubeHit = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.6, 0.03), new THREE.MeshBasicMaterial({ visible: false }));
     tubeHit.position.set(0, TUBE_BOTTOM + 0.3, 0);
     tubeHit.userData.buretteTube = true;
     this.burette.add(tubeHit);
 
-    const liq = new THREE.MeshStandardMaterial({ color: "#dff1ff", transparent: true, opacity: 0.55, roughness: 0.1, depthWrite: false });
-    const colGeo = new THREE.CylinderGeometry(TUBE_R, TUBE_R, 1, 14);
-    colGeo.translate(0, 0.5, 0);
-    this.column = new THREE.Mesh(colGeo, liq);
+    const liq = liquidMaterial("#dff1ff", 0.55);
+    // No surface of its own: the meniscus below is the surface.
+    this.column = pane(new THREE.Mesh(liquidGeometry({ r: () => TUBE_R, y0: 0, y1: 1, climb: 0.0011, seg: 24, open: true }), liq), this.burette, LIQUID, mid);
     this.column.position.y = TUBE_BOTTOM;
-    this.tipFill = new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.001, 0.05, 10), liq.clone());
+    this.tipFill = pane(new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.001, 0.05, 16), liquidMaterial("#dff1ff", 0.55)), this.burette, LIQUID, mid);
     this.tipFill.position.y = 0.095;
     // Concave meniscus: the surface rises about 1 mm at the glass
     const mp: THREE.Vector2[] = [];
@@ -173,10 +181,8 @@ export class TitrationRig {
       const r = (TUBE_R * k) / 8;
       mp.push(new THREE.Vector2(r, 0.0011 * (r / TUBE_R) ** 2));
     }
-    this.meniscus = new THREE.Mesh(
-      new THREE.LatheGeometry(mp, 20),
-      new THREE.MeshStandardMaterial({ color: "#7d93a6", transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }),
-    );
+    const curve = new THREE.MeshStandardMaterial({ color: "#7d93a6", opacity: 0.75, side: THREE.DoubleSide });
+    this.meniscus = pane(new THREE.Mesh(new THREE.LatheGeometry(mp, 32), asLiquid(curve, 0.4)), this.burette, LIQUID, mid);
     this.burette.add(this.column, this.tipFill, this.meniscus);
     this.burette.position.y = BY;
     this.group.add(this.burette);
@@ -184,20 +190,39 @@ export class TitrationRig {
     // White tile and conical flask
     this.tile = boxAt(0.15, 0.008, 0.15, new THREE.MeshStandardMaterial({ color: "#f3f4f2", roughness: 0.4 }), 0, 0, 0);
     this.group.add(this.tile);
-    this.flask.add(lathe(FLASK, glass()));
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0012, 6, 20), new THREE.MeshStandardMaterial({ color: "#e6f3ff", transparent: true, opacity: 0.6 }));
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = FLASK_H;
+    // The outside of FLASK with its corners rounded as blown glass is, a thick base and a rolled lip.
+    const fm = FLASK_H / 2;
+    const lip = 0.0192;
+    this.flask.add(
+      ...glassWalls(
+        turned([[0, 0.0002, 0, 0.1], [0.041, 0, 0.003, 0.6], [0.0442, 0.005, 0.004, 0.9], [0.0402, 0.03, 0.01], [0.016, 0.1, 0.012], [0.016, 0.135, 0.003], [lip, 0.1385, 0.0012, 0.8], [lip - 0.0004, 0.1412, 0.001, 0.8], [0.0165, 0.1412, 0.001, 0.8], [0.0147, 0.136, 0, 0.3]], SEG, undefined, 2),
+        this.flask,
+        fm,
+      ),
+    );
+    const wall = (y: number) => flaskR(y) + WALL + 0.0004;
+    const scale = printed(wall, 0.008, 0.096, 0.3, 1.1, [384, 1130], (g, yOf) => {
+      g.textBaseline = "middle";
+      g.font = "600 44px Arial, sans-serif";
+      for (const ml of [50, 100, 150, 200]) {
+        const y = yOf(flaskLevel(ml));
+        g.fillRect(16, y - 3, 120, 6);
+        g.fillText(String(ml), 156, y + 2);
+      }
+      g.font = "700 76px Arial, sans-serif";
+      g.fillText("250 ml", 60, yOf(0.073));
+      g.font = "500 32px Arial, sans-serif";
+      g.fillText("APPROX.", 100, yOf(0.0675));
+    }, 14);
+    this.flask.add(pane(scale, this.flask, PRINT, fm));
     const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, FLASK_H, 12), new THREE.MeshBasicMaterial({ visible: false }));
     hit.position.y = FLASK_H / 2;
     hit.userData.isFlask = true;
-    this.flask.add(ring, hit);
-    this.flaskLiquid = new THREE.Mesh(
-      new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(0.001, 0)], SEG),
-      new THREE.MeshStandardMaterial({ color: "#dff1ff", transparent: true, opacity: 0.4, roughness: 0.1, depthWrite: false, side: THREE.DoubleSide }),
-    );
+    this.flask.add(hit);
+    this.flaskLiquid = pane(new THREE.Mesh(liquidGeometry({ r: () => 0.001, y0: 0, y1: 0.001 }), liquidMaterial("#dff1ff", 0.4)), this.flask, LIQUID, fm);
     this.flaskLiquid.visible = false;
     this.flask.add(this.flaskLiquid);
+    this.flaskMark = groundMark(this.flask, 0.0435, 0.0006);
     this.flask.position.y = 0.008;
     this.group.add(this.flask);
 
@@ -207,19 +232,31 @@ export class TitrationRig {
     this.group.add(this.stream);
   }
 
-  private number(text: string, y: number) {
+  /** The figures 0 to 50 down the scale: one picture and one mesh, so they cost one draw. */
+  private numbers() {
+    const [cols, rows, w, h] = [8, 7, 128, 64];
     const c = document.createElement("canvas");
-    c.width = 64;
-    c.height = 32;
+    c.width = cols * w;
+    c.height = rows * h;
     const x = c.getContext("2d")!;
     x.fillStyle = "#1d2b38";
-    x.font = "bold 24px sans-serif";
+    x.font = "bold 48px Arial, sans-serif";
     x.textBaseline = "middle";
-    x.fillText(text, 2, 17);
-    const tex = new THREE.CanvasTexture(c);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.008, 0.004), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
-    m.position.set(0.0105, y, TUBE_R + 0.0014);
-    return m;
+    const cells: THREE.BufferGeometry[] = [];
+    for (let i = 0; i <= 50; i++) {
+      const [u, v] = [i % cols, Math.floor(i / cols)];
+      x.fillText(String(i), u * w + 4, v * h + 34);
+      const g = new THREE.PlaneGeometry(0.008, 0.004);
+      const uv = g.attributes.uv;
+      for (let k = 0; k < 4; k++) uv.setXY(k, (u + uv.getX(k)) / cols, 1 - (v + 1 - uv.getY(k)) / rows);
+      g.translate(0.0105, ZERO_Y - i * PER_CM3, TUBE_R + 0.0014);
+      cells.push(g);
+    }
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+    const m = new THREE.Mesh(mergeGeometries(cells)!, new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
+    return pane(m, this.burette, PRINT, 0.4);
   }
 
   /** Show only the parts that have been collected. */
@@ -293,25 +330,36 @@ export class TitrationRig {
       this.tool.done();
     }
     const obj = new THREE.Group();
-    const g = glass();
-    const liquid = new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.6, depthWrite: false });
+    const liquid = liquidMaterial(color, 0.6);
     if (kind === "pipette") {
       // Vertical bulb pipette with filler; liquid inside drains as it delivers
-      obj.add(cylAt(0.003, 0.003, 0.18, g, 0, 0.24, 0, 10));
-      obj.add(lathe([[0.001, 0], [0.003, 0.04], [0.012, 0.11], [0.012, 0.18], [0.003, 0.24]], g));
+      obj.add(...glassWalls(turned([[0.001, 0, 0, 1], [0.003, 0.04, 0.02], [0.012, 0.11, 0.03], [0.012, 0.18, 0.03], [0.003, 0.24, 0.02], [0.003, 0.42]], 24), obj, 0.2));
       obj.add(cylAt(0.012, 0.009, 0.05, new THREE.MeshStandardMaterial({ color: "#2fa36b" }), 0, 0.42, 0));
-      const fill = lathe([[0.001, 0.002], [0.0028, 0.04], [0.011, 0.11], [0.011, 0.18], [0.0028, 0.24], [0, 0.24]], liquid);
+      const pts: [number, number][] = [[0.001, 0.002], [0.0028, 0.04], [0.0105, 0.105], [0.0112, 0.12], [0.0112, 0.17], [0.0105, 0.185], [0.0028, 0.24]];
+      const inside = (y: number) => {
+        const i = Math.max(1, pts.findIndex((q) => q[1] >= y));
+        const [r0, y0] = pts[i - 1];
+        const [r1, y1] = pts[i];
+        return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+      };
+      const fill = pane(new THREE.Mesh(liquidGeometry({ r: inside, y0: 0.002, y1: 0.24, rows: 24, seg: 24 }), liquid), obj, LIQUID, 0.2);
       fill.name = "fill";
       obj.add(fill);
     } else {
-      obj.add(lathe([[0.042, 0], [0.042, 0.01]], new THREE.MeshStandardMaterial({ color: "#3d7fc4" })));
-      obj.add(lathe([[0, 0.01], [0.016, 0.01], [0.016, 0.24], [0.019, 0.244]], g));
-      const fill = cylAt(0.0148, 0.0148, 0.14, liquid, 0, 0.011, 0, 14);
+      obj.add(cylAt(0.04, 0.042, 0.01, new THREE.MeshStandardMaterial({ color: "#3d7fc4", roughness: 0.42 }), 0, 0, 0, 6));
+      obj.add(...glassWalls(turned([[0, 0.01, 0, 0.3], [0.016, 0.01, 0.002, 0.8], [0.016, 0.239, 0.003], [0.019, 0.2435, 0.001, 0.8], [0.0165, 0.2445, 0, 0.8]], 32, { from: 0.232, out: 0.004, wide: 0.4 }), obj, 0.12));
+      const fill = pane(new THREE.Mesh(liquidGeometry({ r: () => 0.0148, y0: 0, y1: 0.14, climb: 0.0012, edge: 0.002, seg: 32 }), liquid), obj, LIQUID, 0.12);
+      fill.position.y = 0.011;
       fill.name = "fill";
       obj.add(fill);
     }
     this.group.add(obj);
     this.tool = { obj, t: 0, dur: kind === "pipette" ? 2.4 : 2.2, kind, at: at.clone(), top, color, done };
+  }
+
+  private fillFlask(top: number) {
+    this.flaskLiquid.geometry.dispose();
+    this.flaskLiquid.geometry = liquidGeometry({ r: (y) => flaskR(y) - 0.0004, y0: 0.0012, y1: top, rows: 16, climb: Math.min(0.0013, top * 0.3), edge: 0.0022, seg: SEG });
   }
 
   /** Swirl the flask briefly (after each addition, as you would by hand). */
@@ -344,35 +392,21 @@ export class TitrationRig {
     if (this.held && !this.fullLathe) {
       // Held: the liquid body runs to the brim and the bench clips it at the level surface.
       this.fullLathe = true;
-      const pts: THREE.Vector2[] = [new THREE.Vector2(0, 0.0012)];
-      for (let i = 0; i <= 24; i++) {
-        const y = 0.0012 + ((FLASK_H - 0.0012) * i) / 24;
-        pts.push(new THREE.Vector2(flaskR(y) - 0.0004, y));
-      }
-      pts.push(new THREE.Vector2(0, FLASK_H));
-      this.flaskLiquid.geometry.dispose();
-      this.flaskLiquid.geometry = new THREE.LatheGeometry(pts, SEG);
+      this.fillFlask(FLASK_H);
     } else if (!this.held && this.fullLathe) {
       this.fullLathe = false;
       this.flaskShownH = -1; // rebuild the normal column below
     }
     if (!this.held && Math.abs(this.flaskH - this.flaskShownH) > 0.0004) {
       this.flaskShownH = this.flaskH;
-      const h = Math.max(0.0015, this.flaskH);
-      const pts: THREE.Vector2[] = [new THREE.Vector2(0, 0.0012)];
-      const n = 8;
-      for (let i = 0; i <= n; i++) {
-        const y = 0.0012 + ((h - 0.0012) * i) / n;
-        pts.push(new THREE.Vector2(flaskR(y) - 0.0004, y));
-      }
-      pts.push(new THREE.Vector2(0, h));
-      this.flaskLiquid.geometry.dispose();
-      this.flaskLiquid.geometry = new THREE.LatheGeometry(pts, SEG);
+      this.fillFlask(Math.max(0.0016, this.flaskH));
     }
     this.flaskLiquid.visible = flask.volumeMl > 0;
     this.flaskLiquid.material.color.lerp(new THREE.Color(flask.color), Math.min(1, dt * 3));
     // At least 45 % opaque so a pale-pink end point shows against the white tile, as it does by eye.
     this.flaskLiquid.material.opacity += (Math.max(0.45, flask.alpha) - this.flaskLiquid.material.opacity) * Math.min(1, dt * 3);
+
+    settle(this.flaskMark, this.flask.position.y - (this.held ? 0 : this.flaskTarget.y), 0.09, flask.volumeMl > 0 ? this.flaskLiquid.material.color : undefined);
 
     // Swirl: a small circular wobble
     if (this.held) {
