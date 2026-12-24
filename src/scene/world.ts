@@ -7,7 +7,8 @@
 import * as THREE from "three";
 import type { Item } from "../engine/types";
 import apparatusJson from "../data/apparatus.json";
-import { assetUrl, recordFor } from "../data/inventory";
+import { recordFor } from "../data/inventory";
+import type { LabelImages } from "./label-images";
 import { makeApparatus, setScreenText } from "./apparatus-models";
 import { makeInstrument } from "./instrument-models";
 import { buildBuilding } from "./architecture";
@@ -418,31 +419,30 @@ export class World {
     // Front panel of the real label (u 0–0.5 of the label texture)
     const label = new THREE.Mesh(new THREE.PlaneGeometry(r * 1.75, h * 0.62), new THREE.MeshBasicMaterial({ color: "#fffdf6" }));
     label.position.set(0, h * 0.46, r + 0.0015);
-    label.userData.labelFor = rec ? assetUrl(rec.label.texture) : null;
+    label.userData.labelFor = rec?.label.texture ?? null;
     g.add(label);
     g.userData.height = h + capH;
     return g;
   }
 
-  /** Load the real label images once (only when the learner first walks into the stockroom). */
-  loadStockLabels() {
+  /** Load the real label images once (only when the learner first walks into the stockroom), nearest first. */
+  loadStockLabels(labels: LabelImages) {
     if (this.labelsLoaded) return;
     this.labelsLoaded = true;
-    const tl = new THREE.TextureLoader();
     for (const b of this.stockBottles.values()) {
       b.traverse((o) => {
-        const url = o.userData.labelFor as string | null | undefined;
-        if (!url) return;
-        tl.load(url, (tex) => {
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.repeat.set(0.5, 1); // front panel only
-          const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
-          m.map = tex;
-          m.color.set("#ffffff");
-          m.needsUpdate = true;
-        });
+        const texture = o.userData.labelFor as string | null | undefined;
+        if (!texture) return;
+        const plane = o as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+        // The front half of the picture, whose first row is its top (glTF's way up).
+        const uv = plane.geometry.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 2, 1 - uv.getY(i));
+        uv.needsUpdate = true;
+        plane.material.color.set("#ffffff");
+        labels.wear(plane, texture, plane.geometry.parameters.width * 2);
       });
     }
+    labels.queue.start();
   }
 
   setStockOnShelf(id: string, onShelf: boolean) {
