@@ -14,6 +14,7 @@
 import * as THREE from "three";
 import { Batch, canvasTex } from "./architecture";
 import { BACK_WALL_FACE, BENCH_TOP, DESKS, FUME_CUPBOARDS, ISLANDS, MY_BENCH, PERIMETER, SPINE_SHELF } from "./layout";
+import { bevelBox, resin, sheen } from "./surfaces";
 
 type FK =
   | "top"
@@ -210,13 +211,13 @@ function makeMaterials(): Record<FK, THREE.Material> {
   const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
   return {
     // Charcoal epoxy resin: dense, with a soft sheen (reflects the environment map)
-    top: std({ color: "#252b30", roughness: 0.3, metalness: 0.05, envMapIntensity: 0.55 }),
-    carcass: std({ color: "#d5dade", roughness: 0.7 }),
-    front: std({ color: "#f0f2f3", roughness: 0.55 }),
+    top: std({ color: "#3f4a53", map: resin(), roughness: 0.42, roughnessMap: sheen() }),
+    carcass: std({ color: "#dde3e8", roughness: 0.6 }),
+    front: std({ color: "#f3f6f9", roughness: 0.52, roughnessMap: sheen() }),
     frame: std({ color: "#3a4147", roughness: 0.45, metalness: 0.35 }),
     plinth: std({ color: "#4a5258", roughness: 0.8 }),
-    steel: std({ color: "#c9ced2", roughness: 0.26, metalness: 0.85 }),
-    alu: std({ color: "#b8c0c6", roughness: 0.36, metalness: 0.7 }),
+    steel: std({ color: "#d3d8dc", roughness: 0.3, metalness: 0.75 }),
+    alu: std({ color: "#ccd3d8", roughness: 0.38, metalness: 0.45 }),
     bowl: std({ color: "#1c2125", roughness: 0.32, metalness: 0.05, envMapIntensity: 0.6 }),
     drain: std({ color: "#0b0e10", roughness: 0.6 }),
     panel: std({ color: "#e3e7ea", roughness: 0.5 }),
@@ -237,7 +238,7 @@ function makeMaterials(): Record<FK, THREE.Material> {
     label: std({ color: "#ffffff", map: atlasTex(), roughness: 0.6 }),
     bottleA: std({ color: "#b4783a", roughness: 0.15, metalness: 0.1 }),
     bottleB: std({ color: "#d6e6ef", roughness: 0.12, metalness: 0.1 }),
-    deskTop: std({ color: "#e4e7e9", roughness: 0.5 }),
+    deskTop: std({ color: "#e9edf0", roughness: 0.46 }),
   };
 }
 
@@ -307,8 +308,23 @@ function cabinetRun(b: Batch<FK>, r: Run) {
     const p = r.face - r.dir * t;
     return r.axis === "x" ? [along, p] : [p, along];
   };
-  const handleH = (a0: number, a1: number, y: number) => box("steel", a0 + (a1 - a0) * 0.32, a1 - (a1 - a0) * 0.32, -0.028, 0, y - 0.006, y + 0.006);
-  const handleV = (a: number, y0: number, y1: number) => box("steel", a - 0.006, a + 0.006, -0.028, 0, y0, y1);
+  const soft = (key: FK, a0: number, a1: number, t0: number, t1: number, y0: number, y1: number, c: number) => {
+    const p0 = r.face - r.dir * t1;
+    const p1 = r.face - r.dir * t0;
+    if (r.axis === "x") b.bevel(key, a0, y0, Math.min(p0, p1), a1, y1, Math.max(p0, p1), c);
+    else b.bevel(key, Math.min(p0, p1), y0, a0, Math.max(p0, p1), y1, a1, c);
+  };
+  // Bar handles standing off the front on two posts.
+  const handleH = (a0: number, a1: number, y: number) => {
+    const h0 = a0 + (a1 - a0) * 0.32;
+    const h1 = a1 - (a1 - a0) * 0.32;
+    soft("steel", h0, h1, -0.028, -0.018, y - 0.006, y + 0.006, 0.004);
+    for (const h of [h0 + 0.02, h1 - 0.02]) box("steel", h - 0.004, h + 0.004, -0.02, 0, y - 0.004, y + 0.004);
+  };
+  const handleV = (a: number, y0: number, y1: number) => {
+    soft("steel", a - 0.006, a + 0.006, -0.028, -0.018, y0, y1, 0.004);
+    for (const h of [y0 + 0.02, y1 - 0.02]) box("steel", a - 0.004, a + 0.004, -0.02, 0, h - 0.004, h + 0.004);
+  };
   let a = r.start;
   for (const m of r.mods) {
     const a0 = a;
@@ -323,6 +339,8 @@ function cabinetRun(b: Batch<FK>, r: Run) {
     // A sink cabinet is open at the top so the recessed bowl shows through the worktop cut-out
     box("carcass", a0 + 0.001, a1 - 0.001, FRONT_T, r.depth, PLINTH, m.kind === "sink2" ? BENCH_TOP - 0.215 : top);
     box("plinth", a0, a1, 0.06, r.depth, 0, PLINTH);
+    // Dark behind the fronts, so the gaps between them read as gaps.
+    box("socket", a0 + 0.001, a1 - 0.001, FRONT_T - 0.004, FRONT_T + 0.001, PLINTH, top);
     const yb = PLINTH + 0.015;
     const yt = top - 0.012;
     const span = yt - yb;
@@ -331,16 +349,16 @@ function cabinetRun(b: Batch<FK>, r: Run) {
       for (let i = 0; i < n; i++) {
         const d0 = y0 + i * h + GAP / 2;
         const d1 = y0 + (i + 1) * h - GAP / 2;
-        box("front", a0 + GAP, a1 - GAP, 0, FRONT_T, d0, d1);
+        soft("front", a0 + GAP / 2, a1 - GAP / 2, 0, FRONT_T, d0, d1, 0.0018);
         handleH(a0, a1, d1 - 0.04);
       }
     };
     const doors = (n: number, y0: number, y1: number, louvred = false) => {
       const lw = (a1 - a0) / n;
       for (let i = 0; i < n; i++) {
-        const l0 = a0 + i * lw + GAP;
-        const l1 = a0 + (i + 1) * lw - GAP;
-        box("front", l0, l1, 0, FRONT_T, y0 + GAP / 2, y1 - GAP / 2);
+        const l0 = a0 + i * lw + GAP / 2;
+        const l1 = a0 + (i + 1) * lw - GAP / 2;
+        soft("front", l0, l1, 0, FRONT_T, y0 + GAP / 2, y1 - GAP / 2, 0.0018);
         if (louvred) {
           const [x, z] = at((l0 + l1) / 2, -0.001);
           facePlane(b, "louvre", faceOut, x, y0 + (y1 - y0) * 0.28, z, (l1 - l0) * 0.6, (y1 - y0) * 0.3);
@@ -406,11 +424,20 @@ function sink(b: Batch<FK>, cx: number, cz: number, w: number, d: number) {
   b.box("top", cx + w / 2, BENCH_TOP, cz - d / 2, cx + w / 2 + m, BENCH_TOP + L, cz + d / 2);
 }
 
+/** How far a worktop's edge is rounded over. */
+const NOSE = 0.004;
+
 /** A worktop slab with a rectangular cut-out (for a sink). */
 function worktopWithHole(b: Batch<FK>, x0: number, x1: number, z0: number, z1: number, hole: { x0: number; x1: number; z0: number; z1: number } | null) {
   const y0 = BENCH_TOP - 0.032;
   const y1 = BENCH_TOP;
-  if (!hole) return b.box("top", x0, y0, z0, x1, y1, z1);
+  if (!hole) return b.bevel("top", x0, y0, z0, x1, y1, z1, NOSE);
+  // The outside is one piece with a softened edge; its faces are laid in round the hole.
+  b.add("top", bevelBox(x1 - x0, y1 - y0, z1 - z0, NOSE, true).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+  x0 += NOSE;
+  x1 -= NOSE;
+  z0 += NOSE;
+  z1 -= NOSE;
   b.box("top", x0, y0, z0, hole.x0, y1, z1);
   b.box("top", hole.x1, y0, z0, x1, y1, z1);
   b.box("top", hole.x0, y0, z0, hole.x1, y1, hole.z0);
@@ -538,7 +565,7 @@ function buildIsland(b: Batch<FK>, isl: (typeof ISLANDS)[number], index: number,
   const capY = T + 0.356;
   b.box("panel", x0, T + 0.012, cz - 0.06, x1, T + 0.34, cz + 0.06);
   b.box("plinth", x0 + 0.004, T, cz - 0.056, x1 - 0.004, T + 0.012, cz + 0.056); // shadow-gap base
-  b.box("alu", x0 - 0.004, T + 0.34, cz - 0.066, x1 + 0.004, capY, cz + 0.066); // capping rail
+  b.bevel("alu", x0 - 0.004, T + 0.34, cz - 0.066, x1 + 0.004, capY, cz + 0.066, 0.004); // capping rail
   // Joint lines between the removable access panels on both faces
   for (const v of [0.72, 1.42]) for (const sd of [-1, 1]) b.box("plinth", u(v) - 0.002, T + 0.02, cz + sd * 0.0605 - 0.0005, u(v) + 0.002, T + 0.335, cz + sd * 0.0605 + 0.0005);
   // End service panels with four fixing screws (the plumbing and gas connections sit behind them)
@@ -561,7 +588,7 @@ function buildIsland(b: Batch<FK>, isl: (typeof ISLANDS)[number], index: number,
     [2.15, 2.2],
   ]) b.box("alu", Math.min(u(a0), u(a1)), capY, cz - 0.05, Math.max(u(a0), u(a1)), topY, cz + 0.05);
   b.box("alu", u(1.125) - 0.015, capY, cz - 0.02, u(1.125) + 0.015, topY, cz + 0.02);
-  b.box("alu", x0, topY - 0.06, cz - 0.07, x1, topY, cz + 0.07);
+  b.bevel("alu", x0, topY - 0.06, cz - 0.07, x1, topY, cz + 0.07, 0.004);
   for (const sd of [-1, 1]) b.down("light", (x0 + x1) / 2, topY - 0.061, cz + sd * 0.042, x1 - x0 - 0.18, 0.03);
   // Stage 4B: a working two-tier reagent shelf (glass tiers on aluminium frames, brackets at each
   // post, a low stainless guard rail along each side). Each side of the island stores its own
@@ -639,8 +666,8 @@ function buildPerimeter(b: Batch<FK>) {
     const p = back(id);
     const x1 = Math.min(p.x1, 8 - 0.025);
     cabinetRun(b, { axis: "x", start: p.x0, face: front - 0.025, dir: 1, depth: depth - 0.025, mods, ends: null });
-    b.box("top", p.x0, BENCH_TOP - 0.032, wall, x1 + 0.025, BENCH_TOP, front);
-    b.box("top", p.x0, BENCH_TOP, wall, x1 + 0.025, BENCH_TOP + 0.1, wall + 0.015);
+    b.bevel("top", p.x0, BENCH_TOP - 0.032, wall, x1 + 0.025, BENCH_TOP, front, NOSE);
+    b.bevel("top", p.x0, BENCH_TOP, wall, x1 + 0.025, BENCH_TOP + 0.1, wall + 0.015, 0.003);
   }
   // End panels where the run stops against a fume cupboard or the wall
   b.box("front", 7.957, 0, wall, 7.975, BENCH_TOP - 0.032, front - 0.025);
@@ -688,6 +715,9 @@ function buildPerimeter(b: Batch<FK>) {
   b.box("carcass", MY_BENCH.cx + MY_BENCH.w / 2, PLINTH, wall, 0.95, BENCH_TOP - 0.032, -5.11);
   b.box("plinth", MY_BENCH.cx + MY_BENCH.w / 2, 0, wall, 0.95, PLINTH, -5.16);
 
+  // The worktop runs on over the filler, so the two benches read as one counter.
+  b.box("top", MY_BENCH.cx + MY_BENCH.w / 2, BENCH_TOP - 0.032, wall, 0.95, BENCH_TOP - 0.001, front);
+
   // Left wall: a wash-up counter with a sink, between the stockroom door and the entrance
   const w = back("west-washup");
   const face = w.x1 - 0.025;
@@ -730,7 +760,7 @@ function buildFumeCupboard(b: Batch<FK>, f: (typeof FUME_CUPBOARDS)[number], ind
   cabinetRun(b, { axis: "x", start: X0, face: ZF, dir: 1, depth: ZF - ZB, mods: [{ w: f.w, kind: "vent2" }], ends: "front" });
   label(b, index === 0 ? "flammable" : "corrosive", "+z", f.cx, 0.62, ZF + 0.002, 0.055);
   // Worktop inside the hood
-  b.box("top", X0, BENCH_TOP - 0.032, ZB, X1, BENCH_TOP, ZF + 0.02);
+  b.bevel("top", X0, BENCH_TOP - 0.032, ZB, X1, BENCH_TOP, ZF + 0.02, NOSE);
   // Body: front pilasters, thin side walls with glass viewing windows, a back liner with slotted
   // baffles, a sealed interior luminaire, and the header with the controls
   const pd = 0.14; // pilaster depth
@@ -978,7 +1008,7 @@ function buildDesks(b: Batch<FK>) {
     const z0 = d.cz - d.d / 2;
     const z1 = d.cz + d.d / 2;
     // Top surface at 0.76 m, where the write-up notebook rests
-    b.box("deskTop", x0, 0.735, z0, x1, 0.76, z1);
+    b.bevel("deskTop", x0, 0.735, z0, x1, 0.76, z1, 0.003);
     b.box("frame", x0 + 0.02, 0.705, z0 + 0.03, x1 - 0.02, 0.735, z0 + 0.06);
     for (const lx of [x0 + 0.05, (x0 + x1) / 2, x1 - 0.05]) {
       b.box("frame", lx - 0.025, 0, z0 + 0.04, lx + 0.025, 0.735, z0 + 0.08);

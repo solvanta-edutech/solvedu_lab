@@ -11,7 +11,7 @@
  * Collision stays in layout.ts (colliders()); nothing here is walked into.
  */
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   BACK_WALL_FACE,
   DOORS,
@@ -28,6 +28,7 @@ import {
   type RoomId,
   type WindowSpec,
 } from "./layout";
+import { Shade, bevelBox, epoxy, paint, worldUV } from "./surfaces";
 
 /* ================================================================== textures */
 
@@ -38,7 +39,7 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => 
   draw(c.getContext("2d")!);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
@@ -60,18 +61,6 @@ function speckle(g: CanvasRenderingContext2D, w: number, h: number, n: number, c
   }
 }
 
-/** Painted wall: very faint texture with a vertical panel joint every 1.2 m. */
-const wallTex = () =>
-  canvasTex(256, 256, (g) => {
-    g.fillStyle = "#ffffff";
-    g.fillRect(0, 0, 256, 256);
-    speckle(g, 256, 256, 2600, ["rgba(0,0,0,.025)", "rgba(255,255,255,.6)"], 11);
-    g.fillStyle = "rgba(60,72,82,.22)";
-    g.fillRect(0, 0, 2, 256);
-    g.fillStyle = "rgba(255,255,255,.8)";
-    g.fillRect(2, 0, 1, 256);
-  });
-
 /** Outside rain-screen cladding: 2.4 m × 0.6 m panels. */
 const claddingTex = () =>
   canvasTex(512, 512, (g) => {
@@ -83,23 +72,22 @@ const claddingTex = () =>
     g.fillRect(0, 0, 3, 512);
   });
 
-/** Painted concrete soffit. */
-const soffitTex = () =>
-  canvasTex(256, 256, (g) => {
-    g.fillStyle = "#ffffff";
-    g.fillRect(0, 0, 256, 256);
-    speckle(g, 256, 256, 5000, ["rgba(0,0,0,.05)", "rgba(0,0,0,.03)", "rgba(255,255,255,.5)"], 13, 2);
-  });
-
 /** Lay-in ceiling: 600 mm tiles in an aluminium T-bar grid. */
 const layinTex = () =>
-  canvasTex(128, 128, (g) => {
-    g.fillStyle = "#ffffff";
-    g.fillRect(0, 0, 128, 128);
-    speckle(g, 128, 128, 900, ["rgba(0,0,0,.08)", "rgba(0,0,0,.05)"], 14);
-    g.fillStyle = "#c3c9ce";
-    g.fillRect(0, 0, 128, 3);
-    g.fillRect(0, 0, 3, 128);
+  canvasTex(256, 256, (g) => {
+    g.fillStyle = "#fbfcfd";
+    g.fillRect(0, 0, 256, 256);
+    speckle(g, 256, 256, 1500, ["rgba(60,72,82,.13)", "rgba(60,72,82,.07)"], 14, 1.6);
+    // The T-bar, with the tile sitting just behind it.
+    g.fillStyle = "rgba(70,82,92,.3)";
+    g.fillRect(0, 9, 256, 3);
+    g.fillRect(9, 0, 3, 256);
+    g.fillStyle = "#e9edf0";
+    g.fillRect(0, 0, 256, 9);
+    g.fillRect(0, 0, 9, 256);
+    g.fillStyle = "rgba(70,82,92,.22)";
+    g.fillRect(9, 0, 247, 1);
+    g.fillRect(0, 9, 1, 247);
   });
 
 /** A swirl diffuser, like the media-ceiling reference. */
@@ -244,6 +232,14 @@ const grassTex = () =>
     g.fillRect(0, 0, 256, 256);
     speckle(g, 256, 256, 9000, ["#6e8f56", "#88a86c", "#93b277", "#73935a"], 16, 2);
   });
+/** Leaves: dark gaps under lighter sprays. */
+const leafTex = () =>
+  canvasTex(128, 128, (g) => {
+    g.fillStyle = "#8f9f80";
+    g.fillRect(0, 0, 128, 128);
+    speckle(g, 128, 128, 700, ["#4d5f40", "#5c6e4d"], 18, 5);
+    speckle(g, 128, 128, 1100, ["#c9d8b4", "#e2edcf", "#aebf98"], 19, 3);
+  });
 const pavingTex = () =>
   canvasTex(256, 256, (g) => {
     g.fillStyle = "#c9c6bf";
@@ -335,7 +331,7 @@ function signTex(text: string, bg: string, fg: string, w = 1024, h = 160, weight
 /* ================================================================== materials */
 
 /** World-space texture scale (metres per texture repeat) for materials with a tiling map. */
-const UV_SCALE: Record<string, number> = { wall: 1.2, wallGrey: 1.2, navy: 1.2, cladding: 2.4, soffit: 4, layin: 0.6, timber: 1.0, paving: 2.4 };
+const UV_SCALE: Record<string, number> = { wall: 1.2, wallGrey: 1.2, navy: 1.2, cladding: 2.4, soffit: 2.4, layin: 0.6, timber: 1.0, paving: 2.4, top: 0.42, front: 0.6 };
 
 export type ArchKey =
   | "wall"
@@ -384,29 +380,31 @@ function makeMaterials(): Record<ArchKey, THREE.Material> {
   // The lower panes run from the 0.1 m base channel up to the transom.
   const banded = glass(glassBandTex(PARTITION.transom - 0.125));
   return {
-    wall: std({ color: "#f4f6f7", map: wallTex(), roughness: 0.92 }),
-    wallGrey: std({ color: "#d3d9dd", map: wallTex(), roughness: 0.85 }),
-    navy: std({ color: "#2a4a6b", map: wallTex(), roughness: 0.7 }),
+    // A little light of their own stands in for what a white room bounces back at its walls and ceiling.
+    wall: std({ color: "#f7faff", map: paint(), roughness: 0.88, emissive: "#dfe9f5", emissiveIntensity: 0.18 }),
+    wallGrey: std({ color: "#dfe5ea", map: paint(), roughness: 0.82, emissive: "#dfe9f5", emissiveIntensity: 0.16 }),
+    navy: std({ color: "#2a4a6b", map: paint(), roughness: 0.6 }),
     cladding: std({ color: "#cdd3d8", map: claddingTex(), roughness: 0.8 }),
-    soffit: std({ color: "#b4bbc1", map: soffitTex(), roughness: 0.95 }),
+    soffit: new THREE.MeshLambertMaterial({ color: "#e6eaed", map: paint(), emissive: "#dde4ea", emissiveMap: paint(), emissiveIntensity: 0.5 }),
     skirting: std({ color: "#7f878e", roughness: 0.55 }),
-    alu: std({ color: "#b8c0c6", metalness: 0.7, roughness: 0.36 }),
+    alu: std({ color: "#ccd3d8", metalness: 0.45, roughness: 0.38, emissive: "#cfd8df", emissiveIntensity: 0.1 }),
     steel: std({ color: "#c8cdd1", metalness: 0.85, roughness: 0.28 }),
-    galv: std({ color: "#c2c9ce", metalness: 0.55, roughness: 0.48 }),
-    white: std({ color: "#f2f4f5", roughness: 0.6 }),
+    galv: std({ color: "#cdd4d9", metalness: 0.3, roughness: 0.46, emissive: "#cfd8df", emissiveIntensity: 0.2 }),
+    white: std({ color: "#f4f7fa", roughness: 0.55, emissive: "#e4ecf4", emissiveIntensity: 0.25 }),
     glass: glass(),
     glassBand: banded,
     steelDoor: std({ color: "#6f8090", roughness: 0.45, metalness: 0.3 }),
     timber: std({ color: "#ffffff", map: timberTex(), roughness: 0.62 }),
     vision: std({ color: "#33444f", roughness: 0.08, metalness: 0.45, envMapIntensity: 1.4 }),
-    light: new THREE.MeshBasicMaterial({ color: "#fffdf4", toneMapped: false }),
-    swirl: std({ color: "#ffffff", map: swirlTex(), roughness: 0.6 }),
-    squareDiffuser: std({ color: "#ffffff", map: squareDiffuserTex(), roughness: 0.6 }),
-    grille: std({ color: "#ffffff", map: grilleTex(), roughness: 0.6 }),
-    layin: std({ color: "#f5f6f7", map: layinTex(), roughness: 0.95 }),
+    light: new THREE.MeshBasicMaterial({ color: "#fffefb", toneMapped: false }),
+    swirl: new THREE.MeshBasicMaterial({ color: "#dde2e6", map: swirlTex() }),
+    squareDiffuser: new THREE.MeshBasicMaterial({ color: "#dde2e6", map: squareDiffuserTex() }),
+    grille: new THREE.MeshBasicMaterial({ color: "#dde2e6", map: grilleTex() }),
+    // Ceilings are lit evenly from below and never shine, so they are drawn without lighting.
+    layin: new THREE.MeshBasicMaterial({ color: "#dde2e6", map: layinTex() }),
     troffer: new THREE.MeshBasicMaterial({ color: "#ffffff", map: trofferTex(), toneMapped: false }),
-    access: std({ color: "#ffffff", map: accessTex(), roughness: 0.9 }),
-    slat: std({ color: "#b07a4c", roughness: 0.7 }),
+    access: new THREE.MeshBasicMaterial({ color: "#dde2e6", map: accessTex() }),
+    slat: std({ color: "#c08a58", roughness: 0.6, emissive: "#8a5a34", emissiveIntensity: 0.18 }),
     felt: std({ color: "#2f363c", roughness: 1 }),
     blind: std({ color: "#e4e6e2", roughness: 0.95, side: THREE.DoubleSide }),
     teal: std({ color: "#2a9d8f", roughness: 0.5 }),
@@ -416,25 +414,6 @@ function makeMaterials(): Record<ArchKey, THREE.Material> {
 }
 
 /* ================================================================== batching */
-
-/** Planar UVs from world position, so one tiling texture lines up across every merged face. */
-function worldUV(g: THREE.BufferGeometry, scale: number) {
-  const pos = g.getAttribute("position");
-  const nor = g.getAttribute("normal");
-  const uv = g.getAttribute("uv");
-  for (let i = 0; i < pos.count; i++) {
-    const nx = Math.abs(nor.getX(i));
-    const ny = Math.abs(nor.getY(i));
-    const nz = Math.abs(nor.getZ(i));
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    if (ny >= nx && ny >= nz) uv.setXY(i, x / scale, z / scale);
-    else if (nx >= nz) uv.setXY(i, z / scale, y / scale);
-    else uv.setXY(i, x / scale, y / scale);
-  }
-  uv.needsUpdate = true;
-}
 
 /** Collects geometry by material, then merges each material's pieces into one mesh. */
 export class Batch<K extends string = ArchKey> {
@@ -455,6 +434,11 @@ export class Batch<K extends string = ArchKey> {
     const g = new THREE.BoxGeometry(w, h, d);
     g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
     this.add(key, g);
+  }
+
+  /** The same box with its edges taken off by `c` metres, so they catch the light. */
+  bevel(key: K, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c = 0.002) {
+    this.add(key, bevelBox(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0), c).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
   }
 
   /** A flat rectangle facing down (a ceiling element), centred at (x, y, z). */
@@ -566,16 +550,17 @@ const EXT_WALLS: ExtWall[] = [
   { axis: "x", at: -6, from: 8, to: 14 + T, out: -1, face: BACK_WALL_FACE, key: "wall" },
   // Stockroom
   { axis: "z", at: -14, from: BACK_WALL_FACE, to: 2 + T, out: -1, face: -14, key: "wallGrey" },
-  { axis: "x", at: 2, from: -14, to: -8, out: 1, face: 2, key: "wallGrey" },
+  // (this and the store's front wall stop just short of the lab, or their cut ends show in its walls)
+  { axis: "x", at: 2, from: -14, to: -8.01, out: 1, face: 2, key: "wallGrey" },
   // Main lab and instrument room, west: the entrance wall is navy
   { axis: "z", at: -8, from: 2, to: 6, out: -1, face: -8, key: "navy" },
   { axis: "z", at: -8, from: 6, to: 14 + T, out: -1, face: -8, key: "wall" },
   // Instrument room, north
   { axis: "x", at: 14, from: -8, to: 8, out: 1, face: 14, key: "wall" },
   // Main lab and instrument room, east
-  { axis: "z", at: 8, from: 2, to: 14 + T, out: 1, face: 8, key: "wall" },
+  { axis: "z", at: 8, from: 1.998, to: 14 + T, out: 1, face: 8, key: "wall" },
   // Store
-  { axis: "x", at: 2, from: 8, to: 14, out: 1, face: 2, key: "wall" },
+  { axis: "x", at: 2, from: 8.01, to: 14, out: 1, face: 2, key: "wall" },
   { axis: "z", at: 14, from: BACK_WALL_FACE, to: 2 + T, out: 1, face: 14, key: "wall" },
 ];
 
@@ -843,70 +828,115 @@ function buildPartition(b: Batch, group: THREE.Group) {
 
 /* ================================================================== floors */
 
-interface FloorLook {
-  base: string;
-  band: string;
-  flecks: string[];
-  /** Coarse anti-slip grit. */
-  grit?: boolean;
-}
-
-const FLOORS: Record<RoomId, FloorLook> = {
-  lab: { base: "#c3cad1", band: "#959fa8", flecks: ["#b5bdc5", "#d2d8dd", "#a9b2ba", "#dde2e6"] },
-  stockroom: { base: "#a7aeb4", band: "#7c868e", flecks: ["#959da4", "#b9c0c5", "#8a9299"], grit: true },
-  store: { base: "#c7ccd2", band: "#9aa4ac", flecks: ["#b8bec5", "#d5dade", "#adb5bc"] },
-  instruments: { base: "#d3d9df", band: "#a8b2bb", flecks: ["#c6cdd4", "#dfe4e8", "#bac2c9"] },
+/** Resin colour in the middle of each room, and of the darker band round its walls. */
+const FLOORS: Record<RoomId, { base: string; band: string }> = {
+  lab: { base: "#b3bcc4", band: "#87929b" },
+  stockroom: { base: "#99a2a9", band: "#727d86" },
+  store: { base: "#b6bfc7", band: "#8b96a0" },
+  instruments: { base: "#bcc5cd", band: "#94a0aa" },
 };
 
+/**
+ * One floor per room, all in the same flaked resin. The band and the shade where the floor meets
+ * the walls are colours at the corners of a coarse grid, so they stay sharp however close you look.
+ */
 function buildFloors(group: THREE.Group, floors: THREE.Mesh[], mats: THREE.MeshStandardMaterial[]) {
+  const smooth = new THREE.MeshStandardMaterial({ map: epoxy(), vertexColors: true, roughness: 0.34 });
+  const gritty = new THREE.MeshStandardMaterial({ map: epoxy(), vertexColors: true, roughness: 0.72 });
+  mats.push(smooth, gritty);
+  const BAND = 0.3;
+  const steps = [0, 0.05, 0.12, 0.22, BAND, BAND + 0.004, 0.42, 0.7];
   for (const r of ROOMS) {
-    const w = r.maxX - r.minX;
-    const d = r.maxZ - r.minZ;
-    const ppm = 64; // texture pixels per metre
-    const look = FLOORS[r.id];
     const [ix0, ix1, iz0, iz1] = innerRect(r.id);
-    const tex = canvasTex(
-      Math.round(w * ppm),
-      Math.round(d * ppm),
-      (g) => {
-        const W = w * ppm;
-        const D = d * ppm;
-        g.fillStyle = look.base;
-        g.fillRect(0, 0, W, D);
-        // A 0.3 m darker band inside the walls (along the partition too)
-        const bw = 0.3 * ppm;
-        const px = (x: number) => (x - r.minX) * ppm;
-        const pz = (z: number) => (z - r.minZ) * ppm;
-        g.fillStyle = look.band;
-        g.fillRect(px(ix0), pz(iz0), (ix1 - ix0) * ppm, bw);
-        g.fillRect(px(ix0), pz(iz1) - bw, (ix1 - ix0) * ppm, bw);
-        g.fillRect(px(ix0), pz(iz0), bw, (iz1 - iz0) * ppm);
-        g.fillRect(px(ix1) - bw, pz(iz0), bw, (iz1 - iz0) * ppm);
-        g.fillStyle = look.base;
-        g.fillRect(px(ix0) + bw + 2, pz(iz0) + bw + 2, (ix1 - ix0) * ppm - 2 * bw - 4, (iz1 - iz0) * ppm - 2 * bw - 4);
-        // Fine flecks in the resin: small and close to the base colour, so the floor reads as
-        // seamless epoxy rather than terrazzo.
-        speckle(g, W, D, Math.round(w * d * 140), look.flecks.map((c) => c + "66"), 31 + r.minX, 1);
-        if (look.grit) speckle(g, W, D, Math.round(w * d * 260), ["rgba(255,255,255,.18)", "rgba(0,0,0,.10)"], 41, 1);
-        // Barely visible trowel sheen
-        const sheen = g.createLinearGradient(0, 0, W, D);
-        sheen.addColorStop(0, "rgba(255,255,255,.05)");
-        sheen.addColorStop(0.5, "rgba(255,255,255,0)");
-        sheen.addColorStop(1, "rgba(255,255,255,.04)");
-        g.fillStyle = sheen;
-        g.fillRect(0, 0, W, D);
-      },
-      false,
-    );
-    const m = new THREE.MeshStandardMaterial({ map: tex, roughness: r.id === "stockroom" ? 0.82 : 0.5, metalness: 0, envMapIntensity: 0.22 });
-    mats.push(m);
-    const f = new THREE.Mesh(new THREE.PlaneGeometry(w, d), m);
-    f.rotation.x = -Math.PI / 2;
-    f.position.set((r.minX + r.maxX) / 2, 0, (r.minZ + r.maxZ) / 2);
+    const lines = (lo: number, hi: number, a: number, c: number) => [lo, ...steps.map((s) => a + s), ...steps.map((s) => c - s).reverse(), hi].filter((v, i, all) => i === 0 || v > all[i - 1] + 1e-6);
+    const xs = lines(r.minX, r.maxX, ix0, ix1);
+    const zs = lines(r.minZ, r.maxZ, iz0, iz1);
+    const base = new THREE.Color(FLOORS[r.id].base);
+    const band = new THREE.Color(FLOORS[r.id].band);
+    const pos: number[] = [];
+    const nor: number[] = [];
+    const uv: number[] = [];
+    const col: number[] = [];
+    const index: number[] = [];
+    for (const z of zs)
+      for (const x of xs) {
+        const d = Math.max(0, Math.min(x - ix0, ix1 - x, z - iz0, iz1 - z));
+        const shade = 1 - 0.42 * Math.max(0, 1 - d / 0.7) ** 2.2;
+        const c = d <= BAND + 0.001 ? band : base;
+        pos.push(x, 0, z);
+        nor.push(0, 1, 0);
+        uv.push(x / 1.1, z / 1.1);
+        col.push(c.r * shade, c.g * shade, c.b * shade);
+      }
+    const n = xs.length;
+    for (let j = 0; j + 1 < zs.length; j++)
+      for (let i = 0; i + 1 < n; i++) {
+        const k = j * n + i;
+        index.push(k, k + n, k + 1, k + 1, k + n, k + n + 1);
+      }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(index);
+    const f = new THREE.Mesh(g, r.id === "stockroom" ? gritty : smooth);
+    // Shadows fall on a floor; it has nothing below it to shade.
+    f.receiveShadow = true;
+    f.userData.shadowed = true;
     f.userData.floor = r.id;
     floors.push(f);
     group.add(f);
   }
+}
+
+/* ================================================================== baked shade and glow */
+
+/** Shade in the corners of each room, glow round the ceiling lights, and daylight inside the window. */
+function buildShade(): THREE.Mesh {
+  const s = new Shade();
+  const E = 0.003;
+  for (const r of ROOMS) {
+    const [x0, x1, z0, z1] = innerRect(r.id);
+    const y1 = ROOM_CEILING[r.id];
+    const lab = r.id === "lab";
+    // Upright corners; the lab's front corners stop short of the entrance and the glass partition.
+    for (const [x, sx] of [
+      [x0 + E, 1],
+      [x1 - E, -1],
+    ])
+      for (const [z, sz] of [
+        [z0 + E, 1],
+        [z1 - E, -1],
+      ]) {
+        const front = lab && sz < 0;
+        const reach = front ? 0.12 : 0.34;
+        s.strip([x, 0.1, z], [0, y1 - 0.1, 0], [0, 0, sz * reach], 0.24);
+        if (!front) s.strip([x, 0.1, z], [0, y1 - 0.1, 0], [sx * reach, 0, 0], 0.24);
+      }
+    // Under the ceiling, and on it.
+    const drop = 0.26;
+    s.strip([x0, y1, z0 + E], [x1 - x0, 0, 0], [0, -drop, 0], 0.2);
+    if (!lab) s.strip([x0, y1, z1 - E], [x1 - x0, 0, 0], [0, -drop, 0], 0.2);
+    s.strip([x0 + E, y1, z0], [0, 0, z1 - z0], [0, -drop, 0], 0.2);
+    s.strip([x1 - E, y1, z0], [0, 0, z1 - z0], [0, -drop, 0], 0.2);
+    const y = y1 - E;
+    s.strip([x0, y, z0], [x1 - x0, 0, 0], [0, 0, 0.5], 0.2);
+    s.strip([x0, y, z1], [x1 - x0, 0, 0], [0, 0, -0.5], 0.2);
+    s.strip([x0, y, z0], [0, 0, z1 - z0], [0.5, 0, 0], 0.2);
+    s.strip([x1, y, z0], [0, 0, z1 - z0], [-0.5, 0, 0], 0.2);
+  }
+  for (const [y, w, d, xs, zs] of [
+    [ROOM_CEILING.stockroom, 0.6, 1.2, [-12.3, -9.9], [-4.2, -1.2, 1.2]],
+    [ROOM_CEILING.store, 0.6, 1.2, [9.9, 12.3], [-4.2, -1.2, 1.2]],
+    [ROOM_CEILING.instruments, 0.6, 0.6, [-6.3, -3.9, -1.5, 0.9, 3.3, 5.7], [7.5, 9.9, 12.3]],
+  ] as [number, number, number, number[], number[]][])
+    for (const x of xs) for (const z of zs) s.around(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y - E, 0.45, 0.5, true);
+  // Daylight on the floor inside the east window, broken by its glazing bars.
+  const east = WINDOWS.find((w) => w.id === "lab-east")!;
+  const pane = (east.to - east.from) / east.panes;
+  for (let i = 0; i < east.panes; i++) s.strip([east.at - 0.35, 0.002, east.from + i * pane + 0.05], [0, 0, pane - 0.1], [-1.9, 0, -0.5], 0.3, 0, true);
+  return s.mesh("shell:shade");
 }
 
 /* ================================================================== ceilings and services */
@@ -1095,10 +1125,22 @@ function buildOutside(group: THREE.Group, mats: Record<ArchKey, THREE.Material>,
   ring(0, 25, 34, 8, 10);
   ring(0, -18, 40, 8, 12);
   const trunkMat = new THREE.MeshStandardMaterial({ color: "#6b5440", roughness: 0.9 });
-  const crownMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.85, flatShading: true });
+  const crownMat = new THREE.MeshLambertMaterial({ color: "#ffffff", map: leafTex(), emissive: "#31451f", emissiveIntensity: 0.35 });
   own.push(trunkMat, crownMat);
   const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.18, 2.4, 7), trunkMat, spots.length);
-  const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.6, 1), crownMat, spots.length);
+  // A lumpy ball, dappled with leaves.
+  const crown = mergeVertices(new THREE.IcosahedronGeometry(1.6, 1).deleteAttribute("uv").deleteAttribute("normal"));
+  const cp = crown.getAttribute("position");
+  const cuv = new Float32Array(cp.count * 2);
+  for (let i = 0; i < cp.count; i++) {
+    cuv[i * 2] = (cp.getX(i) + cp.getZ(i) * 0.7) / 1.5;
+    cuv[i * 2 + 1] = (cp.getY(i) + cp.getZ(i) * 0.7) / 1.5;
+    const k = 0.82 + r() * 0.34;
+    cp.setXYZ(i, cp.getX(i) * k, cp.getY(i) * k, cp.getZ(i) * k);
+  }
+  crown.setAttribute("uv", new THREE.BufferAttribute(cuv, 2));
+  crown.computeVertexNormals();
+  const crowns = new THREE.InstancedMesh(crown, crownMat, spots.length);
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const s = new THREE.Vector3();
@@ -1159,6 +1201,9 @@ export function buildBuilding(): Building {
   buildPartition(b, group);
   buildCeilings(b);
   b.build(mats, group, "shell");
+  const shade = buildShade();
+  group.add(shade);
+  own.push(shade.material as THREE.Material);
   buildFloors(group, floors, floorMats);
   buildOutside(group, mats, own);
   const reflective = [mats.glass, mats.glassBand, mats.alu, mats.steel, mats.galv, mats.vision, mats.steelDoor, ...floorMats] as THREE.MeshStandardMaterial[];
