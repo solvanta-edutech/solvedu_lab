@@ -10,6 +10,7 @@ import apparatusJson from "../data/apparatus.json";
 import { assetUrl, recordFor } from "../data/inventory";
 import { makeApparatus, setScreenText } from "./apparatus-models";
 import { makeInstrument } from "./instrument-models";
+import { fuseStill, RoomSight, splitByPlace } from "./still";
 import { buildBuilding } from "./architecture";
 import { buildFurniture } from "./furniture";
 import { buildWorkstations } from "./workstations";
@@ -25,6 +26,7 @@ import {
   STATIONS,
   stationStand,
   SAFETY,
+  roomAt,
   STOCK_UNITS,
   STORE_UNITS,
   unitSlot,
@@ -123,6 +125,45 @@ export class World {
     this.buildStockroom();
     this.buildStore();
     this.buildInstrumentRoom();
+  }
+
+  // ------------------------------------------------------------------ drawing less
+  /** Which rooms are in view: the rest are left out of the drawing. */
+  readonly sight = new RoomSight();
+
+  /**
+   * Called once, when everything is built and its shadows are set: what never moves is drawn joined,
+   * the stools by the place they stand, and the contents of each room can be left out with it.
+   * Things that can be taken (stock bottles, apparatus) stay separate; so do screens and labels.
+   */
+  settle() {
+    const loose = new Set<THREE.Object3D>([...this.stockBottles.values(), ...this.apparatus.values()]);
+    const lab = [this.furniture.group, ...this.group.children.filter((o) => o.name === "storage-furniture")];
+    for (const o of this.furniture.group.children.filter((c) => (c as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh[]) {
+      this.furniture.group.remove(o);
+      this.furniture.group.add(...splitByPlace(o, 4));
+      o.dispose();
+    }
+    const fixed: Record<string, THREE.Object3D[]> = {};
+    for (const o of this.group.children) {
+      if (loose.has(o) || lab.includes(o) || o === this.building.group) continue;
+      const p = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+      const r = roomAt(p.x, p.z)?.id;
+      if (r) (fixed[r] ??= []).push(o);
+    }
+    for (const [r, list] of Object.entries(fixed)) {
+      const joined = new THREE.Group();
+      joined.name = `still:${r}`;
+      this.group.add(joined);
+      fuseStill(joined, list);
+    }
+    this.group.updateMatrixWorld(true);
+    for (const o of lab) for (const c of o.children) this.sight.add(c);
+    for (const o of this.group.children) if (!lab.includes(o) && o !== this.building.group) for (const c of o.name.startsWith("still:") ? o.children : [o]) this.sight.add(c);
+    // Nothing here moves again (what is set out on the side bench later is added then).
+    this.group.traverse((o) => {
+      o.matrixAutoUpdate = false;
+    });
   }
 
   // ------------------------------------------------------------------ rooms

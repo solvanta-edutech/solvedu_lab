@@ -9,6 +9,8 @@
  */
 
 import * as THREE from "three";
+import type { RoomSight } from "./still";
+import { leanLights, leanReflections, markRough, shadowDepth } from "./shading";
 
 /** What a lab's ceiling panels, window and pale walls look like to a shiny surface. */
 export function labEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
@@ -46,6 +48,7 @@ export function shadowFlags(m: THREE.Mesh, cast = true) {
   m.userData.shadowed = true;
   const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as Mat;
   if (!mat || !("roughness" in mat)) return;
+  markRough(mat);
   m.receiveShadow = !mat.transparent;
   m.castShadow = cast && !mat.transparent && m.geometry.type !== "PlaneGeometry" && m.geometry.type !== "CircleGeometry";
 }
@@ -66,6 +69,8 @@ export class Stage {
   private wakeUntil = 0;
   private lastDraw = 0;
   private readonly centre = new THREE.Vector3(NaN);
+  /** Rooms out of view are left out of the picture (never out of the shadows, or they would come and go). */
+  sight: RoomSight | null = null;
   /** Frames drawn and frames that did not need drawing. */
   readonly counts = { drawn: 0, skipped: 0, shadows: 0 };
 
@@ -77,6 +82,7 @@ export class Stage {
     private readonly live: THREE.Object3D,
     private readonly host: HTMLElement,
   ) {
+    leanLights();
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     // Keeps the colour of an indicator or a salt as it was chosen, where a film curve shifts it.
     renderer.toneMapping = THREE.NeutralToneMapping;
@@ -85,13 +91,23 @@ export class Stage {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.setPixelRatio(this.now);
+    scene.onBeforeRender = (_r, _s, cam) => this.sight?.away(cam);
+    scene.onAfterRender = () => this.sight?.back();
+    const shadows = renderer.shadowMap.render;
+    renderer.shadowMap.render = (lights, s, cam) => {
+      if (!renderer.shadowMap.needsUpdate) return;
+      this.sight?.back();
+      shadows.call(renderer.shadowMap, lights, s, cam);
+    };
     scene.environment = labEnvironment(renderer);
+    leanReflections(renderer, scene.environment);
     scene.environmentIntensity = 0.62;
     scene.add(new THREE.HemisphereLight("#ffffff", "#8f979c", 0.55));
     const k = this.key;
     k.castShadow = readLow() ? false : true;
     k.shadow.mapSize.set(2048, 2048);
-    k.shadow.radius = 4;
+    k.shadow.map = shadowDepth(renderer, 2048);
+    k.shadow.camera.updateProjectionMatrix();
     k.shadow.bias = -0.0002;
     k.shadow.normalBias = 0.004;
     scene.add(k, k.target);
@@ -152,7 +168,9 @@ export class Stage {
     const visit = (o: THREE.Object3D) => {
       if (!o.visible) return;
       const mesh = o as THREE.InstancedMesh;
-      if (mesh.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Line).isLine) {
+      if (!o.layers.test(this.camera.layers)) {
+        // Not drawn itself (a joined copy is, or it is broken and gone).
+      } else if (mesh.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Line).isLine) {
         if (mesh.isMesh) shadowFlags(mesh);
         const e = o.matrixWorld.elements;
         let h = o.id;

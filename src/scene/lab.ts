@@ -11,6 +11,7 @@ import type { Item, Readings } from "../engine/types";
 import { VesselError, VesselRegistry, type BuiltInVesselId, type TubeId, type VesselId } from "../engine/vessels";
 import { assetUrl, recordFor } from "../data/inventory";
 import { decorateScene } from "./architecture";
+import { TAP_ONLY, fuseStill } from "./still";
 import { World, type InfoKey } from "./world";
 import { Walker } from "./walk";
 import { Stage, shadowFlags } from "./stage";
@@ -533,6 +534,9 @@ export class LabScene {
     this.world.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) shadowFlags(o as THREE.Mesh, !/ceil|wall|roof|shell|glass/i.test(o.name));
     });
+    this.world.settle();
+    this.stage.sight = this.world.sight;
+    this.raycaster.layers.enable(TAP_ONLY);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.copy(this.toWorld(0, 0.72, -0.45));
@@ -547,6 +551,10 @@ export class LabScene {
     this.buildRoom();
     this.buildBeaker();
     this.buildShelf(items);
+    // The bench, shelf and wall fittings never move: drawn joined. (What moves or is tapped by name has userData, or comes later.)
+    const still = this.root.children.filter((o) => (o as THREE.Mesh).isMesh && o.visible && !Object.keys(o.userData).length);
+    for (const o of still) shadowFlags(o as THREE.Mesh);
+    fuseStill(this.root, still);
     this.buildSolidTools();
     this.buildBurner();
     this.buildRig();
