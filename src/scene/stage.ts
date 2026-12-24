@@ -79,18 +79,48 @@ function nearFirst() {
 }
 
 const LOW = "edulabs-no-shadows";
+const DAY = 86400e3;
+/** The coarsest drawing used while things move. */
+const FLOOR = 0.6;
+
+export interface Quality {
+  /** Drawing resolution while things move. */
+  ratio: number;
+  shadows: boolean;
+  /** Quick spells in a row, and slow ones at the coarsest. */
+  good: number;
+  poor: number;
+}
+
+/**
+ * The next drawing quality, from how long a frame has been taking (ms). A little slow: a little coarser.
+ * Very slow: straight to the coarsest and no shadows, since going there by steps would take a weak phone half a minute.
+ */
+export function nextQuality(q: Quality, ms: number, max: number): Quality {
+  if (ms > 22) {
+    const down = Math.max(FLOOR, ms > 45 ? FLOOR : q.ratio - 0.2);
+    const atFloor = q.ratio <= FLOOR;
+    const poor = atFloor ? q.poor + 1 : q.poor;
+    return { ratio: Math.min(q.ratio, down), shadows: q.shadows && ms <= 90 && !(atFloor && (ms > 45 || poor >= 3)), good: 0, poor };
+  }
+  if (ms < 14 && q.ratio < max) return q.good >= 2 ? { ...q, ratio: Math.min(max, q.ratio + 0.15), good: 0, poor: 0 } : { ...q, good: q.good + 1 };
+  return { ...q, good: 0 };
+}
+
+/** How sharp to draw a picture that will stand still: as sharp as the screen, unless that one frame would take too long. */
+export const restRatio = (q: Quality, ms: number, max: number) => Math.min(max, Math.max(q.ratio, q.ratio * Math.sqrt(300 / Math.max(ms, 1))));
 
 export class Stage {
   readonly key = new THREE.DirectionalLight("#fffaf3", 2.2);
   /** Drawing resolution now, and the most this screen can use. */
   private readonly max = Math.min(window.devicePixelRatio || 1, 2);
-  private moving = Math.min(window.devicePixelRatio || 1, 1.5);
-  private now = this.moving;
+  private q: Quality = { ratio: Math.min(window.devicePixelRatio || 1, 1.5), shadows: true, good: 0, poor: 0 };
+  private now = this.q.ratio;
   private pinned = false;
-  private perf = { last: 0, acc: 0, n: 0, good: 0, poor: 0 };
+  private perf = { last: 0, acc: 0, n: 0, worst: 0, ms: 16 };
   private sig = 0;
   private shadowSig = 0;
-  private still = 0;
+  private stillSince = 0;
   private wakeUntil = 0;
   private lastDraw = 0;
   private readonly centre = new THREE.Vector3(NaN);
@@ -130,7 +160,7 @@ export class Stage {
     scene.environmentIntensity = 0.62;
     scene.add(new THREE.HemisphereLight("#ffffff", "#8f979c", 0.55));
     const k = this.key;
-    k.castShadow = readLow() ? false : true;
+    k.castShadow = this.q.shadows = !readLow();
     k.shadow.mapSize.set(2048, 2048);
     k.shadow.map = shadowDepth(renderer, 2048);
     k.shadow.camera.updateProjectionMatrix();
@@ -140,7 +170,10 @@ export class Stage {
     // Any input keeps the picture live for a moment, whatever it goes on to change.
     const wake = () => this.wake();
     for (const e of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown", "keyup", "resize"]) window.addEventListener(e, wake, { passive: true, capture: true });
-    document.addEventListener("visibilitychange", wake);
+    document.addEventListener("visibilitychange", () => {
+      this.perf.last = 0; // time away is not time spent drawing
+      wake();
+    });
   }
 
   get renderScale() {
@@ -269,24 +302,24 @@ export class Stage {
     const [sig, shadow] = this.look();
     const moved = sig !== this.sig;
     this.sig = sig;
-    if (moved || now < this.wakeUntil) this.still = 0;
-    else this.still++;
-    if (this.still > 3) {
-      // Nothing is changing. Draw it once as sharp as the screen allows, then rest; a slow
-      // heartbeat catches anything the watcher does not know about.
-      const sharpen = !this.pinned && this.now !== this.max;
-      if (!sharpen && now - this.lastDraw < 1000) {
-        this.counts.skipped++;
-        this.perf.last = 0;
-        return;
-      }
-      if (sharpen) this.setRatio(this.max);
-      this.perf.last = 0;
-    } else {
+    if (moved || now < this.wakeUntil) {
+      this.stillSince = 0;
       if (!this.pinned) {
         this.adapt(now);
-        this.setRatio(this.moving);
+        this.setRatio(this.q.ratio);
       }
+    } else {
+      // Nothing is changing. A moment later draw it once, sharp, then rest; a slow heartbeat catches
+      // anything the watcher does not know about.
+      this.perf.last = 0;
+      this.stillSince ||= now;
+      const rest = restRatio(this.q, this.perf.ms, this.max);
+      const sharpen = !this.pinned && this.now < rest - 0.01 && now - this.stillSince > 350;
+      if (!sharpen && now - this.lastDraw < 1000) {
+        this.counts.skipped++;
+        return;
+      }
+      if (sharpen) this.setRatio(rest);
     }
     if (shadow !== this.shadowSig) {
       this.shadowSig = shadow;
@@ -301,43 +334,36 @@ export class Stage {
     this.scene.matrixWorldAutoUpdate = true;
   }
 
-  /** Every 30 frames or so: slower than about 45 a second, draw fewer pixels; quick for a while, draw more. */
+  /** Every 30 frames, or sooner when they are slow: is this quality right for this device? */
   private adapt(now: number) {
     const p = this.perf;
     const ms = now - p.last;
-    if (p.last && ms < 250) {
-      // (a longer gap is a switched tab or a stall, not the drawing)
+    if (p.last) {
       p.acc += ms;
       p.n++;
+      p.worst = Math.max(p.worst, ms);
     }
     p.last = now;
-    if (p.n < 30) return;
-    const avg = p.acc / p.n;
-    p.acc = p.n = 0;
-    if (avg > 22) {
-      p.good = 0;
-      if (this.moving > 0.75) this.moving = Math.max(0.75, this.moving - 0.2);
-      else if (this.key.castShadow && ++p.poor >= 3) {
-        // Already at the coarsest and still slow: this device does without shadows, now and next time.
-        this.key.castShadow = false;
-        try {
-          localStorage.setItem(LOW, "1");
-        } catch {
-          /* private browsing: it is worked out again next time */
-        }
+    if (p.n < 30 && (p.n < 5 || p.acc < 1000)) return;
+    p.ms = (p.acc - p.worst) / (p.n - 1); // one long frame is a hitch, not the pace
+    p.acc = p.n = p.worst = 0;
+    const shadows = this.q.shadows;
+    this.q = nextQuality(this.q, p.ms, this.max);
+    if (shadows && !this.q.shadows) {
+      this.key.castShadow = false;
+      try {
+        localStorage.setItem(LOW, String(Date.now()));
+      } catch {
+        /* private browsing: it is worked out again next time */
       }
-    } else if (avg < 14 && this.moving < this.max) {
-      if (++p.good >= 3) {
-        this.moving = Math.min(this.max, this.moving + 0.15);
-        p.good = 0;
-      }
-    } else p.good = 0;
+    }
   }
 }
 
+/** Shadows were too much for this device within the last day. (After that it gets another try.) */
 function readLow(): boolean {
   try {
-    return localStorage.getItem(LOW) === "1";
+    return Date.now() - Number(localStorage.getItem(LOW) ?? 0) < DAY;
   } catch {
     return false;
   }
