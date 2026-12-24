@@ -587,6 +587,20 @@ export class LabScene {
     this.bindInput();
     this.resize();
     window.addEventListener("resize", () => this.resize());
+    // Once the shelf is up: ready what is not in view yet. A liquid cut off at its level, as it is drawn while
+    // its vessel is held, can only be readied by drawing one: a speck of it, for a moment.
+    window.setTimeout(() => {
+      this.stage.warm();
+      const held = liquidMaterial();
+      held.clippingPlanes = [this.clipPlane];
+      held.side = THREE.DoubleSide;
+      const speck = new THREE.Mesh(this.liquid.geometry, held);
+      speck.scale.setScalar(1e-5);
+      speck.frustumCulled = false;
+      speck.raycast = () => {};
+      this.root.add(speck);
+      window.setTimeout(() => this.root.remove(speck), 1500);
+    }, 3500);
   }
 
   private buildRoom() {
@@ -3947,7 +3961,7 @@ export class LabScene {
     const tick = sign("✓", "#2f7fe0");
     const cross = sign("✕", "#e08a00");
     const flat = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false } as const;
-    const ring = new THREE.Mesh(softRing(0.96, 0.045, 0.09), new THREE.MeshBasicMaterial({ ...flat, vertexColors: true, side: THREE.DoubleSide }));
+    const ring = new THREE.Mesh(softRing(0.96, 0.045, 0.09), new THREE.MeshBasicMaterial({ ...flat, vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true }));
     const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), new THREE.MeshBasicMaterial({ ...flat, map: tick }));
     ring.rotation.x = mark.rotation.x = -Math.PI / 2;
     ring.renderOrder = mark.renderOrder = 9;
@@ -5466,7 +5480,7 @@ export class LabScene {
     this.scene.add(mark);
     this.activeMark = mark;
     // Where a carried piece of equipment would be set down.
-    const ring = new THREE.Mesh(softRing(0.95, 0.05, 0.1), new THREE.MeshBasicMaterial({ color: "#2a9d8f", vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    const ring = new THREE.Mesh(softRing(0.95, 0.05, 0.1), new THREE.MeshBasicMaterial({ color: "#2a9d8f", vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false }));
     ring.rotation.x = -Math.PI / 2;
     ring.renderOrder = -0.5; // on the bench, under all glass
     ring.visible = false;

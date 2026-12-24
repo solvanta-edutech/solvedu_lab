@@ -401,7 +401,7 @@ function gauzeMaterial() {
     t.repeat.set(6, 6);
     t.anisotropy = 16;
   }
-  return (gauze = new THREE.MeshStandardMaterial({ map, alphaMap, transparent: true, depthWrite: false, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide }));
+  return (gauze = new THREE.MeshStandardMaterial({ map, alphaMap, transparent: true, depthWrite: false, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide, forceSinglePass: true }));
 }
 
 /**

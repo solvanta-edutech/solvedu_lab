@@ -407,7 +407,7 @@ export class Shade {
     g.setIndex(this.index);
     const m = new THREE.Mesh(
       g,
-      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
     );
     m.name = name;
     m.renderOrder = -1; // on the solid things, behind every piece of glass

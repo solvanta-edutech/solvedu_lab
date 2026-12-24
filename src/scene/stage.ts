@@ -42,13 +42,18 @@ export function labEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
 
 type Mat = THREE.MeshStandardMaterial;
 
+/** Drawn back then front. three.js counts that as two changes to the material at every drawing, so its version says nothing. */
+const twice = (m: THREE.Material) => m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass;
+
+const trim = (m: THREE.Material) => lean(m, /^edulabs-(glass|liquid)$/.test(m.customProgramCacheKey()));
+
 /** Solid things cast and receive shadows; glass, liquid, glows and flat marks do not cast one. */
 export function shadowFlags(m: THREE.Mesh, cast = true) {
   if (m.userData.shadowed) return;
   m.userData.shadowed = true;
   const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as Mat;
   if (!mat || !("roughness" in mat)) return;
-  lean(mat, /^edulabs-(glass|liquid)$/.test(mat.customProgramCacheKey()));
+  trim(mat);
   m.receiveShadow = !mat.transparent;
   m.castShadow = cast && !mat.transparent && m.geometry.type !== "PlaneGeometry" && m.geometry.type !== "CircleGeometry";
 }
@@ -142,6 +147,48 @@ export class Stage {
     return this.now;
   }
 
+  /**
+   * Get ready, in the pauses, what has not been shown yet: a flame, a splint, the next room. Without this its
+   * shader and pictures are made in the frame that first shows it, which stops the picture for a moment.
+   */
+  warm() {
+    const { renderer, scene, camera } = this;
+    const known = (x: object, key: string) => (renderer.properties.get(x) as Record<string, unknown>)[key] !== undefined;
+    const idle = (fn: () => void) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 500 }) : window.setTimeout(fn, 30));
+    const seen = new Set<object>();
+    const jobs: (() => void)[] = [];
+    const add = (o: THREE.Object3D) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.material) return;
+      for (const m of [mesh.material].flat()) {
+        if (!m.visible || seen.has(m)) continue;
+        seen.add(m);
+        if (!known(m, "currentProgram"))
+          jobs.push(() => {
+            if (known(m, "currentProgram")) return;
+            trim(m);
+            // (this one mesh, not what hangs from it)
+            const kids = mesh.children;
+            mesh.children = [];
+            renderer.compile(mesh, camera, scene);
+            mesh.children = kids;
+          });
+        for (const t of Object.values(m) as THREE.Texture[]) {
+          if (!t?.isTexture || seen.has(t) || !t.version || !t.image) continue;
+          seen.add(t);
+          if (!known(t, "__webglTexture")) jobs.push(() => void (known(t, "__webglTexture") || renderer.initTexture(t)));
+        }
+      }
+    };
+    scene.traverse(add);
+    const step = () => {
+      const t = performance.now();
+      while (jobs.length && performance.now() - t < 4) jobs.shift()!();
+      if (jobs.length) idle(step);
+    };
+    idle(step);
+  }
+
   /** Draw every frame for a while: something the watcher cannot see is about to change. */
   wake(seconds = 0.6) {
     this.wakeUntil = Math.max(this.wakeUntil, performance.now() + seconds * 1000);
@@ -201,7 +248,7 @@ export class Stage {
         if (mesh.castShadow) b = (Math.imul(b, 31) + h) | 0;
         const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as Mat;
         if (m) {
-          h = (Math.imul(h, 31) + m.id + (m.color?.getHex() ?? 0) + (m.map?.version ?? 0) + m.version) | 0;
+          h = (Math.imul(h, 31) + m.id + (m.color?.getHex() ?? 0) + (m.map?.version ?? 0) + (twice(m) ? 0 : m.version)) | 0;
           h = mix(h, m.opacity);
           if (m.emissive) h = mix((h + m.emissive.getHex()) | 0, m.emissiveIntensity);
         }
@@ -248,7 +295,10 @@ export class Stage {
     }
     this.lastDraw = now;
     this.counts.drawn++;
+    // (the matrices are up to date: see above)
+    this.scene.matrixWorldAutoUpdate = false;
     this.renderer.render(this.scene, this.camera);
+    this.scene.matrixWorldAutoUpdate = true;
   }
 
   /** Every 30 frames or so: slower than about 45 a second, draw fewer pixels; quick for a while, draw more. */
