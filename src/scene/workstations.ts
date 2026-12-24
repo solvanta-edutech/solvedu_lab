@@ -137,14 +137,14 @@ const WALL_LAYOUT: WorkstationLayout = {
     { x: 3.35, z: 0.15 },
   ],
   toolRest: {
-    pipette25: { x: -1.95, z: 1.1 },
-    pipette20: { x: -1.95, z: 0.65 },
-    cyl10: { x: -2.0, z: -0.35 },
-    cyl25: { x: -1.7, z: -0.35 },
-    cyl50: { x: -2.0, z: 0.1 },
-    cyl100: { x: -1.65, z: 0.1 },
+    pipette25: { x: -1.29, z: -0.02 },
+    pipette20: { x: -1.345, z: 0.25 },
+    cyl10: { x: -3.38, z: 1.07 },
+    cyl25: { x: -3.38, z: 0.77 },
+    cyl50: { x: -3.38, z: 0.42 },
+    cyl100: { x: -3.38, z: 0.02 },
   },
-  sink: { x: -3.0, z: 0.25 },
+  sink: { x: -3.28, z: -0.78 },
 };
 
 /**
@@ -169,8 +169,8 @@ function islandLayout(mirror: number, sinkX: number, sinkZ: number): Workstation
       burner: m(-1.95, 0.55),
       rack: m(-2.2, -0.85),
       toolTile: m(-0.55, 0.8),
-      beaker: m(1.0, -0.74),
-      bath: m(2.05, 0.35),
+      beaker: m(0.5, -0.74),
+      bath: m(2.45, 0.35),
     },
     // A small worktop reagent tray at the back by the sink: for bottles too tall for the shelf, or
     // when the shelf is full.

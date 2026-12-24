@@ -22,7 +22,7 @@ export interface ChemicalRecord {
   category: string;
   simulation: { engine_item_id: string; modelled?: boolean };
   batch: string;
-  container: { container_type: string; material: string; capacity_ml: number; asset_id: string };
+  container: { container_type: string; material: string; capacity_ml: number; asset_id: string; dimensions_mm?: { body_diameter: number; height_with_cap: number; cap_diameter?: number } };
   label: {
     texture: string;
     ghs_pictograms: string[];

@@ -562,23 +562,24 @@ function buildIsland(b: Batch<FK>, isl: (typeof ISLANDS)[number], index: number,
   const x0 = Math.min(sp0, sp1);
   const x1 = Math.max(sp0, sp1);
   const T = BENCH_TOP;
-  const capY = T + 0.356;
-  b.box("panel", x0, T + 0.012, cz - 0.06, x1, T + 0.34, cz + 0.06);
+  // It ends under the lower glass tier: bottles stand over it, on both halves of the shelf.
+  const capY = T + 0.311;
+  b.box("panel", x0, T + 0.012, cz - 0.06, x1, T + 0.297, cz + 0.06);
   b.box("plinth", x0 + 0.004, T, cz - 0.056, x1 - 0.004, T + 0.012, cz + 0.056); // shadow-gap base
-  b.bevel("alu", x0 - 0.004, T + 0.34, cz - 0.066, x1 + 0.004, capY, cz + 0.066, 0.004); // capping rail
+  b.bevel("alu", x0 - 0.004, T + 0.297, cz - 0.066, x1 + 0.004, capY, cz + 0.066, 0.004); // capping rail
   // Joint lines between the removable access panels on both faces
-  for (const v of [0.72, 1.42]) for (const sd of [-1, 1]) b.box("plinth", u(v) - 0.002, T + 0.02, cz + sd * 0.0605 - 0.0005, u(v) + 0.002, T + 0.335, cz + sd * 0.0605 + 0.0005);
+  for (const v of [0.72, 1.42]) for (const sd of [-1, 1]) b.box("plinth", u(v) - 0.002, T + 0.02, cz + sd * 0.0605 - 0.0005, u(v) + 0.002, T + 0.292, cz + sd * 0.0605 + 0.0005);
   // End service panels with four fixing screws (the plumbing and gas connections sit behind them)
   for (const [xe, e] of [
     [x0, -1],
     [x1, 1],
   ] as const) {
-    b.box("steel", xe + e * 0.0005 - 0.001, T + 0.06, cz - 0.045, xe + e * 0.0005 + 0.001, T + 0.3, cz + 0.045);
+    b.box("steel", xe + e * 0.0005 - 0.001, T + 0.06, cz - 0.045, xe + e * 0.0005 + 0.001, T + 0.28, cz + 0.045);
     for (const [yy, zz] of [
       [0.08, -0.03],
       [0.08, 0.03],
-      [0.28, -0.03],
-      [0.28, 0.03],
+      [0.26, -0.03],
+      [0.26, 0.03],
     ]) b.box("socket", xe + e * 0.0015 - 0.002, T + yy - 0.005, cz + zz - 0.005, xe + e * 0.0015 + 0.002, T + yy + 0.005, cz + zz + 0.005);
   }
   // Frame: end uprights (50 x 100 mm), a slim mid post, and the top beam

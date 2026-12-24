@@ -66,6 +66,8 @@ export const SIDE_BENCH = { cx: 1.7, cz: -5.525, w: 1.5, d: 0.85 };
 
 /** Bench footprint (width along the bench, metres) of each model, for laying out the side bench. */
 const FOOTPRINT: Record<string, number> = { beaker: 0.1, pipette: 0.52, burette: 0.24, hotplate: 0.24, waterbath: 0.4, balance: 0.24, distillation: 0.38, testtubes: 0.24, centrifuge: 0.28, thermometer: 0.32, phmeter: 0.26, meter: 0.26, colorimeter: 0.22, tile: 0.18, sepfunnel: 0.14 };
+/** The two pipettes lie end to end on one shelf: moved apart so they do not touch (metres). */
+const NUDGE: Record<string, number> = { pipette25: -0.05, pipette20: 0.015 };
 const footprint = (model: string) => FOOTPRINT[model] ?? 0.14;
 
 const mat = (color: string, o: THREE.MeshStandardMaterialParameters = {}) =>
@@ -356,7 +358,8 @@ export class World {
   }
 
   // ------------------------------------------------------------------ stockroom
-  private unitBody(u: StorageUnit, glassFront: boolean) {
+  /** A storage unit. `top`: how high its frame goes, where something on the top shelf needs more than usual. */
+  private unitBody(u: StorageUnit, glassFront: boolean, top = u.h) {
     const g = new THREE.Group();
     g.position.set(u.cx, 0, u.cz);
     const along = u.face === "+z" || u.face === "-z" ? u.w : u.d;
@@ -365,18 +368,18 @@ export class World {
     const inner = new THREE.Group();
     inner.rotation.y = faceYaw(u.face);
     const m = mat(u.color, { roughness: 0.6 });
-    inner.add(box(along, u.h, 0.03, m, 0, u.h / 2, -depth / 2 + 0.015));
-    for (const sx of [-1, 1]) inner.add(box(0.03, u.h, depth, m, (sx * along) / 2, u.h / 2, 0));
-    inner.add(box(along, 0.03, depth, m, 0, u.h, 0));
+    inner.add(box(along, top, 0.03, m, 0, top / 2, -depth / 2 + 0.015));
+    for (const sx of [-1, 1]) inner.add(box(0.03, top, depth, m, (sx * along) / 2, top / 2, 0));
+    inner.add(box(along, 0.03, depth, m, 0, top, 0));
     for (let s = 0; s < u.shelves; s++) {
       const y = 0.25 + (s * (u.h - 0.55)) / Math.max(1, u.shelves - 1);
       inner.add(box(along - 0.04, 0.02, depth - 0.04, mat("#e9ecef"), 0, y - 0.01, 0));
     }
     if (glassFront) {
-      inner.add(box(along, u.h - 0.1, 0.01, new THREE.MeshStandardMaterial({ color: "#d9ecff", transparent: true, opacity: 0.12, depthWrite: false }), 0, u.h / 2, depth / 2));
+      inner.add(box(along, top - 0.1, 0.01, new THREE.MeshStandardMaterial({ color: "#d9ecff", transparent: true, opacity: 0.12, depthWrite: false }), 0, top / 2, depth / 2));
     }
     const s = sign(u.name.toUpperCase(), Math.min(along, 1.6), 0.16, glassFront ? "#3b5568" : "#22313d");
-    s.position.set(0, u.h + 0.12, depth / 2 - 0.02);
+    s.position.set(0, top + 0.12, depth / 2 - 0.02);
     inner.add(s);
     g.add(inner);
     this.group.add(g);
@@ -495,19 +498,20 @@ export class World {
   // ------------------------------------------------------------------ equipment store
   private buildStore() {
     const s0 = sign("EQUIPMENT STORE · return clean, dry apparatus", 3.0, 0.22, "#1f3b57");
-    s0.position.set(11, 2.5, 1.93);
+    s0.position.set(11, 2.72, 1.93); // above the unit's own sign
     s0.rotation.y = Math.PI;
     this.group.add(s0);
     for (const u of STORE_UNITS) {
-      this.unitBody(u, true);
+      let top = u.h;
       const mine = APPARATUS.filter((a) => u.categories.includes(a.category));
       const perShelf = Math.ceil(mine.length / u.shelves);
       mine.forEach((a, k) => {
         const shelf = u.shelves - 1 - Math.floor(k / perShelf);
         const p = unitSlot(u, shelf, k % perShelf, perShelf);
         const m = makeApparatus(a.model, a.size);
-        m.position.set(p.x, p.y, p.z);
+        m.position.set(p.x + (NUDGE[a.id] ?? 0), p.y, p.z);
         m.rotation.y = faceYaw(u.face);
+        top = Math.max(top, p.y + new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()).y + 0.06);
         m.userData.apparatusId = a.id;
         // Generous invisible hit box so small items are easy to tap
         const hb = new THREE.Mesh(new THREE.BoxGeometry(0.22, Math.max(0.12, m.userData.height ?? 0.1), 0.2), new THREE.MeshBasicMaterial({ visible: false }));
@@ -518,6 +522,7 @@ export class World {
         this.targets.push(m);
         this.group.add(m);
       });
+      this.unitBody(u, true, top); // tall enough for a burette on its stand
     }
   }
 

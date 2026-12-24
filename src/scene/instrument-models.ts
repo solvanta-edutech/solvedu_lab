@@ -134,12 +134,13 @@ const builders: Record<string, () => THREE.Group> = {
   },
   liquidhandler() {
     const g = new THREE.Group();
-    g.add(box(0.8, 0.06, 1.3, GREY)); // deck
-    for (const z of [-0.5, 0.5]) for (const x of [-0.38, 0.38]) g.add(box(0.04, 0.7, 0.04, DARK, x, 0.4, z));
-    g.add(box(0.8, 0.06, 0.06, DARK, 0, 0.75, 0), box(0.1, 0.25, 0.1, ACCENT, 0, 0.6, 0));
-    for (let i = 0; i < 4; i++) g.add(box(0.12, 0.03, 0.18, m(i % 2 ? "#f4f4f4" : "#cfe6f5"), -0.18 + (i % 2) * 0.25, 0.075, -0.4 + Math.floor(i / 2) * 0.45));
-    g.add(box(0.8, 0.7, 0.01, GLASS, 0, 0.4, 0.65));
-    scr(g, 0.18, 0.1, 0.3, 0.2, 0.66, "1:2");
+    // Long side to the front, so it stands on its counter and clear of the wall behind.
+    g.add(box(1.3, 0.06, 0.8, GREY)); // deck
+    for (const x of [-0.6, 0.6]) for (const z of [-0.36, 0.36]) g.add(box(0.04, 0.7, 0.04, DARK, x, 0.4, z));
+    g.add(box(1.24, 0.06, 0.06, DARK, 0, 0.75, 0), box(0.1, 0.25, 0.1, ACCENT, 0, 0.6, 0));
+    for (let i = 0; i < 4; i++) g.add(box(0.18, 0.03, 0.12, m(i % 2 ? "#f4f4f4" : "#cfe6f5"), -0.4 + Math.floor(i / 2) * 0.45, 0.075, -0.18 + (i % 2) * 0.25));
+    g.add(box(1.24, 0.7, 0.01, GLASS, 0, 0.4, 0.385));
+    scr(g, 0.18, 0.1, 0.45, 0.2, 0.395, "1:2");
     return g;
   },
   flowcyto() {

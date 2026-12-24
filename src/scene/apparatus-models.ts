@@ -678,7 +678,7 @@ const builders: Record<string, (size?: number) => THREE.Group> = {
   waterbath() {
     const g = new THREE.Group();
     // Thermostatic bath: an open stainless tank in a moulded case, a front display, a drain tap,
-    // and the lid stood open behind. Vessels stand on the perforated floor at 0.03 m.
+    // with its lid off. Vessels stand on the perforated floor at 0.03 m.
     const W = 0.36;
     const D = 0.28;
     const H = 0.18;
@@ -732,14 +732,6 @@ const builders: Record<string, (size?: number) => THREE.Group> = {
     pool.rotation.x = -Math.PI / 2;
     pool.position.y = 0.152;
     g.add(pool);
-    // lid, stood open behind the tank, with its handle
-    const lid = new THREE.Group();
-    lid.add(at(rbox(W, 0.006, D * 0.9, steel, 0.0028), 0, 0, -D * 0.45));
-    for (const x of [-0.045, 0.045]) lid.add(at(cyl(0.004, 0.004, 0.016, steel, 8), x, 0.006, -D * 0.72));
-    lid.add(rodX(0.0055, 0.12, plastic("#20262b", 0.6), 0, 0.022, -D * 0.72, 12));
-    lid.rotation.x = -1.35;
-    lid.position.set(0, H, -D / 2);
-    g.add(lid);
     // front panel: display, keys and a rocker switch
     const z = D / 2 + 0.0006;
     const face = printed(W * 0.94, 0.05, (x) => {

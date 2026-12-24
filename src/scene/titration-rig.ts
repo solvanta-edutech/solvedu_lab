@@ -119,8 +119,8 @@ export class TitrationRig {
   private tool: { obj: THREE.Group; t: number; dur: number; kind: "pipette" | "cylinder"; at: THREE.Vector3; top: number; color: string; done: () => void } | null = null;
 
   constructor() {
-    // Retort stand: base plate, rod, boss head and clamp
-    this.stand.add(boxAt(0.2, 0.015, 0.14, dark, 0, 0, -0.04));
+    // Retort stand: base plate (behind the tile, not under it), rod, boss head and clamp
+    this.stand.add(boxAt(0.2, 0.015, 0.1, dark, 0, 0, -0.1125));
     this.stand.add(cylAt(0.006, 0.006, 0.86, steel, -0.075, 0.015, -0.07, 8));
     this.clamp.add(boxAt(0.03, 0.03, 0.03, dark, -0.075, 0.6, -0.07));
     this.clamp.add(boxAt(0.012, 0.012, 0.075, steel, -0.075, 0.609, -0.035));
@@ -189,7 +189,7 @@ export class TitrationRig {
     this.group.add(this.burette);
 
     // White tile and conical flask
-    this.tile = boxAt(0.15, 0.008, 0.15, new THREE.MeshStandardMaterial({ color: "#f3f4f2", roughness: 0.4 }), 0, 0, 0);
+    this.tile = boxAt(0.15, 0.008, 0.134, new THREE.MeshStandardMaterial({ color: "#f3f4f2", roughness: 0.4 }), 0, 0, 0.007);
     this.group.add(this.tile);
     // The outside of FLASK with its corners rounded as blown glass is, a thick base and a rolled lip.
     const fm = FLASK_H / 2;
@@ -279,10 +279,10 @@ export class TitrationRig {
     this.raise = where === "rig" ? lift : 0;
     if (where === "rig") {
       this.flaskTarget.set(0, lift + (this.tileOn ? 0.008 : 0), 0);
-      this.tile.position.y = lift;
+      this.tile.position.y = lift + 0.004;
     } else if (at) {
       this.flaskTarget.copy(at);
-      this.tile.position.y = 0;
+      this.tile.position.y = 0.004; // its middle: it lies on the bench
     }
   }
 

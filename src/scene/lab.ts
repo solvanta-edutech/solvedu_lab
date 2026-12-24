@@ -84,19 +84,19 @@ export type BenchTarget =
 
 /** Fixed bench stations (bench units): the top-pan balance and the 250 cm³ volumetric flask. */
 const STATION_POS: Record<"balance" | "volflask", [number, number, number]> = {
-  balance: [1.95, 0, -0.85],
+  balance: [3.0, 0, -1.24], // beside the shelf, behind the reagent tray
   volflask: [1.05, 0, -0.5],
 };
 
 /** Pipettes and measuring cylinders rest at the front right of your bench (bench units, x right, z towards you). */
 const TOOL_REST: Record<string, { pos: [number, number, number]; lying?: boolean }> = {
-  // Pipettes lie on their rests in front of the burette stand; cylinders stand between the stand and the bottles.
-  pipette25: { pos: [-1.95, 0, 1.1] },
-  pipette20: { pos: [-1.95, 0, 0.65] },
-  cyl10: { pos: [-2.0, 0, -0.35] },
-  cyl25: { pos: [-1.7, 0, -0.35] },
-  cyl50: { pos: [-2.0, 0, 0.1] },
-  cyl100: { pos: [-1.65, 0, 0.1] },
+  // Pipettes lie in the clear strip in front of the bottles; cylinders stand in a row down the left-hand edge.
+  pipette25: { pos: [-1.29, 0, -0.02] },
+  pipette20: { pos: [-1.345, 0, 0.25] },
+  cyl10: { pos: [-3.38, 0, 1.07] },
+  cyl25: { pos: [-3.38, 0, 0.77] },
+  cyl50: { pos: [-3.38, 0, 0.42] },
+  cyl100: { pos: [-3.38, 0, 0.02] },
 };
 
 export type ToolKey = "heating" | "meters" | "separation" | "instruments";
@@ -672,10 +672,11 @@ export class LabScene {
     this.root.add(joined(fronts, new THREE.MeshStandardMaterial({ color: "#f3f6f9", roughness: 0.52, roughnessMap: sheen() })));
     this.root.add(joined(bars, new THREE.MeshStandardMaterial({ color: "#c3cbd1", metalness: 0.75, roughness: 0.3 })));
 
-    // A stainless sink on the free left-hand end of the bench.
+    // A stainless cup sink in the back left-hand corner, clear of the titration stand.
     const steel = new THREE.MeshStandardMaterial({ color: "#d3dade", map: brushed(), metalness: 0.75, roughness: 0.4, roughnessMap: brushed() });
-    const sinkRim = new THREE.Mesh(block(1.16, 0.055, 0.7, 0, 0, 0, 0.014, 1.2), steel);
-    sinkRim.position.set(-3.0, 0.014, 0.25);
+    const sinkRim = new THREE.Mesh(block(0.56, 0.055, 1.0, 0, 0, 0, 0.014, 1.2), steel);
+    const sink = this.benches.list.find((d) => d.kind === "wall")!.layout.sink;
+    sinkRim.position.set(sink.x, 0.014, sink.z);
     this.root.add(sinkRim);
     // The bowl is a picture of one, seen from above: the bench scene sets things down on it.
     const bowlTex = canvasTexture(380, 200, (g) => {
@@ -705,21 +706,22 @@ export class LabScene {
       }
     });
     const basin = new THREE.Mesh(
-      new THREE.BoxGeometry(0.95, 0.012, 0.5),
+      new THREE.BoxGeometry(0.84, 0.012, 0.4),
       new THREE.MeshStandardMaterial({ map: bowlTex, metalness: 0.35, roughness: 0.34 }),
     );
-    basin.position.set(-3.0, 0.047, 0.25);
+    basin.position.set(sink.x, 0.047, sink.z);
+    basin.rotation.y = -Math.PI / 2;
     this.root.add(basin);
     this.sinkBasin = basin;
     const tapBase = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.34, 16), steel);
-    tapBase.position.set(-3.42, 0.2, -0.17);
+    tapBase.position.set(sink.x, 0.2, sink.z - 0.58);
     this.root.add(tapBase);
     const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.36, 12), steel);
-    spout.rotation.z = Math.PI / 2;
-    spout.position.set(-3.25, 0.37, -0.17);
+    spout.rotation.x = Math.PI / 2;
+    spout.position.set(sink.x, 0.37, sink.z - 0.4);
     this.root.add(spout);
     const spoutDown = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.13, 12), steel);
-    spoutDown.position.set(-3.07, 0.31, -0.17);
+    spoutDown.position.set(sink.x, 0.31, sink.z - 0.23);
     this.root.add(spoutDown);
 
     this.root.add(this.benchShade());
@@ -898,7 +900,8 @@ export class LabScene {
   }
 
   private buildShelf(items: Item[]) {
-    // Two-tier shelf behind the beaker: 4 items per tier keeps the bench narrow enough for phones.
+    // Two-tier shelf behind the beaker. Open at the top: the bottles of the upper row stand taller
+    // than its sides, so a board over them would cut through their necks.
     const T = 0.012; // edges are taken off by 3 mm
     this.root.add(
       joined(
@@ -906,7 +909,6 @@ export class LabScene {
           block(4.72, 1.78, 0.04, 0, 0.87, -1.72, T, 2.4),
           block(0.07, 1.82, 1.04, -2.33, 0.88, -1.22, T, 2.4),
           block(0.07, 1.82, 1.04, 2.33, 0.88, -1.22, T, 2.4),
-          block(4.74, 0.08, 1.08, 0, 1.79, -1.22, T, 2.4),
         ],
         new THREE.MeshStandardMaterial({ color: "#f0f4f7", roughness: 0.55, roughnessMap: sheen() }),
       ),
@@ -963,6 +965,7 @@ export class LabScene {
       let r: number;
       const rec = recordFor(item);
       if (rec) {
+        g.userData.real = rec.container.dimensions_mm;
         // Real container from the inventory. A faint stand-in shows until the GLB loads.
         h = 0.6;
         r = 0.16;
@@ -1353,8 +1356,9 @@ export class LabScene {
     const mk = (body: string, tip: string, glassBulb: boolean) => {
       const g = new THREE.Group();
       const shell = plastic(body, 0.42);
-      // Shaft, a collar where it meets the grip, and a strain relief for the lead.
-      g.add(turned([[0.026, 0.045], [0.03, 0.05], [0.03, 0.78], [0.0345, 0.785], [0.035, 0.8], [0.035, 1.06], [0.029, 1.085], [0.017, 1.095], [0.014, 1.15], [0, 1.15]], shell, 18));
+      // Shaft, a collar where it meets the grip, and a rounded cap. Wireless: the working vessel can
+      // stand anywhere, and a lead of one shape would run through whatever is behind it.
+      g.add(turned([[0.026, 0.045], [0.03, 0.05], [0.03, 0.78], [0.0345, 0.785], [0.035, 0.8], [0.035, 1.06], [0.031, 1.085], [0.02, 1.1], [0, 1.105]], shell, 18));
       if (glassBulb) {
         const bulb = new THREE.MeshStandardMaterial({ color: tip, transparent: true, opacity: 0.55, roughness: 0.04, depthWrite: false });
         g.add(turned([[0, -0.045], [0.026, -0.036], [0.04, -0.012], [0.042, 0.004], [0.034, 0.028], [0.026, 0.045]], bulb, 18));
@@ -1371,8 +1375,6 @@ export class LabScene {
           g.add(slot);
         }
       }
-      const lead = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 1.12, 0), new THREE.Vector3(0.015, 1.24, -0.03), new THREE.Vector3(0.1, 1.35, -0.2), new THREE.Vector3(0.3, 1.2, -0.9)]);
-      g.add(new THREE.Mesh(new THREE.TubeGeometry(lead, 24, 0.012, 7), plastic("#1c1f22", 0.6)));
       fuse(g);
       g.visible = false;
       this.root.add(g);
@@ -1887,7 +1889,7 @@ export class LabScene {
   private popBurst?: { m: THREE.Sprite; t: number };
 
   private buildSplints() {
-    // A small pot of splints at the right of the tile.
+    // A small pot of splints at the right of the tile, clear of the spatula's handle.
     const pot = new THREE.Group();
     pot.add(turned([[0, 0.004], [0.06, 0.004], [0.062, 0], [0.066, 0.004], [0.0755, 0.188], [0.0775, 0.192], [0.0775, 0.197], [0.075, 0.2], [0.071, 0.197], [0.062, 0.012], [0, 0.01]], plastic("#e8eef2", 0.28), 22));
     for (let i = 0; i < 7; i++) {
@@ -1898,7 +1900,7 @@ export class LabScene {
       pot.add(stick);
     }
     fuse(pot);
-    pot.position.copy(TOOL_TILE_POS).add(new THREE.Vector3(0.38, 0.025, -0.05));
+    pot.position.copy(TOOL_TILE_POS).add(new THREE.Vector3(0.38, 0.025, 0.09));
     pot.traverse((o) => {
       o.castShadow = true;
       o.userData.info = "splints";
@@ -5159,6 +5161,14 @@ export class LabScene {
     if (cached) return cached;
     const o = this.unitObjs(u)[0];
     if (!o) return { diam: 0.4, h: 1, hw: 0.2, hd: 0.2 };
+    if (u.startsWith("stock:") && !this.modelled.has(u)) {
+      // Only a stand-in is shown yet: go by the real container's size, so its place will fit it.
+      const size = o.userData.real as NonNullable<ReturnType<typeof recordFor>>["container"]["dimensions_mm"];
+      if (size) {
+        const diam = Math.max(size.body_diameter, size.cap_diameter ?? 0) / 1000 / S;
+        return { diam, h: size.height_with_cap / 1000 / S, hw: diam / 2, hd: diam / 2 };
+      }
+    }
     o.updateMatrixWorld(true);
     const inv = o.matrixWorld.clone().invert();
     const box = new THREE.Box3();
@@ -5220,6 +5230,7 @@ export class LabScene {
   /** A bottle's detailed model arrived: if it no longer fits its shelf place, move it to one that does. */
   private bottleResized(u: string) {
     this.sizes.delete(u);
+    this.modelled.add(u);
     const sh = this.shelf.get(u);
     if (!sh) return;
     const m = this.measure(u);
@@ -5234,8 +5245,20 @@ export class LabScene {
       return;
     }
     const np = shelfPlaceFor(lay, others, { id: u, diam: m.diam, h: m.h }, mirror);
-    if (np) this.putOnShelf(u, sh.ws, np.tier, np.x, true);
+    if (np) return this.putOnShelf(u, sh.ws, np.tier, np.x, true);
+    // The shelf is full: the reagent tray, rather than standing in its neighbour.
+    const at = lay.reagentTray.find((p) => !this.benches.check(sh.ws, p, m.diam / 2, [u]));
+    const g = this.bottles.get(u.slice(6));
+    if (!at || !g) return;
+    this.releaseStockPlace(u);
+    const p = this.rootOf(at, 0, sh.ws);
+    this.homes.set(u.slice(6), p.clone());
+    this.benches.assign(u, sh.ws, at, m.diam / 2);
+    this.tween(g, p);
   }
+
+  /** Stock bottles whose own model has arrived (until then a stand-in is shown). */
+  private readonly modelled = new Set<string>();
 
   /**
    * Is there room at the active bench to set this out (a stockroom bottle, or a piece of
@@ -5535,7 +5558,9 @@ export class LabScene {
   private toolRestPos(id: string): THREE.Vector3 {
     const ws = this.benches.get(this.benches.kitLaidOutAt);
     const p = ws.layout.toolRest[id];
-    if (p) return this.rootOf(p, TOOL_REST[id]?.pos[1] ?? 0, ws.id);
+    // On an island the cylinders stand on the caddy's stand, not in it.
+    const up = ws.kind === "island" && id.startsWith("cyl") ? 0.025 : (TOOL_REST[id]?.pos[1] ?? 0);
+    if (p) return this.rootOf(p, up, ws.id);
     const rest = TOOL_REST[id];
     return new THREE.Vector3(...(rest?.pos ?? [0, 0, 0]));
   }
@@ -5559,7 +5584,7 @@ export class LabScene {
     this.toolTile.rotation.y = ws.yaw;
     this.toolTag.position.copy(this.tilePos).add(this.handOff(0.265, 0.0262, 0.2));
     this.toolTag.rotation.set(-Math.PI / 2, 0, ws.yaw);
-    this.splintPot.position.copy(this.tilePos).add(this.handOff(0.38, 0.025, -0.05));
+    this.splintPot.position.copy(this.tilePos).add(this.handOff(0.38, 0.025, 0.09));
     this.restTool("spatula");
     this.restTool("forceps");
     if (this.marker) this.marker.position.copy(this.markerRest());

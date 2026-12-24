@@ -142,7 +142,8 @@ export function storageLayout(ws: WorkstationDef): StorageLayout | null {
     ws: ws.id,
     tiers,
     reagentTray: ws.layout.tray.map((p) => ({ ...p })),
-    glassTray: rect(X(0.4), X(1.6), sf.minZ + 0.02, -0.22),
+    // (between the vacuum and gas taps on the spine: a beaker's lip would touch them)
+    glassTray: rect(X(-0.1), X(1.1), sf.minZ + 0.02, -0.22),
     zones: {
       equipmentBay: rect(X(sf.minX), X(-1.45), -0.2, sf.maxZ),
       backStrip: rect(X(sf.minX), X(3.2), sf.minZ, -0.2),
