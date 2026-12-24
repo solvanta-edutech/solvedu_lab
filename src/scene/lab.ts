@@ -13,6 +13,7 @@ import { assetUrl, recordFor } from "../data/inventory";
 import { decorateScene } from "./architecture";
 import { World, type InfoKey } from "./world";
 import { Walker } from "./walk";
+import { Stage, shadowFlags } from "./stage";
 import { FLASK_H, TitrationRig, type VesselLook, flaskR } from "./titration-rig";
 import { makeApparatus, setScreenText } from "./apparatus-models";
 import { InteractOverlay, type Focus } from "./interact";
@@ -332,6 +333,8 @@ interface HeldReagent {
 
 export class LabScene {
   private renderer: THREE.WebGLRenderer;
+  /** Light, shadows, and when to draw. */
+  readonly stage: Stage;
   private scene = new THREE.Scene();
   /** The detailed bench scene (0.25 m units), standing on your bench in the building. */
   private root = new THREE.Group();
@@ -506,10 +509,6 @@ export class LabScene {
   ) {
     // Ask for the faster graphics chip on machines that have two (most laptops).
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(this.maxPixelRatio);
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
     this.renderer.localClippingEnabled = true; // a held vessel's liquid is clipped at its level surface
     host.appendChild(this.renderer.domElement);
     this.ix = new InteractOverlay(host);
@@ -525,11 +524,15 @@ export class LabScene {
     this.world = new World(items);
     this.scene.add(this.world.group);
     // Stage 2: sky, horizon haze and reflections for the building's glass, metal and floors.
-    decorateScene(this.scene, this.renderer, this.world.building);
+    decorateScene(this.scene);
     this.walker = new Walker(colliders());
 
     this.camera = new THREE.PerspectiveCamera(46, 1, 0.02, 80);
     this.camera.position.copy(this.toWorld(0, 2.6, 6.4));
+    this.stage = new Stage(this.renderer, this.scene, this.camera, this.root, host);
+    this.world.group.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) shadowFlags(o as THREE.Mesh, !/ceil|wall|roof|shell|glass/i.test(o.name));
+    });
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.copy(this.toWorld(0, 0.72, -0.45));
@@ -559,21 +562,6 @@ export class LabScene {
   }
 
   private buildRoom() {
-    // Stage 2: the bounce from below is cool grey to match the epoxy floors (it was warm brown,
-    // which tinted every ceiling and soffit brown once the building had real ceilings).
-    this.scene.add(new THREE.HemisphereLight("#ffffff", "#aab2b8", 1.35));
-    const sun = new THREE.DirectionalLight("#ffffff", 1.55);
-    sun.position.set(2.5, 5, 3.5);
-    this.scene.add(sun);
-    // A cool fill from the window side and a warm ceiling wash give the bench depth without
-    // the cost of a shadow map on modest phones.
-    const fill = new THREE.DirectionalLight("#dceaff", 0.5);
-    fill.position.set(-4, 3, 2);
-    this.scene.add(fill);
-    const warm = new THREE.PointLight("#ffe9c8", 0.7, 8, 2);
-    warm.position.set(BENCH_ORIGIN.x, BENCH_ORIGIN.y + 1.85, BENCH_ORIGIN.z + 0.45);
-    this.scene.add(warm);
-
     // Stage 2: the bench no longer builds its own walls, ceiling and lamps. It stands against
     // the building's real back wall (architecture.ts), under the lab's real ceiling.
 
@@ -4521,7 +4509,6 @@ export class LabScene {
     this.flame.position.y = 0.57;
     this.flame.visible = false;
     this.flameLight.position.y = 0.75;
-    this.flameLight.visible = false; // until the burner is lit
     this.burner.add(base, barrel, collar, inlet, hose, this.flame, this.flameLight);
     this.burner.position.set(1.2, 0, 0.55);
     this.burner.userData.isBurner = true;
@@ -4567,7 +4554,6 @@ export class LabScene {
   setBurner(on: boolean) {
     this.flame.visible = on;
     this.flameLight.intensity = on ? 0.6 : 0;
-    this.flameLight.visible = on; // an unlit burner's light would still cost every pixel
   }
 
   /** Swap the stand-in for the real bottle model once it has loaded. */
@@ -6236,7 +6222,7 @@ export class LabScene {
   resize() {
     const w = this.host.clientWidth || 640;
     const h = this.host.clientHeight || 420;
-    this.renderer.setSize(w, h);
+    this.stage.size();
     this.camera.aspect = w / h;
     // Pull back on narrow (portrait) screens so the whole shelf fits; wider view when walking.
     this.camera.fov = this.mode === "walk" ? (w / h < 0.9 ? 70 : 62) : w / h < 0.9 ? 54 : 46;
@@ -6291,6 +6277,7 @@ export class LabScene {
   }
 
   private pourInto: VesselId = "beaker";
+  private chipsLook = -1;
 
   private stepAnim(dt: number) {
     const a = this.anim;
@@ -6342,56 +6329,12 @@ export class LabScene {
   }
 
   /** Called every frame with the latest engine readings. */
-  /* ---------- keeping the frame rate up: drawing resolution follows how fast the device is ---------- */
-
-  private readonly maxPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
-  private perf = { last: 0, acc: 0, n: 0, good: 0, ratio: Math.min(window.devicePixelRatio || 1, 1.5) };
-
   /** The drawing resolution now, as a share of the screen's pixels (the debug panel shows it). */
   get renderScale(): number {
-    return this.perf.ratio;
-  }
-
-  /**
-   * About every 30 frames: if frames took longer than ~22 ms (under ~45 per second), draw at a
-   * lower resolution; after a few seconds of quick frames, step back up. Drawing pixels is
-   * what costs on phones and integrated graphics, so this is what keeps the lab smooth there.
-   */
-  private adaptQuality() {
-    const p = this.perf;
-    const now = performance.now();
-    if (p.last) {
-      const ms = now - p.last;
-      if (ms < 250) {
-        // (a longer gap is a switched tab or a stall, not the drawing)
-        p.acc += ms;
-        p.n++;
-      }
-    }
-    p.last = now;
-    if (p.n < 30) return;
-    const avg = p.acc / p.n;
-    p.acc = 0;
-    p.n = 0;
-    let r = p.ratio;
-    if (avg > 22 && r > 0.6) {
-      r = Math.max(0.6, r - 0.15);
-      p.good = 0;
-    } else if (avg < 14 && r < this.maxPixelRatio) {
-      if (++p.good >= 3) {
-        r = Math.min(this.maxPixelRatio, r + 0.1);
-        p.good = 0;
-      }
-    } else p.good = 0;
-    if (r !== p.ratio) {
-      p.ratio = r;
-      this.renderer.setPixelRatio(r);
-      this.renderer.setSize(this.host.clientWidth || 640, this.host.clientHeight || 420);
-    }
+    return this.stage.renderScale;
   }
 
   frame(dt: number, r: Readings, flask?: VesselLook, bur?: { filled: boolean; scale: number; color: string }, tubes?: TubeLook[]) {
-    this.adaptQuality();
     if (flask && bur) this.rig.update(dt, flask, bur);
     if (tubes) this.rack.update(dt, tubes);
     if (!this.anim && this.vesselDrag?.id !== "beaker") this.beaker.position.lerp(this.beakerTarget, Math.min(1, dt * 4));
@@ -6454,7 +6397,9 @@ export class LabScene {
       this.dummy.updateMatrix();
       this.chips.setMatrixAt(i, this.dummy.matrix);
     }
-    this.chips.instanceMatrix.needsUpdate = true;
+    const chipsLook = this.chips.count * 10 + chipScale;
+    if (chipsLook !== this.chipsLook) this.chips.instanceMatrix.needsUpdate = true;
+    this.chipsLook = chipsLook;
 
     this.stepSodium(dt, r, top);
 
@@ -6481,7 +6426,8 @@ export class LabScene {
       this.dummy.updateMatrix();
       this.bubbles.setMatrixAt(i, this.dummy.matrix);
     });
-    this.bubbles.instanceMatrix.needsUpdate = true;
+    this.bubbles.visible = this.bubbleState.some((b) => b.alive);
+    this.bubbles.instanceMatrix.needsUpdate = this.bubbles.visible;
 
     // Precipitate particles drift down and settle
     (this.precip.material as THREE.MeshStandardMaterial).color.set(r.precipitateColor);
@@ -6498,16 +6444,18 @@ export class LabScene {
       this.precipShown++;
     }
     if (want < this.precipShown) this.precipShown = want;
+    let sinking = this.precip.count !== this.precipShown;
     this.precip.count = this.precipShown;
     for (let i = 0; i < this.precipShown; i++) {
       const p = this.precipState[i];
+      if (p.y > p.rest) sinking = true;
       p.y = Math.max(p.rest, p.y - dt * 0.02);
       this.dummy.position.set(p.x, p.y, p.z);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
       this.precip.setMatrixAt(i, this.dummy.matrix);
     }
-    this.precip.instanceMatrix.needsUpdate = true;
+    if (sinking) this.precip.instanceMatrix.needsUpdate = true;
 
     if (this.flame.visible) {
       const k = 1 + 0.06 * Math.sin(performance.now() / 45) + 0.04 * Math.sin(performance.now() / 23);
@@ -6542,6 +6490,10 @@ export class LabScene {
     this.stepTidyTweens(dt);
     if (this.capacityDirty) this.emitCapacity();
     this.updateInteract();
-    this.renderer.render(this.scene, this.camera);
+    if (this.mode === "walk") this.stage.lightOver(this.lightAt.set(this.walker.x, 0.6, this.walker.z), 4);
+    else this.stage.lightOver(this.root.localToWorld(this.lightAt.set(0, 0.6, 0)), 1.35);
+    this.stage.draw();
   }
+
+  private readonly lightAt = new THREE.Vector3();
 }

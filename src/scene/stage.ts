@@ -1,0 +1,255 @@
+/**
+ * How the lab is lit and drawn: one key light with shadows, reflections of a teaching lab on every
+ * surface, and a frame drawn only when something in it has changed.
+ *
+ * Three things keep it quick:
+ *  - The shadow map is drawn again only when something that casts a shadow has moved.
+ *  - A still picture is drawn once, at the screen's full sharpness, and then left alone.
+ *  - While things move, the drawing resolution follows how fast the device is.
+ */
+
+import * as THREE from "three";
+
+/** What a lab's ceiling panels, window and pale walls look like to a shiny surface. */
+export function labEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const s = new THREE.Scene();
+  const glow = (c: string, k: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide });
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    o.position.set(x, y, z);
+    s.add(o);
+  };
+  const wall = glow("#dfe3e6", 0.62);
+  box(12, 0.1, 12, 0, -2, 0, glow("#7d8488", 0.42)); // floor and benches
+  box(12, 0.1, 12, 0, 3, 0, glow("#eef0f1", 0.7)); // ceiling
+  box(0.1, 5, 12, 6, 0.5, 0, wall);
+  box(0.1, 5, 12, -6, 0.5, 0, wall);
+  box(12, 5, 0.1, 0, 0.5, 6, glow("#cfd5d9", 0.5));
+  box(12, 5, 0.1, 0, 0.5, -6, wall);
+  const panel = glow("#fffaf0", 9);
+  for (const x of [-3, 0, 3]) for (const z of [-2.6, 2.6]) box(0.75, 0.04, 2.6, x, 2.9, z, panel);
+  // A tall window on the left with a glazing bar: the upright highlight glassware shows.
+  const day = glow("#e6f1ff", 6);
+  for (const z of [-0.1, 1.9]) box(0.04, 2.5, 1.8, -5.85, 0.9, z, day);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const env = pmrem.fromScene(s, 0.012).texture;
+  pmrem.dispose();
+  s.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+  return env;
+}
+
+type Mat = THREE.MeshStandardMaterial;
+
+/** Solid things cast and receive shadows; glass, liquid, glows and flat marks do not cast one. */
+export function shadowFlags(m: THREE.Mesh, cast = true) {
+  if (m.userData.shadowed) return;
+  m.userData.shadowed = true;
+  const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as Mat;
+  if (!mat || !("roughness" in mat)) return;
+  m.receiveShadow = !mat.transparent;
+  m.castShadow = cast && !mat.transparent && m.geometry.type !== "PlaneGeometry" && m.geometry.type !== "CircleGeometry";
+}
+
+const LOW = "edulabs-no-shadows";
+
+export class Stage {
+  readonly key = new THREE.DirectionalLight("#fffaf3", 2.2);
+  /** Drawing resolution now, and the most this screen can use. */
+  private readonly max = Math.min(window.devicePixelRatio || 1, 2);
+  private moving = Math.min(window.devicePixelRatio || 1, 1.5);
+  private now = this.moving;
+  private pinned = false;
+  private perf = { last: 0, acc: 0, n: 0, good: 0, poor: 0 };
+  private sig = 0;
+  private shadowSig = 0;
+  private still = 0;
+  private wakeUntil = 0;
+  private lastDraw = 0;
+  private readonly centre = new THREE.Vector3(NaN);
+  /** Frames drawn and frames that did not need drawing. */
+  readonly counts = { drawn: 0, skipped: 0, shadows: 0 };
+
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    private readonly scene: THREE.Scene,
+    private readonly camera: THREE.PerspectiveCamera,
+    /** What can move: watched for changes. */
+    private readonly live: THREE.Object3D,
+    private readonly host: HTMLElement,
+  ) {
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // Keeps the colour of an indicator or a salt as it was chosen, where a film curve shifts it.
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setPixelRatio(this.now);
+    scene.environment = labEnvironment(renderer);
+    scene.environmentIntensity = 0.62;
+    scene.add(new THREE.HemisphereLight("#ffffff", "#8f979c", 0.55));
+    const k = this.key;
+    k.castShadow = readLow() ? false : true;
+    k.shadow.mapSize.set(2048, 2048);
+    k.shadow.radius = 4;
+    k.shadow.bias = -0.0002;
+    k.shadow.normalBias = 0.004;
+    scene.add(k, k.target);
+    // Any input keeps the picture live for a moment, whatever it goes on to change.
+    const wake = () => this.wake();
+    for (const e of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown", "keyup", "resize"]) window.addEventListener(e, wake, { passive: true, capture: true });
+    document.addEventListener("visibilitychange", wake);
+  }
+
+  get renderScale() {
+    return this.now;
+  }
+
+  /** Draw every frame for a while: something the watcher cannot see is about to change. */
+  wake(seconds = 0.6) {
+    this.wakeUntil = Math.max(this.wakeUntil, performance.now() + seconds * 1000);
+  }
+
+  /** Hold the resolution still, for screenshots and measurements. */
+  pin(ratio: number | null) {
+    this.pinned = ratio !== null;
+    if (ratio !== null) this.setRatio(ratio);
+  }
+
+  /** Put the light over this place (metres in the building), with shadows for `reach` metres around it. */
+  lightOver(p: THREE.Vector3, reach: number) {
+    if (this.centre.distanceTo(p) < reach * 0.2 && this.key.shadow.camera.right === reach) return;
+    this.centre.copy(p);
+    this.key.target.position.copy(p);
+    this.key.position.set(p.x + 0.9, p.y + 3.2, p.z + 1.7);
+    this.key.target.updateMatrixWorld();
+    this.key.updateMatrixWorld();
+    const c = this.key.shadow.camera;
+    c.left = c.bottom = -reach;
+    c.right = c.top = reach;
+    c.near = 0.5;
+    c.far = 8;
+    c.updateProjectionMatrix();
+    this.shadowSig = 0;
+  }
+
+  size() {
+    this.renderer.setSize(this.host.clientWidth || 640, this.host.clientHeight || 420);
+    this.wake();
+  }
+
+  private setRatio(r: number) {
+    if (r === this.now) return;
+    this.now = r;
+    this.renderer.setPixelRatio(r);
+  }
+
+  /** Two numbers that change when the picture would, and when a shadow would. */
+  private look(): [number, number] {
+    let a = 17;
+    let b = 17;
+    const mix = (h: number, x: number) => (Math.imul(h, 31) + ((x * 16384) | 0)) | 0;
+    const visit = (o: THREE.Object3D) => {
+      if (!o.visible) return;
+      const mesh = o as THREE.InstancedMesh;
+      if (mesh.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Line).isLine) {
+        if (mesh.isMesh) shadowFlags(mesh);
+        const e = o.matrixWorld.elements;
+        let h = o.id;
+        for (let i = 0; i < 15; i++) h = mix(h, e[i]);
+        h = (Math.imul(h, 31) + (mesh.geometry?.id ?? 0)) | 0;
+        if (mesh.isInstancedMesh) h = (Math.imul(h, 31) + mesh.count + (mesh.count ? mesh.instanceMatrix.version : 0)) | 0;
+        if (mesh.castShadow) b = (Math.imul(b, 31) + h) | 0;
+        const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as Mat;
+        if (m) {
+          h = (Math.imul(h, 31) + m.id + (m.color?.getHex() ?? 0) + (m.map?.version ?? 0) + m.version) | 0;
+          h = mix(h, m.opacity);
+          if (m.emissive) h = mix((h + m.emissive.getHex()) | 0, m.emissiveIntensity);
+        }
+        a = (Math.imul(a, 31) + h) | 0;
+      } else if ((o as THREE.Light).isLight) a = mix(a, (o as THREE.Light).intensity);
+      for (const c of o.children) visit(c);
+    };
+    visit(this.live);
+    for (const e of this.camera.matrixWorld.elements) a = mix(a, e);
+    a = mix(a, this.camera.fov);
+    return [a, b];
+  }
+
+  draw() {
+    const now = performance.now();
+    this.scene.updateMatrixWorld();
+    this.camera.updateMatrixWorld();
+    const [sig, shadow] = this.look();
+    const moved = sig !== this.sig;
+    this.sig = sig;
+    if (moved || now < this.wakeUntil) this.still = 0;
+    else this.still++;
+    if (this.still > 3) {
+      // Nothing is changing. Draw it once as sharp as the screen allows, then rest; a slow
+      // heartbeat catches anything the watcher does not know about.
+      const sharpen = !this.pinned && this.now !== this.max;
+      if (!sharpen && now - this.lastDraw < 1000) {
+        this.counts.skipped++;
+        this.perf.last = 0;
+        return;
+      }
+      if (sharpen) this.setRatio(this.max);
+      this.perf.last = 0;
+    } else {
+      if (!this.pinned) {
+        this.adapt(now);
+        this.setRatio(this.moving);
+      }
+    }
+    if (shadow !== this.shadowSig) {
+      this.shadowSig = shadow;
+      this.renderer.shadowMap.needsUpdate = true;
+      this.counts.shadows++;
+    }
+    this.lastDraw = now;
+    this.counts.drawn++;
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Every 30 frames or so: slower than about 45 a second, draw fewer pixels; quick for a while, draw more. */
+  private adapt(now: number) {
+    const p = this.perf;
+    const ms = now - p.last;
+    if (p.last && ms < 250) {
+      // (a longer gap is a switched tab or a stall, not the drawing)
+      p.acc += ms;
+      p.n++;
+    }
+    p.last = now;
+    if (p.n < 30) return;
+    const avg = p.acc / p.n;
+    p.acc = p.n = 0;
+    if (avg > 22) {
+      p.good = 0;
+      if (this.moving > 0.75) this.moving = Math.max(0.75, this.moving - 0.2);
+      else if (this.key.castShadow && ++p.poor >= 3) {
+        // Already at the coarsest and still slow: this device does without shadows, now and next time.
+        this.key.castShadow = false;
+        try {
+          localStorage.setItem(LOW, "1");
+        } catch {
+          /* private browsing: it is worked out again next time */
+        }
+      }
+    } else if (avg < 14 && this.moving < this.max) {
+      if (++p.good >= 3) {
+        this.moving = Math.min(this.max, this.moving + 0.15);
+        p.good = 0;
+      }
+    } else p.good = 0;
+  }
+}
+
+function readLow(): boolean {
+  try {
+    return localStorage.getItem(LOW) === "1";
+  } catch {
+    return false;
+  }
+}

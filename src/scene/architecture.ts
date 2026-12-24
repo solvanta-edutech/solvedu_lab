@@ -12,7 +12,6 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
   BACK_WALL_FACE,
   DOORS,
@@ -1181,21 +1180,11 @@ export function buildBuilding(): Building {
   };
 }
 
-/**
- * Sky, horizon haze and reflections for the building. Glass, metal and the epoxy floors reflect
- * a small studio-like environment; the rest of the scene (the bench, the apparatus) is unchanged.
- */
 export { canvasTex, rng };
 
-export function decorateScene(scene: THREE.Scene, renderer: THREE.WebGLRenderer, building: Building) {
+/** Sky, and haze on the horizon. Reflections and light are in stage.ts. */
+export function decorateScene(scene: THREE.Scene) {
   scene.background = skyTexture();
   // The fog starts beyond the far end of the building, so it only softens the horizon outside.
   scene.fog = new THREE.Fog("#dfe8ee", 34, 80);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  pmrem.dispose();
-  for (const m of building.reflective) {
-    m.envMap = env;
-    m.needsUpdate = true;
-  }
 }
