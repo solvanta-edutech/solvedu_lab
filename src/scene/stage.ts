@@ -53,6 +53,26 @@ export function shadowFlags(m: THREE.Mesh, cast = true) {
   m.castShadow = cast && !mat.transparent && m.geometry.type !== "PlaneGeometry" && m.geometry.type !== "CircleGeometry";
 }
 
+/**
+ * Solid things in order of distance, so that what is hidden is not worked out first and painted over.
+ * (three.js goes by material number.) The building and the furniture are one mesh for each material and
+ * have no single distance: they come after what stands in front of them, the walls last.
+ */
+function nearFirst() {
+  type Item = { id: number; object: THREE.Object3D; geometry: THREE.BufferGeometry; material: THREE.Material; groupOrder: number; renderOrder: number; z: number };
+  const place = new WeakMap<THREE.Object3D, number>();
+  const last = (o: THREE.Object3D) => {
+    let p = place.get(o);
+    if (p === undefined) place.set(o, (p = o.name.startsWith("shell:") ? 2 : /^(furniture|storage):|^still$/.test(o.name) ? 1 : 0));
+    return p;
+  };
+  return (x: unknown, y: unknown) => {
+    const a = x as Item;
+    const b = y as Item;
+    return a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || last(a.object) - last(b.object) || a.z - b.z || a.material.id - b.material.id || a.id - b.id;
+  };
+}
+
 const LOW = "edulabs-no-shadows";
 
 export class Stage {
@@ -91,6 +111,7 @@ export class Stage {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.setPixelRatio(this.now);
+    renderer.setOpaqueSort(nearFirst());
     scene.onBeforeRender = (_r, _s, cam) => this.sight?.away(cam);
     scene.onAfterRender = () => this.sight?.back();
     const shadows = renderer.shadowMap.render;
