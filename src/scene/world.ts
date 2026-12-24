@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import type { Item } from "../engine/types";
+import { periodicTable } from "./wallcharts";
 import apparatusJson from "../data/apparatus.json";
 import { recordFor } from "../data/inventory";
 import type { LabelImages } from "./label-images";
@@ -243,7 +244,7 @@ export class World {
     // from beside the new east window to the wall shared with the store, and the poster along
     // the entrance wall to clear the main entrance.
     const wb = box(0.04, 1.1, 2.4, mat("#ffffff", { roughness: 0.3 }), 7.92, 1.6, -2.7);
-    const pt = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.0), new THREE.MeshBasicMaterial({ map: textTexture("Periodic Table of the Elements", "#e9f2fb", "#1f3b57", 512, 256, 0.12) }));
+    const pt = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.656), new THREE.MeshBasicMaterial({ map: periodicTable(), toneMapped: false }));
     pt.position.set(-7.93, 1.7, 2.95);
     pt.rotation.y = Math.PI / 2;
     this.group.add(wb, pt);

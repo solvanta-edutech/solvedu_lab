@@ -46,7 +46,7 @@ const REACH = 2.4;
 const BENCH_REACH = 3.2;
 const GLINT_RANGE = 6.5;
 import { INNER_R, TUBE_H, TubeRack, type TubeLook } from "./tube-rack";
-import { asGlass, asLiquid, backToFront, dressBottle, groundMark, type GroundMark, glassMaterial, glassWalls, IN_LIQUID, LIQUID, liquidGeometry, liquidMaterial, pane, PRINT, printed, settle, turned } from "./glass";
+import { asGlass, asLiquid, backToFront, dressBottle, groundMark, type GroundMark, glassMaterial, glassWalls, IN_LIQUID, LIQUID, liquidGeometry, liquidMaterial, pane, PRINT, printed, settle, turned as turnedGlass } from "./glass";
 import { cylinder, levelFor, lipLevel, onsetTilt, volumeBelow, weirRateMlS, type Profile } from "../live/tilt";
 import { BENCH_ORIGIN, BENCH_SCALE, BENCH_TOP, colliders, roomAt, SPOTS, type RoomId } from "./layout";
 import { buildWorkstations, categoryOf, facingYaw, HAND_KIT, rotate, worldToLocal as worldToLocalP, WorkstationManager, type ActiveReason, type Footprint, type P2, type SpotKind, type WorkstationDef } from "./workstations";
@@ -750,7 +750,7 @@ export class LabScene {
     g.position.copy(BEAKER_POS);
     // Low-form beaker: thick base with a rounded heel, rolled rim, and a spout on the side it pours from.
     const mid = BEAKER_H / 2;
-    const glass = turned(
+    const glass = turnedGlass(
       [
         [0, 0.001, 0, 0.12], [BEAKER_R - 0.004, 0.0005, 0.035, 0.75], [BEAKER_R, 0.09, 0.02], [BEAKER_R, BEAKER_H - 0.05, 0.03],
         [BEAKER_R + 0.024, BEAKER_H - 0.008, 0.01, 0.55], [BEAKER_R + 0.022, BEAKER_H + 0.007, 0.007, 0.9], [BEAKER_R + 0.006, BEAKER_H + 0.006, 0.006, 0.7], [BEAKER_R - 0.012, BEAKER_H - 0.05, 0, 0],
@@ -1070,7 +1070,7 @@ export class LabScene {
       const r = 0.17;
       const g = new THREE.Group();
       // A clear glass bottle, two thirds full of a colourless acid.
-      const glass = turned([[0, 0.001, 0, 0.2], [r, 0, 0.02, 0.7], [r, h - 0.03, 0.09], [0.07, h + 0.05, 0.04], [0.068, h + 0.12, 0, 0.5]], 48);
+      const glass = turnedGlass([[0, 0.001, 0, 0.2], [r, 0, 0.02, 0.7], [r, h - 0.03, 0.09], [0.07, h + 0.05, 0.04], [0.068, h + 0.12, 0, 0.5]], 48);
       const acid = pane(new THREE.Mesh(liquidGeometry({ r: () => r - 0.008, y0: 0.012, y1: h * 0.7, climb: 0.0016, edge: 0.012 }), liquidMaterial("#e8f2fb", 0.3)), g, LIQUID);
       const cap = new THREE.Mesh(
         new THREE.CylinderGeometry(0.075, 0.075, 0.07, 20),
