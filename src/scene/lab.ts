@@ -11,6 +11,8 @@ import type { Item, Readings } from "../engine/types";
 import { VesselError, VesselRegistry, type BuiltInVesselId, type TubeId, type VesselId } from "../engine/vessels";
 import { assetUrl, recordFor } from "../data/inventory";
 import { decorateScene } from "./architecture";
+import { Shade, beech, block, brushed, joined, plyBoard, resin, sheen, tileRelief, tiles } from "./surfaces";
+import { periodicTable, safetyPoster } from "./wallcharts";
 import { World, type InfoKey } from "./world";
 import { Walker } from "./walk";
 import { Stage, shadowFlags } from "./stage";
@@ -186,9 +188,10 @@ function shown(o: THREE.Object3D | null): boolean {
 
 function labelTexture(text: string) {
   const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 96;
+  c.width = 512;
+  c.height = 192;
   const g = c.getContext("2d")!;
+  g.scale(2, 2);
   g.fillStyle = "#fffdf6";
   g.fillRect(0, 0, 256, 96);
   g.strokeStyle = "#6b6b6b";
@@ -201,6 +204,7 @@ function labelTexture(text: string) {
   g.fillText(text, 128, 50, 236);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -211,24 +215,25 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D)
   draw(c.getContext("2d")!);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
 }
 
-/** A small engraved plate for a shelf or a cabinet. */
-function plateTexture(text: string, bg = "#243746", fg = "#eef6ff") {
-  const tex = canvasTexture(512, 96, (g) => {
+/** A small engraved plate for a shelf, in the shape of the plate itself (16 to 1). */
+function plateTexture(text: string, bg = "#1c3a56", fg = "#ffffff") {
+  return canvasTexture(1280, 80, (g) => {
     g.fillStyle = bg;
-    g.fillRect(0, 0, 512, 96);
-    g.strokeStyle = "rgba(255,255,255,.18)";
-    g.lineWidth = 3;
-    g.strokeRect(6, 6, 500, 84);
+    g.fillRect(0, 0, 1280, 80);
+    g.fillStyle = "rgba(255,255,255,.22)";
+    g.fillRect(0, 0, 1280, 3);
+    g.fillStyle = "rgba(0,0,0,.35)";
+    g.fillRect(0, 77, 1280, 3);
     g.fillStyle = fg;
-    g.font = "600 34px system-ui, sans-serif";
+    g.font = "700 50px system-ui, sans-serif";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText(text, 256, 50, 470);
+    g.fillText(text, 640, 43, 1200);
   });
-  return tex;
 }
 
 /** A soft radial blob used as a cheap contact shadow. */
@@ -240,54 +245,6 @@ const softShadowTexture = canvasTexture(128, 128, (g) => {
   g.fillStyle = grad;
   g.fillRect(0, 0, 128, 128);
 });
-
-/** Dark resin worktop with a faint speckle so it does not read as a flat slab. */
-const benchTopTexture = canvasTexture(512, 512, (g) => {
-  g.fillStyle = "#29363f";
-  g.fillRect(0, 0, 512, 512);
-  let seed = 17;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 2600; i++) {
-    const x = rnd() * 512;
-    const y = rnd() * 512;
-    const a = 0.03 + rnd() * 0.09;
-    g.fillStyle = rnd() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
-    g.fillRect(x, y, 1 + rnd() * 2, 1 + rnd() * 2);
-  }
-});
-benchTopTexture.wrapS = benchTopTexture.wrapT = THREE.RepeatWrapping;
-benchTopTexture.repeat.set(3, 2);
-
-/** Glazed wall tiles for the splashback. */
-const tileTexture = canvasTexture(512, 512, (g) => {
-  g.fillStyle = "#eaf2f7";
-  g.fillRect(0, 0, 512, 512);
-  g.strokeStyle = "#c9d8e2";
-  g.lineWidth = 3;
-  for (let x = 0; x <= 512; x += 64) {
-    g.beginPath();
-    g.moveTo(x, 0);
-    g.lineTo(x, 512);
-    g.stroke();
-  }
-  for (let y = 0; y <= 512; y += 64) {
-    g.beginPath();
-    g.moveTo(0, y);
-    g.lineTo(512, y);
-    g.stroke();
-  }
-  g.strokeStyle = "rgba(255,255,255,.6)";
-  g.lineWidth = 1;
-  for (let x = 0; x <= 512; x += 64) {
-    g.beginPath();
-    g.moveTo(x + 2, 0);
-    g.lineTo(x + 2, 512);
-    g.stroke();
-  }
-});
-tileTexture.wrapS = tileTexture.wrapT = THREE.RepeatWrapping;
-tileTexture.repeat.set(5, 2);
-
 
 const contactShadowMaterial = new THREE.MeshBasicMaterial({
   map: softShadowTexture,
@@ -565,63 +522,39 @@ export class LabScene {
     // Stage 2: the bench no longer builds its own walls, ceiling and lamps. It stands against
     // the building's real back wall (architecture.ts), under the lab's real ceiling.
 
-    const bench = new THREE.Mesh(
-      new THREE.BoxGeometry(7.2, 0.3, 3.4),
-      new THREE.MeshStandardMaterial({ map: benchTopTexture, color: "#ffffff", roughness: 0.48, metalness: 0.05 }),
+    // The worktop, and the slightly raised lip along its front edge.
+    const bench = joined(
+      [block(7.2, 0.3, 3.4, 0, -0.15, -0.1, 0.014, 1.68), block(7.24, 0.055, 0.07, 0, -0.02, 1.63, 0.012, 1.68)],
+      new THREE.MeshStandardMaterial({ map: resin(), color: "#3f4e59", roughness: 0.42, roughnessMap: sheen() }),
     );
-    bench.position.set(0, -0.15, -0.1);
     this.root.add(bench);
-    const edge = new THREE.Mesh(
-      new THREE.BoxGeometry(7.24, 0.055, 0.07),
-      new THREE.MeshStandardMaterial({ color: "#1d2831", roughness: 0.5 }),
-    );
-    edge.position.set(0, -0.02, 1.63);
-    this.root.add(edge);
 
-    // Tiled splashback strip and a metal trim.
-    const tiles = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.3, 1.34),
-      new THREE.MeshStandardMaterial({ map: tileTexture, color: "#ffffff", roughness: 0.38 }),
+    // Tiled splashback strip (100 mm glazed tiles) and a metal trim.
+    const splash = new THREE.PlaneGeometry(7.3, 1.34);
+    const su = splash.getAttribute("uv");
+    for (let i = 0; i < su.count; i++) su.setXY(i, su.getX(i) * 4, su.getY(i) * 0.75); // 16 tiles by 3
+    const tiled = new THREE.Mesh(
+      splash,
+      new THREE.MeshStandardMaterial({ map: tiles(), color: "#f2f8ff", normalMap: tileRelief(), normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.16 }),
     );
-    tiles.position.set(0, 0.67, -1.855);
-    this.root.add(tiles);
+    tiled.position.set(0, 0.67, -1.855);
+    this.root.add(tiled);
     const trim = new THREE.Mesh(
-      new THREE.BoxGeometry(7.3, 0.035, 0.035),
-      new THREE.MeshStandardMaterial({ color: "#9aaab6", metalness: 0.65, roughness: 0.28 }),
+      block(7.3, 0.035, 0.035, 0, 1.355, -1.82, 0.01),
+      new THREE.MeshStandardMaterial({ color: "#c4cdd4", metalness: 0.7, roughness: 0.3 }),
     );
-    trim.position.set(0, 1.355, -1.82);
     this.root.add(trim);
 
     // Safety board on the right-hand wall.
-    const posterTex = canvasTexture(512, 360, (g) => {
-      g.fillStyle = "#f7fbfd";
-      g.fillRect(0, 0, 512, 360);
-      g.fillStyle = "#123a5c";
-      g.fillRect(0, 0, 512, 86);
-      g.fillStyle = "#ffffff";
-      g.font = "700 38px system-ui, sans-serif";
-      g.textAlign = "center";
-      g.fillText("LAB SAFETY", 256, 56);
-      g.fillStyle = "#1f6fd6";
-      g.font = "600 25px system-ui, sans-serif";
-      g.fillText("Goggles · Coat · Gloves", 256, 138);
-      g.fillStyle = "#33424f";
-      g.font = "22px system-ui, sans-serif";
-      for (const [i, line] of ["Know the hazards before you pour.", "Keep the bench clear.", "Wash spills at once.", "Report every accident."].entries()) {
-        g.fillText(line, 256, 185 + i * 37);
-      }
-      g.strokeStyle = "#b9c9d5";
-      g.lineWidth = 4;
-      g.strokeRect(6, 6, 500, 348);
-    });
+    const posterTex = safetyPoster();
     const poster = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.92), new THREE.MeshBasicMaterial({ map: posterTex }));
-    poster.position.set(2.95, 1.67, -1.84);
+    poster.position.set(2.95, 1.845, -1.84); // standing on the trim, clear of the tiles
     this.root.add(poster);
     this.buildRoomKit();
 
     const firstAid = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.42, 0.12),
-      new THREE.MeshStandardMaterial({ color: "#eef3f6", roughness: 0.6 }),
+      block(0.42, 0.42, 0.12, 0, 0, 0, 0.02),
+      new THREE.MeshStandardMaterial({ color: "#f6f9fb", roughness: 0.42 }),
     );
     firstAid.position.set(-3.18, 1.02, -1.82);
     this.root.add(firstAid);
@@ -633,78 +566,62 @@ export class LabScene {
     crossB.position.set(-3.18, 1.02, -1.755);
     this.root.add(crossB);
 
-    // A simplified periodic table over the shelf, like a teaching-lab wall chart.
-    const tableTex = canvasTexture(768, 336, (g) => {
-      g.fillStyle = "#fbfdff";
-      g.fillRect(0, 0, 768, 336);
-      g.fillStyle = "#123a5c";
-      g.fillRect(0, 0, 768, 58);
-      g.fillStyle = "#ffffff";
-      g.font = "700 28px system-ui, sans-serif";
-      g.textAlign = "center";
-      g.textBaseline = "middle";
-      g.fillText("PERIODIC TABLE", 384, 32);
-      const tones = ["#dceaf7", "#e6f2e8", "#f8e7d6", "#efe2f4", "#e2eef0", "#f3ecd7"];
-      const cols = 18;
-      const rows = 7;
-      const cellW = 37;
-      const cellH = 31;
-      const gap = 5;
-      const left = (768 - (cols * cellW + (cols - 1) * gap)) / 2;
-      const top = 82;
-      const symbols = ["H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar", "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn"];
-      let n = 0;
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          // Leave the familiar gap in the first row after hydrogen and helium.
-          if (r === 0 && c > 1 && c < 12) continue;
-          const x = left + c * (cellW + gap);
-          const y = top + r * (cellH + gap);
-          g.fillStyle = tones[(r + c) % tones.length];
-          g.fillRect(x, y, cellW, cellH);
-          g.strokeStyle = "rgba(40,66,84,.22)";
-          g.lineWidth = 1;
-          g.strokeRect(x + 0.5, y + 0.5, cellW - 1, cellH - 1);
-          g.fillStyle = "rgba(22,48,66,.68)";
-          g.font = "600 11px system-ui, sans-serif";
-          g.fillText(symbols[n % symbols.length], x + cellW / 2, y + cellH / 2);
-          n++;
-        }
-      }
-      g.strokeStyle = "#b9c9d5";
-      g.lineWidth = 4;
-      g.strokeRect(6, 6, 756, 324);
-    });
+    // The periodic table over the shelf, like a teaching-lab wall chart.
+    const tableTex = periodicTable();
     const table = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.8), new THREE.MeshBasicMaterial({ map: tableTex }));
     table.position.set(0, 2.23, -1.74);
     this.root.add(table);
 
-    // Cabinet face under the worktop.
-    const cabinetMat = new THREE.MeshStandardMaterial({ color: "#d6dfe5", roughness: 0.7 });
-    const cabinet = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.66, 0.08), cabinetMat);
-    cabinet.position.set(0, -0.48, 1.65);
-    this.root.add(cabinet);
-    const handleMat = new THREE.MeshStandardMaterial({ color: "#8896a2", metalness: 0.7, roughness: 0.3 });
-    for (const x of [-2.7, -1.35, 0, 1.35, 2.7]) {
-      const door = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.55, 0.022), new THREE.MeshStandardMaterial({ color: "#e4eaee", roughness: 0.62 }));
-      door.position.set(x, -0.47, 1.7);
-      this.root.add(door);
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.024, 0.03), handleMat);
-      handle.position.set(x, -0.28, 1.73);
-      this.root.add(handle);
+    // Drawers under the worktop: laminate fronts with a dark gap round each, set back under the
+    // worktop's edge in line with the cupboards below them.
+    const dark = new THREE.MeshStandardMaterial({ color: "#2f383f", roughness: 0.8 });
+    this.root.add(joined([block(7.18, 0.66, 0.08, 0, -0.48, 1.55, 0.004), block(7.18, 0.14, 0.05, 0, -0.88, 1.56, 0.004)], dark));
+    const fronts: THREE.BufferGeometry[] = [];
+    const bars: THREE.BufferGeometry[] = [];
+    for (let i = -2; i <= 2; i++) {
+      const x = i * 1.436;
+      fronts.push(block(1.42, 0.62, 0.028, x, -0.49, 1.606, 0.008, 2.4));
+      bars.push(block(0.4, 0.026, 0.03, x, -0.27, 1.678, 0.012));
+      for (const e of [-0.16, 0.16]) bars.push(block(0.02, 0.018, 0.05, x + e, -0.27, 1.645, 0.004));
     }
-    const toe = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.12, 0.05), new THREE.MeshStandardMaterial({ color: "#3a4650", roughness: 0.7 }));
-    toe.position.set(0, -0.87, 1.63);
-    this.root.add(toe);
+    this.root.add(joined(fronts, new THREE.MeshStandardMaterial({ color: "#f3f6f9", roughness: 0.52, roughnessMap: sheen() })));
+    this.root.add(joined(bars, new THREE.MeshStandardMaterial({ color: "#c3cbd1", metalness: 0.75, roughness: 0.3 })));
 
     // A stainless sink on the free left-hand end of the bench.
-    const steel = new THREE.MeshStandardMaterial({ color: "#aab6bf", metalness: 0.75, roughness: 0.28 });
-    const sinkRim = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.055, 0.7), steel);
+    const steel = new THREE.MeshStandardMaterial({ color: "#d3dade", map: brushed(), metalness: 0.75, roughness: 0.4, roughnessMap: brushed() });
+    const sinkRim = new THREE.Mesh(block(1.16, 0.055, 0.7, 0, 0, 0, 0.014, 1.2), steel);
     sinkRim.position.set(-3.0, 0.014, 0.25);
     this.root.add(sinkRim);
+    // The bowl is a picture of one, seen from above: the bench scene sets things down on it.
+    const bowlTex = canvasTexture(380, 200, (g) => {
+      g.fillStyle = "#6f7b84";
+      g.fillRect(0, 0, 380, 200);
+      const side = (x0: number, y0: number, x1: number, y1: number, c: string) => {
+        const f = g.createLinearGradient(x0, y0, x1, y1);
+        f.addColorStop(0, c);
+        f.addColorStop(1, "rgba(0,0,0,0)");
+        g.fillStyle = f;
+        g.fillRect(0, 0, 380, 200);
+      };
+      side(0, 0, 0, 62, "rgba(10,16,20,.72)");
+      side(0, 0, 54, 0, "rgba(10,16,20,.6)");
+      side(380, 0, 340, 0, "rgba(10,16,20,.35)");
+      side(0, 200, 0, 172, "rgba(225,234,240,.55)");
+      g.fillStyle = "#aab4bb";
+      g.beginPath();
+      g.arc(190, 108, 21, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#1a2126";
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        g.beginPath();
+        g.arc(190 + (i < 6 ? Math.cos(a) * 11 : 0), 108 + (i < 6 ? Math.sin(a) * 11 : 0), 3.6, 0, Math.PI * 2);
+        g.fill();
+      }
+    });
     const basin = new THREE.Mesh(
       new THREE.BoxGeometry(0.95, 0.012, 0.5),
-      new THREE.MeshStandardMaterial({ color: "#7d8b95", metalness: 0.65, roughness: 0.3 }),
+      new THREE.MeshStandardMaterial({ map: bowlTex, metalness: 0.35, roughness: 0.34 }),
     );
     basin.position.set(-3.0, 0.047, 0.25);
     this.root.add(basin);
@@ -720,6 +637,8 @@ export class LabScene {
     spoutDown.position.set(-3.07, 0.31, -0.17);
     this.root.add(spoutDown);
 
+    this.root.add(this.benchShade());
+
     this.ring = new THREE.Mesh(
       new THREE.RingGeometry(0.22, 0.27, 40),
       new THREE.MeshBasicMaterial({ color: "#2f7fe0", transparent: true, opacity: 0.85 }),
@@ -730,6 +649,37 @@ export class LabScene {
     this.root.add(this.ring);
 
     this.infoObjs = this.world.infoObjs;
+  }
+
+  /** Baked shade where the bench, its shelf, the tiles and the drawers meet (bench units). */
+  private benchShade(): THREE.Mesh {
+    const s = new Shade();
+    const y = 0.004;
+    // On the worktop: along the tiles either side of the shelf, and under the shelf.
+    for (const x of [-3.6, 2.37]) s.strip([x, y, -1.8], [1.23, 0, 0], [0, 0, 0.5], 0.5);
+    s.strip([-2.3, y, -1.7], [4.6, 0, 0], [0, 0, 1.35], 0.72);
+    for (const e of [-1, 1]) {
+      s.strip([e * 2.29, y, -1.7], [0, 0, 1], [-e * 0.5, 0, 0], 0.4);
+      s.strip([e * 2.366, y, -1.75], [0, 0, 1.05], [e * 0.3, 0, 0], 0.45);
+    }
+    // On the case's back panel: below each board and the canopy, above each board, and at the sides.
+    const back = -1.697;
+    for (const [at, down, k] of [
+      [1.75, 0.3, 0.5],
+      [1.26, 0.5, 0.55],
+      [0.44, 0.4, 0.5],
+    ])
+      s.strip([-2.29, at, back], [4.58, 0, 0], [0, -down, 0], k);
+    for (const at of [0.01, 1.32]) s.strip([-2.29, at, back], [4.58, 0, 0], [0, 0.22, 0], 0.4);
+    for (const e of [-1, 1]) s.strip([e * 2.29, 0, back], [0, 1.75, 0], [-e * 0.4, 0, 0], 0.4);
+    // Along the back of the upper board.
+    s.strip([-2.27, 1.3215, -1.69], [4.54, 0, 0], [0, 0, 0.2], 0.4);
+    // On the tiles: above the worktop and beside the case.
+    for (const x of [-3.6, 2.37]) s.strip([x, 0, -1.851], [1.23, 0, 0], [0, 0.22, 0], 0.4);
+    for (const e of [-1, 1]) s.strip([e * 2.37, 0, -1.851], [0, 1.34, 0], [e * 0.4, 0, 0], 0.45);
+    // Under the worktop's edge, on the drawer fronts.
+    s.strip([-3.59, -0.18, 1.6215], [7.18, 0, 0], [0, -0.22, 0], 0.5);
+    return s.mesh("bench-shade");
   }
 
   private buildBeaker() {
@@ -860,46 +810,40 @@ export class LabScene {
 
   private buildShelf(items: Item[]) {
     // Two-tier shelf behind the beaker: 4 items per tier keeps the bench narrow enough for phones.
-    const wood = new THREE.MeshStandardMaterial({ color: "#c9ad88", roughness: 0.72 });
-    const caseWood = new THREE.MeshStandardMaterial({ color: "#e2e7ea", roughness: 0.7 });
-    const backPanel = new THREE.Mesh(new THREE.BoxGeometry(4.72, 1.78, 0.04), caseWood);
-    backPanel.position.set(0, 0.87, -1.72);
-    this.root.add(backPanel);
-    for (const side of [-2.33, 2.33]) {
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.82, 1.04), caseWood);
-      panel.position.set(side, 0.88, -1.22);
-      this.root.add(panel);
-    }
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(4.74, 0.08, 1.08), caseWood);
-    canopy.position.set(0, 1.79, -1.22);
-    this.root.add(canopy);
-    const lightMat = new THREE.MeshBasicMaterial({ color: "#f6fbff" });
-    const signMatLower = new THREE.MeshBasicMaterial({ map: plateTexture("ACIDS · BASES · INDICATORS") });
-    const signMatUpper = new THREE.MeshBasicMaterial({ map: plateTexture("BENCH REAGENTS") });
-
+    const T = 0.012; // edges are taken off by 3 mm
+    this.root.add(
+      joined(
+        [
+          block(4.72, 1.78, 0.04, 0, 0.87, -1.72, T, 2.4),
+          block(0.07, 1.82, 1.04, -2.33, 0.88, -1.22, T, 2.4),
+          block(0.07, 1.82, 1.04, 2.33, 0.88, -1.22, T, 2.4),
+          block(4.74, 0.08, 1.08, 0, 1.79, -1.22, T, 2.4),
+        ],
+        new THREE.MeshStandardMaterial({ color: "#f0f4f7", roughness: 0.55, roughnessMap: sheen() }),
+      ),
+    );
     const tiers = [
       { y: 0.5, z: -1.0 },
       { y: 1.32, z: -1.45 },
     ];
-    for (const tier of tiers) {
-      const plank = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.06, 0.5), wood);
-      plank.position.set(0, tier.y - 0.03, tier.z);
-      this.root.add(plank);
+    const boards: THREE.BufferGeometry[] = [];
+    const lamps: THREE.BufferGeometry[] = [];
+    tiers.forEach((tier, t) => {
+      boards.push(plyBoard(4.6, 0.06, 0.5, T, 4.9, t * 0.37).translate(0, tier.y - 0.03, tier.z));
       for (const side of [-2.3, 2.3]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, tier.y, 0.5), wood);
-        leg.position.set(side, tier.y / 2 - 0.03, tier.z);
-        this.root.add(leg);
+        const leg = plyBoard(tier.y - 0.06, 0.06, 0.5, 0.008, 4.9, 0.2 + t * 0.3 + side * 0.1);
+        boards.push(leg.rotateZ(Math.PI / 2).translate(side, tier.y / 2 - 0.03, tier.z));
       }
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(4.42, 0.018, 0.045), lightMat);
-      strip.position.set(0, tier.y - 0.066, tier.z + 0.17);
-      this.root.add(strip);
+      lamps.push(new THREE.BoxGeometry(4.42, 0.018, 0.045).translate(0, tier.y - 0.066, tier.z + 0.17));
       const sign = new THREE.Mesh(
         new THREE.PlaneGeometry(1.55, 0.095),
-        tier.y < 1 ? signMatLower : signMatUpper,
+        new THREE.MeshBasicMaterial({ map: plateTexture(t ? "BENCH REAGENTS" : "ACIDS · BASES · INDICATORS") }),
       );
       sign.position.set(0, tier.y - 0.018, tier.z + 0.258);
       this.root.add(sign);
-    }
+    });
+    this.root.add(joined(boards, new THREE.MeshStandardMaterial({ map: beech(), roughness: 0.56 })));
+    this.root.add(joined(lamps, new THREE.MeshBasicMaterial({ color: "#f6fbff" })));
     // Slots: five per shelf tier, and a row on the bench in front of the shelf for solids.
     const tierXs = [-1.84, -0.92, 0, 0.92, 1.84];
     const benchXs = [-1.95, -1.3, 1.55];
@@ -4083,13 +4027,13 @@ export class LabScene {
       c.height = h;
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
+      tex.anisotropy = 8;
       return { tex, g: c.getContext("2d")! };
     };
     // Air conditioner: a white casing with a louvre and a small display.
     const ac = new THREE.Group();
     const white = new THREE.MeshStandardMaterial({ color: "#f4f6f7", roughness: 0.45 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.27, 0.2), white);
+    const body = new THREE.Mesh(block(0.92, 0.27, 0.2, 0, 0, 0, 0.022), white);
     const lip = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.92, 24, 1, false, Math.PI, Math.PI / 2), white);
     lip.rotation.z = Math.PI / 2;
     lip.position.set(0, -0.035, 0.0);
@@ -4119,7 +4063,7 @@ export class LabScene {
     this.aircon = ac;
     // Room thermometer and barometer: a small wall display with three lines.
     const wx = new THREE.Group();
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.48, 0.04), new THREE.MeshStandardMaterial({ color: "#2f3a43", roughness: 0.5 }));
+    const frame = new THREE.Mesh(block(0.66, 0.48, 0.04, 0, 0, 0, 0.012), new THREE.MeshStandardMaterial({ color: "#2f3a43", roughness: 0.5 }));
     this.weatherScreen = screen(512, 372);
     const face = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.42), new THREE.MeshBasicMaterial({ map: this.weatherScreen.tex }));
     face.position.z = 0.021;
