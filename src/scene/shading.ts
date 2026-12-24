@@ -106,7 +106,7 @@ export function leanReflections(renderer: THREE.WebGLRenderer, env: THREE.Textur
     renderer.setRenderTarget(stack, i);
     renderer.render(quad, cam);
   }
-  const sharp = new THREE.WebGLRenderTarget(SHARP, SHARP, { ...opts, minFilter: THREE.LinearMipmapLinearFilter });
+  const sharp = new THREE.WebGLRenderTarget(SHARP, SHARP, { ...opts, minFilter: THREE.LinearMipmapNearestFilter });
   const sizes = Array.from({ length: Math.log2(SHARP) + 1 }, (_, i) => SHARP >> i);
   // (three.js takes the number of levels to make from this list; they are drawn, not sent)
   sharp.texture.mipmaps = sizes.map((n) => ({ width: n, height: n })) as unknown as THREE.Texture["mipmaps"];
@@ -270,8 +270,8 @@ export function leanLights() {
   const at = src.indexOf(direct, src.indexOf("getDirectionalLightInfo"));
   THREE.ShaderChunk.lights_fragment_begin = `${src.slice(0, at + direct.length)}\n\t\t}${src.slice(at + direct.length)}`;
 
-  // The soft filter is the average of 3 x 3 smoothed looks: 4 x 4 cells weighing 1-f, 1, 1, f each way.
-  // Two looks each way, placed between two cells so that the chip's own blending gives those weights.
+  // The soft edge is about three cells of the map wide. Two looks across it, a cell apart each way, each blended
+  // over four cells by the chip, give that width. (A cell is 1.3 mm at the bench.)
   patch("shadowmap_pars_fragment", "uniform sampler2D directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];", "uniform highp sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];");
   patch(
     "shadowmap_pars_fragment",
@@ -282,15 +282,10 @@ export function leanLights() {
 		at.z += shadowBias;
 		// (put this way round, a model without normals, which has no true place here, counts as lit)
 		if ( ! ( at.x >= 0.0 && at.x <= 1.0 && at.y >= 0.0 && at.y <= 1.0 && at.z <= 1.0 ) ) return 1.0;
-		vec2 cell = at.xy * size + 0.5;
-		vec2 f = fract( cell );
-		vec2 w0 = 2.0 - f;
-		vec2 w1 = 1.0 + f;
-		vec2 p0 = ( cell - f - 0.5 + 1.0 / w0 ) / size;
-		vec2 p1 = ( cell - f + 1.5 + f / w1 ) / size;
-		float lit = w0.y * ( w0.x * texture( shadowMap, vec3( p0, at.z ) ) + w1.x * texture( shadowMap, vec3( p1.x, p0.y, at.z ) ) )
-			+ w1.y * ( w0.x * texture( shadowMap, vec3( p0.x, p1.y, at.z ) ) + w1.x * texture( shadowMap, vec3( p1, at.z ) ) );
-		return mix( 1.0, lit / 9.0, shadowIntensity );
+		vec2 step1 = 0.5 / size;
+		vec2 mid = at.xy + step1;
+		float lit = 0.5 * ( texture( shadowMap, vec3( mid - step1, at.z ) ) + texture( shadowMap, vec3( mid + step1, at.z ) ) );
+		return mix( 1.0, lit, shadowIntensity );
 
 	}
 

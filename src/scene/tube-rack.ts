@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import { acrylicMaterial, glassWalls, LIQUID, liquidGeometry, liquidMaterial, pane, turned } from "./glass";
+import { fuse } from "./parts";
 
 export const TUBES = 5;
 export const TUBE_H = 0.15;
@@ -72,6 +73,7 @@ export class TubeRack {
       cup.position.set(x, 0.0068, 0);
       this.group.add(ring, cup);
     }
+    fuse(this.group);
     // Round-bottomed borosilicate tube with a beaded rim; the liquid's floor is rounded to sit in it.
     const tubeGeo = turned([
       ...Array.from({ length: 7 }, (_, i): [number, number, number, number] => {

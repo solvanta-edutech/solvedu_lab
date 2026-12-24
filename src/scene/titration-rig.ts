@@ -13,7 +13,7 @@ import { asLiquid, groundMark, type GroundMark, glassWalls, LIQUID, liquidGeomet
 const SEG = 40;
 const steel = new THREE.MeshStandardMaterial({ color: "#a4adb5", metalness: 0.7, roughness: 0.35 });
 const dark = new THREE.MeshStandardMaterial({ color: "#2b2f33", roughness: 0.6 });
-const marks = new THREE.MeshBasicMaterial({ color: "#2a3a48" });
+const marks = new THREE.MeshBasicMaterial({ color: "#2a3a48", side: THREE.DoubleSide });
 
 /** Conical flask outer profile (radius, height) in metres: 250 cm³ Erlenmeyer. */
 const FLASK: [number, number][] = [[0, 0], [0.042, 0], [0.044, 0.005], [0.04, 0.03], [0.016, 0.1], [0.016, 0.135], [0.018, 0.14]];
@@ -155,6 +155,7 @@ export class TitrationRig {
     this.burette.add(this.tap, tapHit);
     // Graduations every 0.10 cm³ (501 marks, one instanced mesh); longer marks at 0.5 and 1 cm³.
     const tickGeo = new THREE.BoxGeometry(1, 0.0005, 0.0006);
+    tickGeo.setIndex([...tickGeo.index!.array].slice(12, 30)); // its front, top and foot: the rest is never seen
     const ticks = new THREE.InstancedMesh(tickGeo, marks, 501);
     const m4 = new THREE.Matrix4();
     for (let i = 0; i <= 500; i++) {

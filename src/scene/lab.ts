@@ -4635,6 +4635,15 @@ export class LabScene {
         const model = gltf.scene;
         model.scale.setScalar(MODEL_SCALE);
         dressBottle(model, g);
+        // Lumps of solid lie still in their bottle: one heap to draw, not one lump at a time.
+        const lumps: THREE.Object3D[] = [];
+        model.traverse((o) => void (/^chip_/.test(o.name) && lumps.push(o)));
+        if (lumps.length > 1) {
+          const heap = new THREE.Group();
+          model.add(heap);
+          for (const o of lumps) heap.attach(o);
+          fuse(heap);
+        }
         model.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(model); // measured before parenting: local height
         g.remove(ghost);
