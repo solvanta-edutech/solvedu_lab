@@ -9,7 +9,8 @@ import { dispenseOf, Hand, hasCap, heldReason, heldTap, ScrollTilt, tapPicksUp, 
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Item, Readings } from "../engine/types";
 import { VesselError, VesselRegistry, type BuiltInVesselId, type TubeId, type VesselId } from "../engine/vessels";
-import { assetUrl, recordFor } from "../data/inventory";
+import { recordFor } from "../data/inventory";
+import { fetchModel, fetchShelf, LabelImages, modelUrl } from "./label-images";
 import { decorateScene } from "./architecture";
 import { Shade, beech, block, brushed, joined, plyBoard, resin, sheen, tileRelief, tiles } from "./surfaces";
 import { periodicTable, safetyPoster } from "./wallcharts";
@@ -500,6 +501,9 @@ export class LabScene {
   } | null = null;
   private flame = new THREE.Group();
 
+  /** Label pictures, and the order in which bottles are fetched. */
+  readonly labels: LabelImages;
+
   constructor(
     private host: HTMLElement,
     items: Item[],
@@ -509,6 +513,7 @@ export class LabScene {
     private onBurner: () => void = () => {},
     private readonly glass: VesselRegistry,
   ) {
+    fetchShelf(items);
     // Ask for the faster graphics chip on machines that have two (most laptops).
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.localClippingEnabled = true; // a held vessel's liquid is clipped at its level surface
@@ -532,6 +537,8 @@ export class LabScene {
     this.camera = new THREE.PerspectiveCamera(46, 1, 0.02, 80);
     this.camera.position.copy(this.toWorld(0, 2.6, 6.4));
     this.stage = new Stage(this.renderer, this.scene, this.camera, this.root, host);
+    this.labels = new LabelImages(this.renderer, this.camera, () => this.stage.wake());
+    this.labels.takeOver(loader);
     this.world.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) shadowFlags(o as THREE.Mesh, !/ceil|wall|roof|shell|glass/i.test(o.name));
     });
@@ -931,10 +938,15 @@ export class LabScene {
         );
         ghost.position.y = h / 2;
         g.add(ghost);
-        // Served as self-contained glTF JSON (same model as the GLB in the asset bundle).
-        const url = assetUrl(rec.asset_3d.file.replace(/\.glb$/, ".gltf.json"));
-        if (where === "stock") g.userData.pendingModel = () => this.loadModel(g, ghost, url);
-        else this.loadModel(g, ghost, url);
+        // Served as glTF JSON (the same parts as the GLB in the asset bundle); its label comes on its own.
+        const url = modelUrl(rec);
+        const fetch = () => {
+          const far = () => this.labels.distance(g);
+          this.labels.queue.add(far, () => this.loadModel(g, ghost, url));
+          this.labels.ask(rec.label.texture, far);
+        };
+        if (where === "stock") g.userData.pendingModel = () => (fetch(), this.labels.queue.start());
+        else fetch();
       } else if (item.kind === "solid") {
         h = 0.32;
         r = 0.2;
@@ -980,6 +992,8 @@ export class LabScene {
       this.homes.set(item.id, home);
       this.root.add(g);
     });
+    this.root.updateMatrixWorld(true);
+    this.labels.queue.start(); // nearest bottle first, while the rest of the lab is being built
   }
 
   /**
@@ -4564,6 +4578,7 @@ export class LabScene {
     const g = this.bottles.get(id);
     if (!g || this.busy || this.mode !== "bench") return false;
     this.meniscusFocus = false;
+    this.labels.read(this.labelOf(id) ?? null); // on its way while the camera flies
     if (!this.benchView) this.benchView = [this.camera.position.clone(), this.controls.target.clone()];
     const box = new THREE.Box3().setFromObject(g);
     const c = box.getCenter(new THREE.Vector3());
@@ -4579,6 +4594,7 @@ export class LabScene {
   /** Return from a label close-up to the bench view. */
   unfocusLabel() {
     this.meniscusFocus = false;
+    this.labels.read(null);
     if (!this.benchView) return;
     const [pos, target] = this.benchView;
     this.benchView = null;
@@ -4600,20 +4616,13 @@ export class LabScene {
   }
 
   /** Swap the stand-in for the real bottle model once it has loaded. */
-  private loadModel(g: THREE.Group, ghost: THREE.Mesh, url: string) {
-    loader.load(
-      url,
+  private loadModel(g: THREE.Group, ghost: THREE.Mesh, url: string): Promise<void> {
+    return fetchModel(url).then((text) => loader.parseAsync(text, "")).then(
       (gltf) => {
         const model = gltf.scene;
         model.scale.setScalar(MODEL_SCALE);
-        const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
         model.traverse((o) => {
           const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-          if (m?.map) {
-            // Labels are 4096 px wide: anisotropic filtering keeps small print sharp at an angle.
-            m.map.anisotropy = maxAniso;
-            m.map.needsUpdate = true;
-          }
           if (m && m.transparent) {
             m.depthWrite = false; // glass and liquid: avoid sorting artefacts
             (o as THREE.Mesh).renderOrder = m.name === "liquid" ? 1 : 2;
@@ -4623,15 +4632,30 @@ export class LabScene {
         const box = new THREE.Box3().setFromObject(model); // measured before parenting: local height
         g.remove(ghost);
         g.add(model);
+        this.wearLabel(g, model);
         g.userData.height = box.max.y;
         if (g.userData.itemId) this.bottleResized(`stock:${g.userData.itemId}`);
       },
-      undefined,
       () => {
         // Keep the stand-in if the model cannot be fetched (e.g. opened from a file).
         (ghost.material as THREE.MeshStandardMaterial).opacity = 0.8;
       },
     );
+  }
+
+  /** The small label now; the full one when it is read close up (label-images.ts). */
+  private wearLabel(g: THREE.Group, model: THREE.Object3D) {
+    const texture = this.labelOf(g.userData.itemId);
+    const label = model.getObjectByName("label") as THREE.Mesh | undefined;
+    if (!texture || !label) return;
+    label.geometry.computeBoundingBox();
+    const b = label.geometry.boundingBox!;
+    // The label's height is its true one, and it is 3.2 times as wide (wrapped round the bottle).
+    this.labels.wear(label, texture, (b.max.y - b.min.y) * 3.2 * MODEL_SCALE * S);
+  }
+
+  private labelOf(id: string): string | undefined {
+    return recordFor(this.itemInfo.get(id))?.label.texture;
   }
 
   /* ---------- one hand on the lab: what is under the first press owns the whole gesture ---------- */
@@ -6517,7 +6541,7 @@ export class LabScene {
       const room = this.walker.room;
       if (room !== this.lastRoom) {
         this.lastRoom = room;
-        if (room === "stockroom") this.world.loadStockLabels();
+        if (room === "stockroom") this.world.loadStockLabels(this.labels);
         this.onPlace(room, "walk");
       }
     } else {
@@ -6536,6 +6560,7 @@ export class LabScene {
     this.updateInteract();
     if (this.mode === "walk") this.stage.lightOver(this.lightAt.set(this.walker.x, 0.6, this.walker.z), 4);
     else this.stage.lightOver(this.root.localToWorld(this.lightAt.set(0, 0.6, 0)), 1.35);
+    this.labels.update();
     this.stage.draw();
   }
 
