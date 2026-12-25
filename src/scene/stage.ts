@@ -78,33 +78,55 @@ function nearFirst() {
   };
 }
 
-const LOW = "edulabs-no-shadows";
-const DAY = 86400e3;
-/** The coarsest drawing used while things move. */
-const FLOOR = 0.6;
+/** Frame times (ms) that call for a change. A 60 Hz screen never shows less than 16.7, however quick the device. */
+const SLOW = 34;
+const VERY_SLOW = 60;
+const EASY = 26;
+/** The coarsest drawing while things move: hardly visible, and only for a device that cannot keep up at all. */
+const SOFT = 0.85;
+const COARSE = 0.6;
 
 export interface Quality {
   /** Drawing resolution while things move. */
   ratio: number;
   shadows: boolean;
-  /** Quick spells in a row, and slow ones at the coarsest. */
+  /** Easy spells in a row. */
   good: number;
-  poor: number;
+  /** Sharpness was just lowered from here, at this pace: did it help? */
+  trial?: { ratio: number; ms: number };
+  /** Fewer pixels did not help this device, so it keeps them. */
+  keepSharp?: boolean;
+  /** Sharper than this was too much a short while ago. */
+  ceiling?: number;
+  /** Shadows were tried again and were too much. */
+  noShadows?: boolean;
 }
 
 /**
- * The next drawing quality, from how long a frame has been taking (ms). A little slow: a little coarser.
- * Very slow: straight to the coarsest and no shadows, since going there by steps would take a weak phone half a minute.
+ * The next drawing quality, from how long a frame has been taking (ms). Blur while moving is worse to look at
+ * than a missing shadow, so shadows go first; sharpness is lowered only if that makes the picture quicker, and
+ * comes back as soon as there is time for it.
  */
 export function nextQuality(q: Quality, ms: number, max: number): Quality {
-  if (ms > 22) {
-    const down = Math.max(FLOOR, ms > 45 ? FLOOR : q.ratio - 0.2);
-    const atFloor = q.ratio <= FLOOR;
-    const poor = atFloor ? q.poor + 1 : q.poor;
-    return { ratio: Math.min(q.ratio, down), shadows: q.shadows && ms <= 90 && !(atFloor && (ms > 45 || poor >= 3)), good: 0, poor };
+  if (q.trial) {
+    const { trial, ...rest } = q;
+    if (ms > trial.ms * 0.88) return { ...rest, ratio: trial.ratio, keepSharp: true, good: 0 };
+    q = rest;
   }
-  if (ms < 14 && q.ratio < max) return q.good >= 2 ? { ...q, ratio: Math.min(max, q.ratio + 0.15), good: 0, poor: 0 } : { ...q, good: q.good + 1 };
-  return { ...q, good: 0 };
+  if (ms > SLOW) {
+    const very = ms > VERY_SLOW;
+    const floor = Math.min(q.ratio, very ? COARSE : SOFT);
+    const ratio = q.keepSharp || (q.shadows && !very) ? q.ratio : very ? floor : Math.max(floor, q.ratio - 0.15);
+    const lowered = ratio < q.ratio;
+    return { ...q, ratio, shadows: false, noShadows: q.noShadows || (q.shadows && q.good < 0), good: 0, trial: lowered ? { ratio: q.ratio, ms } : undefined, ceiling: lowered && !very ? ratio : q.ceiling };
+  }
+  if (ms > EASY) return { ...q, good: 0 };
+  const good = q.good + 1;
+  const top = good >= 20 ? max : Math.min(max, q.ceiling ?? max);
+  if (good >= 2 && q.ratio < top) return { ...q, ratio: Math.min(top, q.ratio + 0.2), good: 0, ceiling: good >= 20 ? undefined : q.ceiling };
+  // Sharp, and time to spare: try the shadows again, once. (Below zero marks the trial.)
+  if (good >= 4 && !q.shadows && !q.noShadows && q.ratio >= max && ms < 20) return { ...q, shadows: true, good: -2 };
+  return { ...q, good };
 }
 
 /** How sharp to draw a picture that will stand still: as sharp as the screen, unless that one frame would take too long. */
@@ -114,10 +136,12 @@ export class Stage {
   readonly key = new THREE.DirectionalLight("#fffaf3", 2.2);
   /** Drawing resolution now, and the most this screen can use. */
   private readonly max = Math.min(window.devicePixelRatio || 1, 2);
-  private q: Quality = { ratio: Math.min(window.devicePixelRatio || 1, 1.5), shadows: true, good: 0, poor: 0 };
+  private q: Quality = { ratio: Math.min(window.devicePixelRatio || 1, 1.5), shadows: true, good: 0 };
   private now = this.q.ratio;
   private pinned = false;
-  private perf = { last: 0, acc: 0, n: 0, worst: 0, ms: 16 };
+  private perf = { last: 0, acc: 0, took: [] as number[], ms: 16 };
+  /** Loading is over. Until then every device is slow, which says nothing about how it draws. */
+  private settled = false;
   private sig = 0;
   private shadowSig = 0;
   private stillSince = 0;
@@ -160,7 +184,7 @@ export class Stage {
     scene.environmentIntensity = 0.62;
     scene.add(new THREE.HemisphereLight("#ffffff", "#8f979c", 0.55));
     const k = this.key;
-    k.castShadow = this.q.shadows = !readLow();
+    k.castShadow = true;
     k.shadow.mapSize.set(2048, 2048);
     k.shadow.map = shadowDepth(renderer, 2048);
     k.shadow.camera.updateProjectionMatrix();
@@ -170,6 +194,7 @@ export class Stage {
     // Any input keeps the picture live for a moment, whatever it goes on to change.
     const wake = () => this.wake();
     for (const e of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown", "keyup", "resize"]) window.addEventListener(e, wake, { passive: true, capture: true });
+    window.setTimeout(() => this.settle(), 15000); // however slow the loading
     document.addEventListener("visibilitychange", () => {
       this.perf.last = 0; // time away is not time spent drawing
       wake();
@@ -218,8 +243,15 @@ export class Stage {
       const t = performance.now();
       while (jobs.length && performance.now() - t < 4) jobs.shift()!();
       if (jobs.length) idle(step);
+      else window.setTimeout(() => this.settle(), 1500);
     };
     idle(step);
+  }
+
+  private settle() {
+    this.settled = true;
+    this.perf.last = this.perf.acc = 0;
+    this.perf.took = [];
   }
 
   /** Draw every frame for a while: something the watcher cannot see is about to change. */
@@ -336,35 +368,20 @@ export class Stage {
 
   /** Every 30 frames, or sooner when they are slow: is this quality right for this device? */
   private adapt(now: number) {
+    if (!this.settled) return;
     const p = this.perf;
     const ms = now - p.last;
     if (p.last) {
       p.acc += ms;
-      p.n++;
-      p.worst = Math.max(p.worst, ms);
+      p.took.push(ms);
     }
     p.last = now;
-    if (p.n < 30 && (p.n < 5 || p.acc < 1000)) return;
-    p.ms = (p.acc - p.worst) / (p.n - 1); // one long frame is a hitch, not the pace
-    p.acc = p.n = p.worst = 0;
-    const shadows = this.q.shadows;
+    if (p.took.length < 30 && (p.took.length < 5 || p.acc < 1000)) return;
+    // The middle one: a few long frames while a bottle loads are hitches, not the pace.
+    p.ms = p.took.sort((a, b) => a - b)[p.took.length >> 1];
+    p.took = [];
+    p.acc = 0;
     this.q = nextQuality(this.q, p.ms, this.max);
-    if (shadows && !this.q.shadows) {
-      this.key.castShadow = false;
-      try {
-        localStorage.setItem(LOW, String(Date.now()));
-      } catch {
-        /* private browsing: it is worked out again next time */
-      }
-    }
-  }
-}
-
-/** Shadows were too much for this device within the last day. (After that it gets another try.) */
-function readLow(): boolean {
-  try {
-    return Date.now() - Number(localStorage.getItem(LOW) ?? 0) < DAY;
-  } catch {
-    return false;
+    this.key.castShadow = this.q.shadows;
   }
 }
