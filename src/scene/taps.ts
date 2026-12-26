@@ -90,8 +90,8 @@ export function tapSpecs(necks: Gooseneck[], sink: { x: number; z: number }): Ta
   const at = (x: number, y: number, z: number) => V(BENCH_ORIGIN.x + x * S, BENCH_TOP + y * S, BENCH_ORIGIN.z + z * S);
   const { back, lever, spout, spoutY, bowlY } = CUP_TAP;
   const land = at(sink.x, bowlY, sink.z - spout);
-  const near = (cy: number, z0: number, z1: number, w: number, h: number) => {
-    const c = at(sink.x, cy, sink.z + (z0 + z1) / 2);
+  const near = (cy: number, z0: number, z1: number, w: number, h: number, dx = 0) => {
+    const c = at(sink.x + dx, cy, sink.z + (z0 + z1) / 2);
     return box(c.x, c.y, c.z, w * S, h * S, (z1 - z0) * S);
   };
   const wall: TapSpec = {
@@ -104,7 +104,8 @@ export function tapSpecs(necks: Gooseneck[], sink: { x: number; z: number }): Ta
     bore: 0.0052,
     // Closed it lies across the spout, on the side the waste container does not hide; open, along the spout.
     levers: [{ at: at(sink.x, lever, sink.z - back), closed: -Math.PI, open: -Math.PI / 2, size: 0.65 }],
-    hits: [near(0.3, -back - 0.13, -back + 0.13, 0.74, 0.62), near(0.38, -back, -spout + 0.05, 0.34, 0.34)],
+    // (They reach further to the right: on the left, seen from the bench, the lab coat hangs behind the tap.)
+    hits: [near(0.3, -back - 0.13, -back + 0.13, 0.5, 0.62, 0.12), near(0.38, -back, -spout + 0.05, 0.24, 0.34, 0.09)],
   };
   return [wall, ...necks.map((g, i) => (i < necks.length - 1 ? gooseneckTap(g, `island-${i + 1}`, `at Bench ${i + 1}`) : gooseneckTap(g, "washup", "at the wash-up counter")))];
 }
