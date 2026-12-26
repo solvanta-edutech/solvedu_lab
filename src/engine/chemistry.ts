@@ -8,6 +8,7 @@ import { classifyPair } from "./rules";
 import sepJson from "../data/separation.json";
 import instJson from "../data/instruments.json";
 import { boilingPointC, roomKPa, roomTempC, STANDARD_KPA } from "./room";
+import { extentWaterAllows, freeWaterMl, organicsIn } from "./water";
 
 const WATER_HEAT_CAPACITY = 4.18; // J / (g K)
 const EPS = 1e-9;
@@ -477,10 +478,10 @@ export function step(v: Vessel, data: ReactionData, dt: number, t: number) {
   v.gasRate = {};
   const hasLiquid = v.volumeMl > 0;
 
+  // What is used has to be there: each reactant below, and the water that they all react in.
+  const waterMl = hasLiquid ? freeWaterMl(v) : 0;
   for (const r of data.reactions) {
-    // Reactions need a liquid to happen in.
-    if (!hasLiquid) continue;
-    let maxExtent = Infinity;
+    let maxExtent = extentWaterAllows(v, r, waterMl);
     for (const [s, c] of Object.entries(r.reactants)) maxExtent = Math.min(maxExtent, amount(v, s) / c);
     if (!(maxExtent > EPS)) continue;
 
@@ -734,11 +735,15 @@ const BRIGHTER_O2 = 0.35;
 
 export type SplintState = "lit" | "glowing" | "out";
 export interface SplintResult {
-  outcome: "pop" | "out" | "brighter" | "relight" | "none";
+  /** "unknown": the vessel holds a liquid whose vapour burns, and neither vapour nor fire is modelled. */
+  outcome: "pop" | "out" | "brighter" | "relight" | "none" | "unknown";
   text: string;
   /** The splint after the test. */
   splint: SplintState;
 }
+
+const cannotSay = (v: Vessel) =>
+  `EduLabs cannot say what happens. This holds ${organicsIn(v).map((s) => (sepJson.liquids as Record<string, { name: string }>)[s].name).join(" and ")}, whose vapour can burn, and vapour and fire are not simulated yet. In a real lab, keep every flame away from it.`;
 
 /**
  * Hold a lighted or glowing splint in the mouth of a vessel. The result comes from what is
@@ -759,6 +764,8 @@ export function splintTest(v: Vessel, splint: "lit" | "glowing", t: number, dept
     } else if (mix.o2 < FLAME_OUT_O2) {
       const what = (mix.gases["CO2(g)"] ?? 0) > 0.3 ? " Carbon dioxide does not let things burn: confirm it with limewater." : "";
       r = { outcome: "out", splint: "out", text: `Lighted splint: the flame goes out. The gas here does not support burning (oxygen only about ${pct(mix.o2)}).${what}` };
+    } else if (organicsIn(v).length) {
+      r = { outcome: "unknown", splint: "lit", text: `Lighted splint: ${cannotSay(v)}` };
     } else if (mix.o2 >= BRIGHTER_O2) {
       r = { outcome: "brighter", splint: "lit", text: `Lighted splint: it burns more brightly. The gas is rich in oxygen (about ${pct(mix.o2)}).` };
     } else {
@@ -788,6 +795,7 @@ export function gasTest(v: Vessel, test: "splint" | "limewater", t: number): str
   if (test === "splint") {
     if (recent("H2(g)")) result = "Burning splint: squeaky pop. Hydrogen gas is present.";
     else if (recent("CO2(g)")) result = "Burning splint: the flame goes out. The gas does not support burning (try limewater).";
+    else if (organicsIn(v).length) result = `Burning splint: ${cannotSay(v)}`;
     else result = "Burning splint: no change. No gas is being given off.";
   } else {
     if (recent("CO2(g)")) result = "Limewater turns milky. Carbon dioxide is present.";
