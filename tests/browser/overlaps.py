@@ -27,7 +27,7 @@ SHAPES = """()=>{const l=__lab,V=l.camera.position.clone(),out=[];const bottle=n
   const p=[];for(let i=0;i<a.count;i++){V.fromBufferAttribute(a,i).applyMatrix4(m.matrixWorld);p.push(V.x,V.y,V.z)}
   const n=Math.min(g.index?g.index.count:a.count,g.drawRange.start+g.drawRange.count),t=[];for(let i=0;i<n-n%3;i++)t.push(g.index?g.index.getX(i):i);return t.length?{p,t}:null};
  const add=(o,name,fixed)=>{const ms=[];o.traverse(m=>{if(m.isMesh&&shown(m)){const g=geo(m);if(g)ms.push(g)}});if(ms.length)out.push({name,fixed,ms})};
- const say=u=>u.unit??u.stockId??u.apparatusId??u.info??u.handTool??u.station??u.analyser??u.tool??'';l.scene.updateMatrixWorld(true);
+ const say=u=>u.unit??u.stockId??u.apparatusId??u.info??u.handTool??u.station??u.analyser??u.tool??u.ppeStation??'';l.scene.updateMatrixWorld(true);
  l.root.children.forEach((c,i)=>{if(shown(c)){const n=bottle.get(c)??say(c.userData);add(c,'bench '+(n||'part '+i),!n)}});
  l.world.group.children.forEach((c,i)=>{if(shown(c)){const n=say(c.userData);if(i<3)c.traverse(m=>{if(m.isMesh)add(m,'room '+m.name,true)});else add(c,'room '+(n||'part '+i),!n)}});
  return JSON.stringify(out)}"""

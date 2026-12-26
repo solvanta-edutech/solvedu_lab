@@ -103,7 +103,6 @@ body.immersive #panel:not([hidden]) ~ .keys { display: none !important; }
 .readout .ro-stat { display: flex; flex-direction: column; line-height: 1.1; font-size: 11px; }
 .readout .ro-stat b { font-size: 14px; font-variant-numeric: tabular-nums; }
 .readout .ro-note { font-size: 11.5px; color: #5b6b78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
-.readout .ro-warn { background: #b3261e; color: #fff; padding: 3px 7px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: .05em; }
 
 /* inventory drawer */
 .inventory {

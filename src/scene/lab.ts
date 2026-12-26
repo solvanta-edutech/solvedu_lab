@@ -46,10 +46,13 @@ const INFO_NAMES: Record<InfoKey, string> = {
 const REACH = 2.4;
 const BENCH_REACH = 3.2;
 const GLINT_RANGE = 6.5;
+import { PpeStation, STATION_AT } from "./ppe-station";
+import { gearVerb, GEAR_NAME } from "./gear-motion";
+import type { PPEKey } from "../features/safety";
 import { INNER_R, TUBE_H, TubeRack, type TubeLook } from "./tube-rack";
 import { asGlass, asLiquid, backToFront, dressBottle, groundMark, type GroundMark, glassMaterial, glassWalls, IN_LIQUID, LIQUID, liquidGeometry, liquidMaterial, pane, PRINT, printed, settle, turned as turnedGlass } from "./glass";
 import { cylinder, levelFor, lipLevel, onsetTilt, volumeBelow, weirRateMlS, type Profile } from "../live/tilt";
-import { BENCH_ORIGIN, BENCH_SCALE, BENCH_TOP, colliders, roomAt, SPOTS, type RoomId } from "./layout";
+import { BACK_WALL_FACE, BENCH_ORIGIN, BENCH_SCALE, BENCH_TOP, colliders, roomAt, SPOTS, type RoomId } from "./layout";
 import { buildWorkstations, categoryOf, facingYaw, HAND_KIT, rotate, worldToLocal as worldToLocalP, WorkstationManager, type ActiveReason, type Footprint, type P2, type SpotKind, type WorkstationDef } from "./workstations";
 import { capacity, fitsTier, planTidy, shelfPlaceFor, spotKindOf, storageLayout, type Capacity, type ShelfPlace, type TidyInput } from "./storage";
 
@@ -227,6 +230,10 @@ function heap(r: number, h: number) {
     v.y *= k;
   });
 }
+
+/** Less movement: the device's setting, or the lab's own. */
+let lessMotion: MediaQueryList | null = null;
+const reducedMotion = () => (lessMotion ??= matchMedia("(prefers-reduced-motion: reduce)")).matches || document.body.classList.contains("reduced-motion");
 
 /** True when the object and all its parents are visible. */
 function shown(o: THREE.Object3D | null): boolean {
@@ -512,6 +519,13 @@ export class LabScene {
   } | null = null;
   private flame = new THREE.Group();
 
+  /** The lab coat, goggles and gloves on the wall. What is worn is main's to say (see `gear.set`). */
+  readonly gear = new PpeStation(() => reducedMotion());
+  /** The learner tapped a piece of safety gear. */
+  onGear: (k: PPEKey) => void = () => {};
+  /** The view a narrow screen opens with, until the learner goes on to the bench. */
+  private gearView: THREE.Vector3 | null = null;
+
   /** Label pictures, and the order in which bottles are fetched. */
   readonly labels: LabelImages;
 
@@ -584,8 +598,12 @@ export class LabScene {
     this.rack.group.scale.setScalar(1 / S);
     this.root.add(this.rack.group);
     this.initWorkstations();
+    this.gear.group.scale.setScalar(STATION_AT.size / S); // built in metres
+    this.gear.group.position.set((STATION_AT.x - BENCH_ORIGIN.x) / S, (STATION_AT.y - BENCH_ORIGIN.y) / S, (BACK_WALL_FACE - BENCH_ORIGIN.z) / S);
+    this.root.add(this.gear.group);
     this.bindInput();
     this.resize();
+    this.openOnGear();
     window.addEventListener("resize", () => this.resize());
     // Once the shelf is up: ready what is not in view yet. A liquid cut off at its level, as it is drawn while
     // its vessel is held, can only be readied by drawing one: a speck of it, for a moment.
@@ -1180,6 +1198,26 @@ export class LabScene {
       return [this.toWorld(cx, 2.6, 6.4), this.toWorld(cx, 0.72, -0.45)];
     }
     return [this.toWorld(0, 2.6, 6.4), this.toWorld(0, 0.72, -0.45)];
+  }
+
+  /**
+   * A phone held upright shows only the middle of the bench, and held sideways its buttons cover the
+   * left of the wall. There the lab opens turned towards the safety gear, which hangs left of the
+   * shelf; `leaveGear` then turns to the bench.
+   */
+  private openOnGear() {
+    const upright = this.camera.aspect < 1.1;
+    if (!upright && this.host.clientHeight > 480) return;
+    this.camera.position.copy(upright ? this.toWorld(-2, 2.6, 6.4) : this.toWorld(-5.4, 2, 4.7));
+    this.controls.target.copy(upright ? this.toWorld(-3.95, 0.86, -0.45) : this.toWorld(-5.4, 1.5, -0.45));
+    this.gearView = this.camera.position.clone();
+  }
+
+  /** On to the bench, unless the learner has turned the view themselves. */
+  leaveGear() {
+    const here = this.gearView && this.mode === "bench" && !this.camTween && this.camera.position.distanceTo(this.gearView) < 0.02;
+    this.gearView = null;
+    if (here) this.startTween(...this.benchCam());
   }
 
   /**
@@ -3158,6 +3196,7 @@ export class LabScene {
   /** A press while something is held: it works what is in the hand, or turns the view. Nothing else. */
   private claimHolding(d: NonNullable<typeof this.vesselDrag>, p: PointerSample): Gesture {
     const hit = this.pick(p);
+    if (hit?.userData.ppe) return { owner: "camera", tap: () => this.tapTarget(hit, p), start: () => void (this.hoverFocus = null) };
     const h = this.heldHit(d, hit, p);
     const tap = () => this.tapHolding(d, hit, p);
     // On the glass itself (or the mouth it is over): move it or tip it for as long as the press lasts.
@@ -3200,8 +3239,13 @@ export class LabScene {
   /** The mouse is over the lab with something held: say what a click would do, and show where it would stand. */
   private hoverHolding(d: NonNullable<typeof this.vesselDrag>, p: PointerSample) {
     const hit = this.pick(p);
-    const h = this.heldHit(d, hit, p);
     d.preview = null;
+    if (hit?.userData.ppe) {
+      this.hoverFocus = this.gearFocus(hit, "Click");
+      this.renderer.domElement.style.cursor = "pointer";
+      return;
+    }
+    const h = this.heldHit(d, hit, p);
     const run = () => this.tapHolding(d, hit, p);
     const name = this.vesselName(d.id);
     const say = (obj: THREE.Object3D, title: string, verb: string): Focus => ({ id: `kept-${h.on}-${title}-${verb}`, obj, key: "Click", name: title, verb, run });
@@ -3245,6 +3289,10 @@ export class LabScene {
       });
       return box;
     };
+    const inView = (o: THREE.Object3D) => {
+      const at = seenBox(o).getCenter(new THREE.Vector3()).project(this.camera);
+      return at.z < 1 && Math.abs(at.x) < 1 && Math.abs(at.y) < 1;
+    };
     return objs
       .filter((o) => shown(o) && this.benchFocus(o))
       .map((o) => ({ o, at: seenBox(o).getCenter(new THREE.Vector3()).project(this.camera) }))
@@ -3254,7 +3302,9 @@ export class LabScene {
       .filter((o) => {
         const id = JSON.stringify(this.targetOf(o));
         return !seen.has(id) && !!seen.add(id);
-      });
+      })
+      // The gear on the wall comes last: one step back from the first thing on the bench.
+      .concat(this.gear.hits.filter(inView));
   }
 
   private stepFocus(by: 1 | -1) {
@@ -3694,6 +3744,7 @@ export class LabScene {
         return { owner: "operate", hold, tap: () => (shut ? this.onHeldRefused("The cap is on: right-click (or two-finger click, or press O) to take it off.") : void this.benchTap(t)) };
       }
     }
+    if (hit?.userData.ppe) return { owner: "operate", tap: () => this.tapTarget(hit, p) };
     const other = t?.kind === "item" && t.id !== b?.id && t.id !== this.bottleDrag?.itemId ? t.id : null;
     return {
       owner: "camera",
@@ -5031,7 +5082,7 @@ export class LabScene {
     for (const h of hits) {
       if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.stockId && !o.userData.apparatusId && !o.userData.info && !o.userData.analyser && !o.userData.myBench && !o.userData.workstationId && !o.userData.unit && !o.userData.floor && o !== this.root) o = o.parent;
+      while (o && !o.userData.stockId && !o.userData.apparatusId && !o.userData.info && !o.userData.analyser && !o.userData.myBench && !o.userData.workstationId && !o.userData.unit && !o.userData.floor && !o.userData.ppe && o !== this.root) o = o.parent;
       if (o) return { o, point: h.point, dist: h.distance };
     }
     return null;
@@ -5050,6 +5101,12 @@ export class LabScene {
     if (o.userData.unit) {
       const ws = this.benches.ownerOf(o.userData.unit as string) ?? this.wsOfHit(this.root, point);
       return this.goToWorkstation(ws);
+    }
+    if (o.userData.ppe) {
+      const k = o.userData.ppe as PPEKey;
+      if (Math.hypot(STATION_AT.x - this.walker.x, BACK_WALL_FACE - this.walker.z) < REACH) return this.onGear(k);
+      this.walker.glideTo(STATION_AT.x, BACK_WALL_FACE + 1.25, 0, () => this.onGear(k));
+      return;
     }
     if (o.userData.info) return this.onInfo(o.userData.info);
     if (o.userData.analyser) {
@@ -5110,6 +5167,7 @@ export class LabScene {
       };
     }
     if (h.dist > REACH) return null;
+    if (o.userData.ppe) return this.gearFocus(o, "E");
     if (o.userData.info) {
       const key = o.userData.info as InfoKey;
       return { id: `info-${key}`, obj: o, name: INFO_NAMES[key] ?? key, verb: "Inspect", run: () => this.onInfo(key) };
@@ -6062,6 +6120,7 @@ export class LabScene {
 
   /** A tap on a bench object: main's hands-on logic first, then the default action. */
   private tapTarget(hit: THREE.Object3D, p?: PointerSample) {
+    if (hit.userData.ppe) return this.onGear(hit.userData.ppe);
     const t = this.targetOf(hit);
     // Without a pointer it is the keyboard, which moves a glass with the arrows.
     const byMouse = !!p && p.kind !== "touch";
@@ -6260,9 +6319,16 @@ export class LabScene {
     return this.meniscusFocus && this.benchView !== null;
   }
 
+  /** Prompt for a piece of safety gear, or for its empty place while it is worn. */
+  private gearFocus(o: THREE.Object3D, key: string): Focus {
+    const k = o.userData.ppe as PPEKey;
+    return { id: `ppe-${k}`, obj: o, key, name: GEAR_NAME[k], verb: gearVerb(k, this.gear.motion.worn(k)), run: () => this.onGear(k) };
+  }
+
   /** Prompt for something the mouse is over at the bench. */
   private benchFocus(o: THREE.Object3D): Focus | null {
     const u = o.userData;
+    if (u.ppe) return this.gearFocus(o, "Click");
     const t = this.targetOf(o);
     const d = t && this.describeBench(t);
     if (t?.kind === "item" && d && this.keepHolding && this.finePointer && d.verb === "Pick up" && hasCap(this.styleOf(t.id)))
@@ -6295,6 +6361,8 @@ export class LabScene {
   private benchPrompt(): Focus | null {
     if (this.touched && (performance.now() > this.touched.until || !shown(this.touched.obj))) this.touched = null;
     if (this.keyFocus && !shown(this.keyFocus)) this.keyFocus = null;
+    // What a tap on the gear would do changes as it is put on, with the mouse still over it.
+    if (this.hoverFocus?.obj.userData.ppe) this.hoverFocus = this.gearFocus(this.hoverFocus.obj, "Click");
     const o = this.kept ? null : this.keyFocus ?? this.touched?.obj ?? null;
     const f = this.hoverFocus ?? (o && this.benchFocus(o));
     if (!f || f.key !== "Click") return f;
@@ -6322,9 +6390,9 @@ export class LabScene {
   private updateGlints(f: Focus | null, w: number, h: number) {
     const eye = this.camera.position;
     const cands: { p: THREE.Vector3; d: number }[] = [];
-    for (const t of this.world.targets) {
+    for (const t of [...this.world.targets, ...this.gear.hits]) {
       const u = t.userData;
-      if (!(u.stockId || u.apparatusId || u.info || u.analyser) || u.onBench || t === f?.obj || !shown(t)) continue;
+      if (!(u.stockId || u.apparatusId || u.info || u.analyser || u.ppe) || u.onBench || t === f?.obj || !shown(t)) continue;
       const p = t.getWorldPosition(new THREE.Vector3());
       const d = p.distanceTo(eye);
       if (d < GLINT_RANGE && d > 0.4) cands.push({ p: p.setY(p.y + 0.05), d });
@@ -6346,7 +6414,7 @@ export class LabScene {
     const kit = [this.hotplate, this.tripod, this.bath, this.probes.ph, this.probes.cond].filter((g) => g.visible);
     const tools = [...this.toolRest.values(), ...this.stations.values()].filter((g) => g.visible);
     const extras = [...this.bodies.values()].map((b) => b.object).filter((o) => o.visible);
-    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...extras, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps, this.splintPot, this.marker, this.wasteCan, this.aircon, this.weather];
+    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...extras, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, ...this.gear.hits, this.tools.spatula, this.tools.forceps, this.splintPot, this.marker, this.wasteCan, this.aircon, this.weather];
     const hits = this.raycaster.intersectObjects(targets, true);
     // A meter probe stands inside the glass: let a tap on it win over the vessel wall in front.
     for (const h of hits) {
@@ -6356,7 +6424,7 @@ export class LabScene {
     for (const h of hits) {
       if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.vessel && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined && !o.userData.tool && !o.userData.handTool && !o.userData.station) o = o.parent;
+      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.vessel && !o.userData.info && !o.userData.ppe && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined && !o.userData.tool && !o.userData.handTool && !o.userData.station) o = o.parent;
       if (o) return o;
     }
     return null;
@@ -6639,6 +6707,7 @@ export class LabScene {
     if (this.hand.thing && !this.vesselDrag?.kept && !this.reagent && !this.bottleDrag) this.hand.dropped();
     this.stepSolids(dt);
     this.stepSplint(dt);
+    this.gear.step(dt, this.camera);
     if (this.handKitPending) this.layOutHandKit();
     this.stepTidyTweens(dt);
     if (this.capacityDirty) this.emitCapacity();
