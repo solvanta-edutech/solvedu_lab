@@ -23,6 +23,7 @@ import { bunsenBody, makeApparatus, setScreenText } from "./apparatus-models";
 import { makeFlame, makePop } from "./flame";
 import { bend, BRASS, CHROME, fuse, HOLE, live, plastic, ribbedHose, roundedBox, SATIN, softRing, STEEL, turned, wood } from "./parts";
 import { InteractOverlay, type Focus } from "./interact";
+import { CUP_TAP, tapSpecs, WaterTaps } from "./taps";
 
 const INFO_NAMES: Record<InfoKey, string> = {
   eyewash: "Eyewash station",
@@ -78,6 +79,7 @@ export type BenchTarget =
   | { kind: "buretteTube" }
   | { kind: "handTool"; id: string }
   | { kind: "info"; id: InfoKey }
+  | { kind: "waterTap"; id: string }
   | { kind: "burner" }
   | { kind: "kit"; tool: ToolKey; name: string }
   | { kind: "station"; id: "balance" | "volflask" };
@@ -584,6 +586,12 @@ export class LabScene {
     this.rack.group.scale.setScalar(1 / S);
     this.root.add(this.rack.group);
     this.initWorkstations();
+    // Metres, inside the bench scene, which is what the stage watches for movement.
+    this.waterTaps = new WaterTaps(tapSpecs(this.world.furniture.taps, this.benches.list.find((d) => d.kind === "wall")!.layout.sink));
+    this.waterTaps.group.scale.setScalar(1 / S);
+    this.waterTaps.group.position.set(-BENCH_ORIGIN.x, -BENCH_ORIGIN.y, -BENCH_ORIGIN.z).divideScalar(S);
+    this.root.add(this.waterTaps.group);
+    this.world.sight.add(this.waterTaps.group);
     this.bindInput();
     this.resize();
     window.addEventListener("resize", () => this.resize());
@@ -716,6 +724,10 @@ export class LabScene {
     const tapBase = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.34, 16), steel);
     tapBase.position.set(sink.x, 0.2, sink.z - 0.58);
     this.root.add(tapBase);
+    // What the tap's lever turns on (the lever itself moves: taps.ts).
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.026, CUP_TAP.lever - 0.36, 12), steel);
+    stem.position.set(sink.x, (CUP_TAP.lever + 0.36) / 2, sink.z - CUP_TAP.back);
+    this.root.add(stem);
     const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.36, 12), steel);
     spout.rotation.x = Math.PI / 2;
     spout.position.set(sink.x, 0.37, sink.z - 0.4);
@@ -2134,6 +2146,61 @@ export class LabScene {
     } else if (p) p.m.visible = false;
   }
 
+  /* ---------- water taps ---------- */
+
+  private waterTaps!: WaterTaps;
+  /** A tap was opened or closed: main says and records what follows from it. */
+  onWaterTap: (id: string, open: boolean) => void = () => {};
+
+  /** The tap at the sink of the bench in use. */
+  get sinkTap(): string {
+    const d = this.benches.activeDef;
+    return d.kind === "wall" ? "wall" : `island-${d.island}`;
+  }
+  /** Where a tap is, in words: "at the wall bench". */
+  waterTapPlace(id: string): string {
+    return this.waterTaps.where(id);
+  }
+
+  turnWaterTap(id: string) {
+    const open = this.waterTaps.toggle(id);
+    // What the prompt says is now the other way round.
+    const f = this.hoverFocus;
+    if (f?.id.startsWith("water-")) this.hoverFocus = this.waterTapFocus(id);
+    else if (f?.id === "pour-sink" && this.kept) this.hoverFocus = this.heldFocus(this.kept);
+    this.onWaterTap(id, open);
+  }
+
+  private waterTapVerb = (id: string) => (this.waterTaps.isOpen(id) ? "Turn off the tap" : "Turn on the tap");
+
+  private waterTapFocus(id: string, key = "Click"): Focus {
+    return { id: `water-${id}`, obj: this.waterTaps.hit(id)!, key, name: "Water tap", verb: this.waterTapVerb(id), run: () => this.turnWaterTap(id) };
+  }
+
+  /** The tap of this bench, if the pointer is on it. `held` is what the hand holds in front of it, which does not hide it. */
+  private waterTapUnder(p: Point, held?: THREE.Object3D): string | null {
+    const id = this.sinkTap;
+    const g = this.waterTaps.hit(id)!;
+    this.ray(p);
+    if (!this.raycaster.intersectObject(g, true).length) return null;
+    const first = this.pick(p);
+    if (first === g) return id;
+    const within = (o: THREE.Object3D | null, top?: THREE.Object3D) => {
+      for (; o && top; o = o.parent) if (o === top) return true;
+      return false;
+    };
+    return within(first, held) ? id : null;
+  }
+
+  /** Walking: turn it from here, or walk up to it first. */
+  private walkToWaterTap(id: string) {
+    const at = this.waterTaps.hit(id)!.getWorldPosition(new THREE.Vector3());
+    if (this.walker.room === "lab" && at.distanceTo(this.camera.position) < REACH) return this.turnWaterTap(id);
+    const { x, z } = this.walker;
+    const near = this.waterTaps.stands(id).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+    for (const s of near) if (this.walker.glideTo(s.x, s.z, Math.atan2(s.x - at.x, s.z - at.z), () => this.turnWaterTap(id))) return;
+  }
+
   /* ---------- the sink and the waste container as places to empty a vessel ---------- */
 
   private sinkBasin!: THREE.Object3D;
@@ -2918,7 +2985,9 @@ export class LabScene {
     const run = () => {};
     if (d.target) {
       const verb = isDrain(d.target) ? "Slide up to empty it. Tip right over and solids slide out too." : "Slide up to pour, down to stop.";
-      return { id: `pour-${d.target}`, obj: this.targetObject(d.target), key: "Tip", name: this.targetName(d.target), live: isDrain(d.target) ? undefined : `${this.vesselVolume(d.target).toFixed(1)} cm³`, verb: d.follow ? (isDrain(d.target) ? "Hold and slide up, or scroll, to empty it" : "Hold and slide up, or scroll, to pour") : d.kept ? `${verb} Let go to stop` : `${verb.replace(/\.$/, "")}. Let go to set down`, run };
+      return { id: `pour-${d.target}`, obj: this.targetObject(d.target), key: "Tip", name: this.targetName(d.target), live: isDrain(d.target) ? undefined : `${this.vesselVolume(d.target).toFixed(1)} cm³`, verb: d.follow ? (isDrain(d.target) ? "Hold and slide up, or scroll, to empty it" : "Hold and slide up, or scroll, to pour") : d.kept ? `${verb} Let go to stop` : `${verb.replace(/\.$/, "")}. Let go to set down`, run,
+        // The other hand is free for the tap.
+        ...(d.target === "sink" && d.kept ? { alt: this.waterTapVerb(this.sinkTap), altKey: "E", run: () => this.turnWaterTap(this.sinkTap) } : {}) };
     }
     if (d.offBench) return { id: `drop-${d.id}`, obj: d.obj, key: "Careful", name, verb: d.kept ? "Past the edge of the bench: it cannot be set down there" : "Past the edge of the bench: let go here and it falls", run };
     const sd = d.setDown;
@@ -3159,7 +3228,10 @@ export class LabScene {
   private claimHolding(d: NonNullable<typeof this.vesselDrag>, p: PointerSample): Gesture {
     const hit = this.pick(p);
     const h = this.heldHit(d, hit, p);
-    const tap = () => this.tapHolding(d, hit, p);
+    // The tap is worked with the other hand: what is held stays as it is.
+    // (Held over the sink, it hangs in front of the tap: a tap there is for the tap. Sliding still pours.)
+    const water = this.waterTapUnder(p, d.follow || d.target === "sink" ? d.obj : undefined);
+    const tap = () => (water ? this.turnWaterTap(water) : this.tapHolding(d, hit, p));
     // On the glass itself (or the mouth it is over): move it or tip it for as long as the press lasts.
     if (!(d.follow && d.target) && h.on !== "self" && !(d.target && h.target === d.target)) return { owner: "camera", tap, start: () => void (this.hoverFocus = null) };
     const inner = this.grabVessel(d.id);
@@ -3170,7 +3242,7 @@ export class LabScene {
     return {
       owner: "object",
       // By mouse, a click over a mouth only stops a pour that was tipped by scrolling.
-      tap: d.follow && d.target ? () => this.levelScroll() : h.on === "self" ? tap : undefined,
+      tap: water ? tap : d.follow && d.target ? () => this.levelScroll() : h.on === "self" ? tap : undefined,
       start: (at) => {
         d.lastY = at.y + by.y;
         d.levelling = false;
@@ -3228,7 +3300,7 @@ export class LabScene {
   private benchThings(): THREE.Object3D[] {
     const objs: THREE.Object3D[] = [
       this.beaker, this.burner, this.rig.flask, ...this.rack.slots, ...[...this.bodies.values()].map((b) => b.object), this.hotplate, this.bath,
-      ...this.toolRest.values(), ...this.stations.values(), ...this.bottles.values(), this.wasteCan,
+      ...this.toolRest.values(), ...this.stations.values(), ...this.bottles.values(), this.wasteCan, this.waterTaps.hit(this.sinkTap)!,
     ];
     this.rig.group.traverse((o) => void ((o.userData.buretteTap || o.userData.buretteTube) && objs.push(o)));
     const w = this.renderer.domElement.getBoundingClientRect();
@@ -3384,7 +3456,8 @@ export class LabScene {
       this.holdOver(d, t);
     } else if (this.hand.isTilting) this.keepAwake();
     if (!t && ground) this.carryKept(d, ground);
-    this.hoverFocus = this.heldFocus(d);
+    const water = this.waterTapUnder(p, d.obj);
+    this.hoverFocus = water ? this.waterTapFocus(water) : this.heldFocus(d);
     this.renderer.domElement.style.cursor = "grabbing";
   }
 
@@ -3589,6 +3662,8 @@ export class LabScene {
     if (b.target && this.hand.isTilting) this.keepAwake();
     if (!b.target) this.carryReagent(b, p);
     this.reagentPrompt(b);
+    const water = b.target ? null : this.waterTapUnder(p, b.g);
+    if (water) this.hoverFocus = this.waterTapFocus(water);
   }
 
   /** Pressed and moving: over a mouth, sliding up tips it. */
@@ -3686,6 +3761,8 @@ export class LabScene {
       };
     }
     if (!b && this.bottleDrag?.target) return { owner: "operate", tap: () => this.dropScoop() };
+    const water = this.waterTapUnder(p, b?.g ?? this.bottleDrag?.g);
+    if (water) return { owner: "operate", tap: () => this.turnWaterTap(water) };
     // Other equipment that takes a reagent: the burette, the balance, the volumetric flask.
     if (t && t.kind !== "item" && t.kind !== "vessel") {
       const hold = this.canHold(t) ? { begin: () => this.benchHold(t, true), end: () => this.benchHold(t, false) } : undefined;
@@ -4016,6 +4093,7 @@ export class LabScene {
       if (box.min.y < -0.08 || box.min.y > 0.35 || size.y < 0.03 || size.x > 3 || size.z > 3) continue;
       out.push(box);
     }
+    for (const box of this.waterTaps.sweeps()) out.push(box.applyMatrix4(inv));
     return out;
   }
 
@@ -5031,7 +5109,7 @@ export class LabScene {
     for (const h of hits) {
       if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.stockId && !o.userData.apparatusId && !o.userData.info && !o.userData.analyser && !o.userData.myBench && !o.userData.workstationId && !o.userData.unit && !o.userData.floor && o !== this.root) o = o.parent;
+      while (o && !o.userData.waterTap && !o.userData.stockId && !o.userData.apparatusId && !o.userData.info && !o.userData.analyser && !o.userData.myBench && !o.userData.workstationId && !o.userData.unit && !o.userData.floor && o !== this.root) o = o.parent;
       if (o) return { o, point: h.point, dist: h.distance };
     }
     return null;
@@ -5046,6 +5124,7 @@ export class LabScene {
       this.walkFocus()?.run();
       return;
     }
+    if (o.userData.waterTap) return this.walkToWaterTap(o.userData.waterTap);
     if (o === this.root || o.userData.myBench || o.userData.workstationId) return this.goToWorkstation(this.wsOfHit(o, point));
     if (o.userData.unit) {
       const ws = this.benches.ownerOf(o.userData.unit as string) ?? this.wsOfHit(this.root, point);
@@ -5110,6 +5189,7 @@ export class LabScene {
       };
     }
     if (h.dist > REACH) return null;
+    if (o.userData.waterTap) return this.walker.room === "lab" ? this.waterTapFocus(o.userData.waterTap, "E") : null; // (not through a wall)
     if (o.userData.info) {
       const key = o.userData.info as InfoKey;
       return { id: `info-${key}`, obj: o, name: INFO_NAMES[key] ?? key, verb: "Inspect", run: () => this.onInfo(key) };
@@ -6066,6 +6146,7 @@ export class LabScene {
     // Without a pointer it is the keyboard, which moves a glass with the arrows.
     const byMouse = !!p && p.kind !== "touch";
     if (!this.finePointer) this.touched = { obj: hit, until: performance.now() + 2500 };
+    if (t?.kind === "waterTap") return this.turnWaterTap(t.id);
     if (t && this.benchTap(t)) return;
     if (t?.kind === "vessel" && tapPicksUp({ keepHolding: this.keepHolding, handsEmpty: this.handsEmpty() })) {
       this.onVesselPicked(t.id);
@@ -6097,6 +6178,7 @@ export class LabScene {
     if (u.tube !== undefined) return { kind: "vessel", id: TUBE_IDS[u.tube as number] };
     if (u.isBeaker) return { kind: "vessel", id: "beaker" };
     if (u.vessel) return { kind: "vessel", id: u.vessel };
+    if (u.waterTap) return { kind: "waterTap", id: u.waterTap };
     if (u.info) return { kind: "info", id: u.info };
     if (u.isBurner) return { kind: "burner" };
     if (u.tool) {
@@ -6263,6 +6345,7 @@ export class LabScene {
   /** Prompt for something the mouse is over at the bench. */
   private benchFocus(o: THREE.Object3D): Focus | null {
     const u = o.userData;
+    if (u.waterTap) return this.waterTapFocus(u.waterTap);
     const t = this.targetOf(o);
     const d = t && this.describeBench(t);
     if (t?.kind === "item" && d && this.keepHolding && this.finePointer && d.verb === "Pick up" && hasCap(this.styleOf(t.id)))
@@ -6322,9 +6405,9 @@ export class LabScene {
   private updateGlints(f: Focus | null, w: number, h: number) {
     const eye = this.camera.position;
     const cands: { p: THREE.Vector3; d: number }[] = [];
-    for (const t of this.world.targets) {
+    for (const t of [...this.world.targets, ...this.waterTaps.hits]) {
       const u = t.userData;
-      if (!(u.stockId || u.apparatusId || u.info || u.analyser) || u.onBench || t === f?.obj || !shown(t)) continue;
+      if (!(u.waterTap || u.stockId || u.apparatusId || u.info || u.analyser) || u.onBench || t === f?.obj || !shown(t)) continue;
       const p = t.getWorldPosition(new THREE.Vector3());
       const d = p.distanceTo(eye);
       if (d < GLINT_RANGE && d > 0.4) cands.push({ p: p.setY(p.y + 0.05), d });
@@ -6346,7 +6429,7 @@ export class LabScene {
     const kit = [this.hotplate, this.tripod, this.bath, this.probes.ph, this.probes.cond].filter((g) => g.visible);
     const tools = [...this.toolRest.values(), ...this.stations.values()].filter((g) => g.visible);
     const extras = [...this.bodies.values()].map((b) => b.object).filter((o) => o.visible);
-    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...extras, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps, this.splintPot, this.marker, this.wasteCan, this.aircon, this.weather];
+    const targets = [this.beaker, this.burner, this.rig.group, this.rack.group, ...extras, ...kit, ...tools, ...[...this.bottles.values()].filter((g) => g.visible), ...this.infoObjs, this.tools.spatula, this.tools.forceps, this.splintPot, this.marker, this.wasteCan, this.aircon, this.weather, this.waterTaps.hit(this.sinkTap)!];
     const hits = this.raycaster.intersectObjects(targets, true);
     // A meter probe stands inside the glass: let a tap on it win over the vessel wall in front.
     for (const h of hits) {
@@ -6356,7 +6439,7 @@ export class LabScene {
     for (const h of hits) {
       if (!shown(h.object)) continue;
       let o: THREE.Object3D | null = h.object;
-      while (o && !o.userData.itemId && !o.userData.isBeaker && !o.userData.vessel && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined && !o.userData.tool && !o.userData.handTool && !o.userData.station) o = o.parent;
+      while (o && !o.userData.waterTap && !o.userData.itemId && !o.userData.isBeaker && !o.userData.vessel && !o.userData.info && !o.userData.isBurner && !o.userData.isFlask && !o.userData.buretteTap && !o.userData.buretteTube && o.userData.tube === undefined && !o.userData.tool && !o.userData.handTool && !o.userData.station) o = o.parent;
       if (o) return o;
     }
     return null;
@@ -6483,6 +6566,7 @@ export class LabScene {
     if (!this.anim && this.vesselDrag?.id !== "beaker") this.beaker.position.lerp(this.beakerTarget, Math.min(1, dt * 4));
     this.stepKitReturn(dt);
     this.stepAircon(dt);
+    this.waterTaps.update(dt);
     if (this.probes.ph.visible || this.probes.cond.visible) this.placeProbes();
     if (this.activeRing.visible) {
       const at = this.vesselAt(this.activeVessel).pos;
@@ -6646,6 +6730,7 @@ export class LabScene {
     if (this.mode === "walk") this.stage.lightOver(this.lightAt.set(this.walker.x, 0.6, this.walker.z), 4);
     else this.stage.lightOver(this.root.localToWorld(this.lightAt.set(0, 0.6, 0)), 1.35);
     this.labels.update();
+    if (this.waterTaps.flowing(this.camera) && this.world.sight.seen(this.camera).has("lab")) this.stage.trickle();
     this.stage.draw();
   }
 

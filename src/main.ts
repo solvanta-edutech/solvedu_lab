@@ -8,6 +8,7 @@ import { readings } from "./engine/chemistry";
 import { boilingPointC, getRoom, pressureAtAltitude } from "./engine/room";
 import { differences, LabSession, replay, TICK_S } from "./engine/session";
 import { judgeDisposal, type DisposalVerdict, type Drain } from "./engine/disposal";
+import { WaterAdvice } from "./features/water";
 import { EventLog } from "./engine/events";
 import { Recorder } from "./engine/recorder";
 import type { Item, Observation, ReactionData } from "./engine/types";
@@ -1612,6 +1613,8 @@ function endPourSession() {
       renderGreen();
     }
     if (!p.verdict!.ok) safetySlips++;
+    // Advice only: the verdict above is the same with the water on or off.
+    if (p.to === "sink" && p.verdict!.ok) ui.toast(water.emptied(scene.sinkTap));
     // Emptied after a rinse: what is left on the walls is a negligible film, so the glass counts as clean.
     bridge.forgetFilm(p.from);
   } else recorder.log(t, "separate", { what: "pour", from: p.from, into: p.to, ml, peakMlS: Math.round(p.peak * 10) / 10, by: "hand" });
@@ -1890,6 +1893,19 @@ scene.onTipOut = (from, to) => {
   }
 };
 scene.onVesselPourEnd = () => endPourSession();
+
+/* The water taps. The water itself is only drawn: it fills and rinses nothing. */
+const water = new WaterAdvice();
+scene.onWaterTap = (id, open) => {
+  recorder.log(t, open ? "tap-open" : "tap-close", { what: "water tap", at: id });
+  const say = water.turned(id, open, t);
+  if (say) ui.toast(say);
+  hud.flash(open ? "Tap on: the water is running" : "Tap off");
+};
+function remindOfTaps() {
+  const left = water.forgotten(t);
+  if (left.length) ui.toast(`The tap ${left.map((id) => scene.waterTapPlace(id)).join(" and the tap ")} is still running. When you have finished with it, turn it off to save water.`);
+}
 
 /* Marker-pen labels on glassware: written on the glass in the scene, shown in the readout. The
  * label belongs to the glass, so emptying and rinsing a vessel keep it; returning it to the store wipes it. */
@@ -2584,6 +2600,7 @@ scene.describeBench = (bt) => {
         if (volSpoiled) return { name, verb: "Wash it out and start again" };
         return { name, verb: vessels.volflask.volumeMl > 0 && !volMixed ? "Stopper and invert to mix" : "Volumetric flask" };
       }
+    case "waterTap":
     case "info":
       return null;
   }
@@ -3345,6 +3362,7 @@ function loop(now: number) {
   if (taskAcc > 0.3) {
     taskAcc = 0;
     tickTask();
+    remindOfTaps();
   }
   requestAnimationFrame(loop);
 }

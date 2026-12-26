@@ -15,6 +15,7 @@ import * as THREE from "three";
 import { Batch, canvasTex } from "./architecture";
 import { BACK_WALL_FACE, BENCH_TOP, DESKS, FUME_CUPBOARDS, ISLANDS, MY_BENCH, PERIMETER, SPINE_SHELF } from "./layout";
 import { bevelBox, resin, sheen } from "./surfaces";
+import { GOOSENECK, type Gooseneck } from "./taps";
 
 type FK =
   | "top"
@@ -448,7 +449,7 @@ function worktopWithHole(b: Batch<FK>, x0: number, x1: number, z0: number, z1: n
  * A laboratory gooseneck tap: a pillar, a swan neck over the sink and two wrist-action levers.
  * `along` points from the pillar towards the sink.
  */
-function gooseneck(b: Batch<FK>, x: number, z: number, along: THREE.Vector3, reach: number) {
+function gooseneck(b: Batch<FK>, x: number, z: number, along: THREE.Vector3, reach: number): Gooseneck {
   const y0 = BENCH_TOP;
   b.cyl("steel", x, z, y0, y0 + 0.03, 0.03, 14);
   const end = new THREE.Vector3(x, 0, z).addScaledVector(along, reach);
@@ -458,19 +459,13 @@ function gooseneck(b: Batch<FK>, x: number, z: number, along: THREE.Vector3, rea
     new THREE.Vector3(x, y0 + 0.43, z).addScaledVector(along, reach * 0.25),
     new THREE.Vector3(end.x, y0 + 0.41, end.z).addScaledVector(along, -reach * 0.2),
     new THREE.Vector3(end.x, y0 + 0.33, end.z),
-    new THREE.Vector3(end.x, y0 + 0.27, end.z),
+    new THREE.Vector3(end.x, y0 + GOOSENECK.spout, end.z),
   ];
   b.add("steel", new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.011, 8, false));
-  // Wrist-action levers either side of the pillar
-  const side = new THREE.Vector3(-along.z, 0, along.x);
-  for (const s of [-1, 1]) {
-    const c = new THREE.Vector3(x, y0 + 0.09, z).addScaledVector(side, s * 0.045);
-    b.box("steel", c.x - 0.012, c.y - 0.012, c.z - 0.012, c.x + 0.012, c.y + 0.012, c.z + 0.012);
-    const tip = c.clone().addScaledVector(side, s * 0.1);
-    b.box("steel", Math.min(c.x, tip.x) - 0.004, c.y - 0.004, Math.min(c.z, tip.z) - 0.004, Math.max(c.x, tip.x) + 0.004, c.y + 0.004, Math.max(c.z, tip.z) + 0.004);
-    // Colour dot: cold water green
-    b.box("water", tip.x - 0.008, c.y + 0.004, tip.z - 0.008, tip.x + 0.008, c.y + 0.008, tip.z + 0.008);
-  }
+  // The levers either side turn, so they are not part of the batch (taps.ts); this is what they turn on.
+  const w = Math.abs(along.x) > 0.5 ? [0.007, GOOSENECK.side] : [GOOSENECK.side, 0.007];
+  b.box("steel", x - w[0], y0 + GOOSENECK.lever - 0.007, z - w[1], x + w[0], y0 + GOOSENECK.lever + 0.007, z + w[1]);
+  return { x, z, along, reach };
 }
 
 /** A service outlet (gas, vacuum, air) on a vertical face, with a coloured lever. */
@@ -518,7 +513,7 @@ function socket(b: Batch<FK>, face: "+x" | "-x" | "+z" | "-z", x: number, y: num
 
 /* ================================================================== islands */
 
-function buildIsland(b: Batch<FK>, isl: (typeof ISLANDS)[number], index: number, stools: THREE.Vector3[]) {
+function buildIsland(b: Batch<FK>, isl: (typeof ISLANDS)[number], index: number, stools: THREE.Vector3[]): Gooseneck {
   const { cx, cz, w, d } = isl;
   // Islands are laid out from their inner end (nearest the central aisle) to the sink end.
   const s = cx >= 0 ? 1 : -1; // +1: sink at +x end
@@ -638,13 +633,14 @@ function buildIsland(b: Batch<FK>, isl: (typeof ISLANDS)[number], index: number,
     }
   }
   // Gooseneck tap at the spine's end, reaching over the sink; a water label on the spine end
-  gooseneck(b, u(2.26), cz, new THREE.Vector3(s, 0, 0), sx - u(2.26));
+  const tap = gooseneck(b, u(2.26), cz, new THREE.Vector3(s, 0, 0), Math.abs(sx - u(2.26)));
   label(b, "water", s > 0 ? "+x" : "-x", sp1 + s * 0.002, BENCH_TOP + 0.2, cz, 0.03);
+  return tap;
 }
 
 /* ================================================================== perimeter benches */
 
-function buildPerimeter(b: Batch<FK>) {
+function buildPerimeter(b: Batch<FK>): Gooseneck {
   const wall = BACK_WALL_FACE;
   const front = -5.1;
   const depth = front - wall;
@@ -741,12 +737,13 @@ function buildPerimeter(b: Batch<FK>) {
   worktopWithHole(b, -8, w.x1, w.z0, w.z1, { x0: sxw - 0.2, x1: sxw + 0.2, z0: sz - 0.25, z1: sz + 0.25 });
   sink(b, sxw, sz, 0.4, 0.5);
   b.box("top", -8, BENCH_TOP, w.z0, -7.985, BENCH_TOP + 0.1, w.z1);
-  gooseneck(b, -7.9, sz, new THREE.Vector3(1, 0, 0), 0.3);
+  const tap = gooseneck(b, -7.9, sz, new THREE.Vector3(1, 0, 0), 0.3);
   b.box("alu", -8, 1.02, w.z0 + 0.8, -7.95, 1.1, w.z1 - 0.02);
   for (let z = w.z0 + 1.15; z < w.z1 - 0.15; z += 0.7) {
     socket(b, "+x", -7.95, 1.06, z);
     label(b, "volt", "+x", -7.949, 1.06, z + 0.13, 0.026);
   }
+  return tap;
 }
 
 /* ================================================================== fume cupboards */
@@ -1026,6 +1023,8 @@ export interface Furniture {
   group: THREE.Group;
   /** Tap targets for the fume cupboards (userData.info = "fume"), in FUME_CUPBOARDS order. */
   fumeTargets: THREE.Object3D[];
+  /** The gooseneck taps: the islands' in order, then the wash-up counter's. */
+  taps: Gooseneck[];
   /** Materials that should reflect the environment map. */
   reflective: THREE.MeshStandardMaterial[];
   dispose(): void;
@@ -1037,8 +1036,8 @@ export function buildFurniture(): Furniture {
   const mats = makeMaterials();
   const b = new Batch<FK>();
   const stools: THREE.Vector3[] = [];
-  ISLANDS.forEach((isl, i) => buildIsland(b, isl, i, stools));
-  buildPerimeter(b);
+  const taps = ISLANDS.map((isl, i) => buildIsland(b, isl, i, stools));
+  taps.push(buildPerimeter(b));
   const fumeTargets = FUME_CUPBOARDS.map((f, i) => buildFumeCupboard(b, f, i));
   buildDesks(b);
   b.build(mats, group, "furniture");
@@ -1050,6 +1049,7 @@ export function buildFurniture(): Furniture {
   return {
     group,
     fumeTargets,
+    taps,
     reflective,
     dispose() {
       group.traverse((o) => {

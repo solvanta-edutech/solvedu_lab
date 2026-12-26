@@ -130,7 +130,7 @@ export function nextQuality(q: Quality, ms: number, max: number): Quality {
 }
 
 /** How sharp to draw a picture that will stand still: as sharp as the screen, unless that one frame would take too long. */
-export const restRatio = (q: Quality, ms: number, max: number) => Math.min(max, Math.max(q.ratio, q.ratio * Math.sqrt(300 / Math.max(ms, 1))));
+export const restRatio = (q: Quality, ms: number, max: number, longest = 300) => Math.min(max, Math.max(q.ratio, q.ratio * Math.sqrt(longest / Math.max(ms, 1))));
 
 export class Stage {
   readonly key = new THREE.DirectionalLight("#fffaf3", 2.2);
@@ -147,6 +147,7 @@ export class Stage {
   private stillSince = 0;
   private wakeUntil = 0;
   private lastDraw = 0;
+  private running = false;
   private readonly centre = new THREE.Vector3(NaN);
   /** Rooms out of view are left out of the picture (never out of the shadows, or they would come and go). */
   sight: RoomSight | null = null;
@@ -259,6 +260,15 @@ export class Stage {
     this.wakeUntil = Math.max(this.wakeUntil, performance.now() + seconds * 1000);
   }
 
+  /**
+   * Something small goes on in a picture that is otherwise still (water running from a tap). It is drawn about
+   * thirty times a second, less on a slow device, and does not count as movement: the picture stays sharp.
+   * Said again for every frame.
+   */
+  trickle() {
+    this.running = true;
+  }
+
   /** Hold the resolution still, for screenshots and measurements. */
   pin(ratio: number | null) {
     this.pinned = ratio !== null;
@@ -333,6 +343,8 @@ export class Stage {
     this.camera.updateMatrixWorld();
     const [sig, shadow] = this.look();
     const moved = sig !== this.sig;
+    const running = this.running;
+    this.running = false;
     this.sig = sig;
     if (moved || now < this.wakeUntil) {
       this.stillSince = 0;
@@ -345,9 +357,10 @@ export class Stage {
       // anything the watcher does not know about.
       this.perf.last = 0;
       this.stillSince ||= now;
-      const rest = restRatio(this.q, this.perf.ms, this.max);
+      const rest = restRatio(this.q, this.perf.ms, this.max, running ? 40 : 300);
+      const wait = running ? Math.min(150, Math.max(30, this.perf.ms * 2)) : 1000;
       const sharpen = !this.pinned && this.now < rest - 0.01 && now - this.stillSince > 350;
-      if (!sharpen && now - this.lastDraw < 1000) {
+      if (!sharpen && now - this.lastDraw < wait) {
         this.counts.skipped++;
         return;
       }

@@ -21,7 +21,9 @@ export interface LabEvent {
     | "titration-calculation" | "titration-issue" | "titration-complete" | "titration-reset"
     | "tare" | "weigh" | "transfer-solid" | "volflask-add" | "volflask-topup" | "volflask-mix" | "volflask-reset" | "burette-initial" | "test-start" | "test-result" | "analyser-open" | "analyser-run" | "readout" | "dispose" | "label" | "glass-broken" | "cleanup" | "room" | "aircon" | "move-apparatus" | "workstation" | "tidy"
   | "open-bottle"
-  | "close-bottle";
+  | "close-bottle"
+  | "tap-open"
+  | "tap-close";
   detail: Record<string, unknown>;
 }
 
