@@ -60,7 +60,7 @@ What counts as flammable in a vessel is a mixture, so it is decided from measure
 | Contents | Verdict beside a flame | Basis |
 | --- | --- | --- |
 | A separate layer of hexane, kerosene, ethyl ethanoate or neat propanone, one drop (0.05 cm³) or more | Refused, unsafe | It is the labelled liquid itself: P210 |
-| Propanone in water, liquid at or above its flash point | Refused, unsafe | Measured closed-cup flash points: Janes and Chaineaux, *Chem. Eng. Trans.* 31 (2013), 943. 20 vol %: 3 °C. 10 vol %: 16 °C. 5 vol %: 29.5 °C |
+| Propanone in water, liquid at or above its flash point | Refused, unsafe | Measured closed-cup flash points: Janès and Chaineaux (INERIS, 2013), aidic.it/cet/13/31/158.pdf. 20 vol %: 3 °C. 10 vol %: 16 °C. 5 vol %: 29.5 °C |
 | Propanone in water, below its flash point | Allowed, with a caution | The same data |
 | Propanone below 5 vol % | Allowed, with a caution | Not measured, so not refused |
 | Ethyl ethanoate, all dissolved | Allowed, with a caution | No flash-point data found, so not refused |

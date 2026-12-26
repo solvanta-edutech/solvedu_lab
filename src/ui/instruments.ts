@@ -215,17 +215,20 @@ export class InstrumentPanel {
     return this.items.find((i) => i.id === this.set.burette.itemId);
   }
 
-  private deliverFromBurette(v: number, how: "run" | "drop") {
+  /** False if nothing was delivered. */
+  private deliverFromBurette(v: number, how: "run" | "drop"): boolean {
     const item = this.bItem();
     if (!item || v <= 0) {
       this.hooks.discard?.();
-      return this.msg(item ? "The burette is empty: refill it before you go on." : "Fill the burette first.");
+      this.msg(item ? "The burette is empty: refill it before you go on." : "Fill the burette first.");
+      return false;
     }
     // Every refusal below puts the liquid back, once, here: `deliver` only says no.
     const putBack = () => {
       this.set.burette.refund(v);
       this.hooks.discard?.();
       this.drawBurette();
+      return false;
     };
     // Safety gate before a drop leaves the jet. Refund the scale if blocked.
     if (!this.allow(item, how, v)) return putBack();
@@ -250,7 +253,7 @@ export class InstrumentPanel {
     }
     this.hooks.log(`burette-${how}`, { item: item.id, volumeMl: v, accepted: true });
     this.drawBurette();
-    return;
+    return true;
   }
 
   private run() {
@@ -278,8 +281,7 @@ export class InstrumentPanel {
     if (!this.set.burette.itemId) return 0;
     this.hooks.checkpoint?.();
     const v = this.set.burette.run(seconds);
-    this.deliverFromBurette(v, "run");
-    return v;
+    return this.deliverFromBurette(v, "run") ? v : 0; // stopped: the tap closes, and the reason is said once
   }
 
   /** True while a titration is open: initial reading recorded, final not yet. */

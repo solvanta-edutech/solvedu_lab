@@ -181,6 +181,8 @@ export type MovableKit = "hotplate" | "burner" | "bath";
 /** Where a held vessel can be emptied: down the sink, or into the chemical-waste container. */
 export type Drain = "sink" | "waste";
 /** Anything a held vessel can be poured into. */
+/** The answer of `onVesselPour` when a rule stopped the pour. */
+export const STOPPED = -1;
 export type PourTarget = VesselId | Drain;
 const isDrain = (t: PourTarget | null): t is Drain => t === "sink" || t === "waste";
 /** The chemical-waste container on the wall bench (bench units). Each workstation's sink is in workstations.ts. */
@@ -2723,7 +2725,7 @@ export class LabScene {
   canLiftVessel: (id: VesselId) => string | null = () => "Not available.";
   /** The engine's volume in a vessel, cm³. */
   vesselVolume: (id: VesselId) => number = () => 0;
-  /** Pour `ml` from one vessel into another at `rateMlS`; returns the volume that left the source. */
+  /** Pour `ml` from one vessel into another at `rateMlS`; returns the volume that left the source, or STOPPED. */
   onVesselPour: (from: VesselId, to: PourTarget, ml: number, rateMlS: number) => number = () => 0;
   /** A held pour has ended (the vessel was set down). */
   onVesselPourEnd: (from: VesselId, to: PourTarget) => void = () => {};
@@ -4422,6 +4424,13 @@ export class LabScene {
       return;
     }
     const out = this.onVesselPour(d.id, d.target, d.pending, d.rate);
+    if (out === STOPPED) {
+      // As for a bottle: upright at once, with nothing poured, and the reason is on screen.
+      d.pending = d.since = 0;
+      d.levelling = true;
+      this.levelScroll();
+      return;
+    }
     if (out > 0) {
       d.pouredInto.add(d.target);
       if (d.target === "flask") this.rig.swirlFlask();

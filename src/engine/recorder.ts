@@ -9,7 +9,7 @@ export interface LabEvent {
   /** The simulation tick it came after (session.ts). */
   tick: number;
   type:
-    | "select" | "pour" | "test" | "reset" | "warning" | "undo" | "ppe" | "ppe-missing"
+    | "select" | "pour" | "test" | "reset" | "warning" | "undo" | "ppe" | "ppe-missing" | "caution"
     | "safety-info" | "practical" | "practical-complete" | "burner" | "flame-rule" | "read-label" | "fetch-stock"
     | "instruments" | "pipette" | "cylinder" | "burette-fill" | "burette-run" | "burette-drop" | "burette-misread" | "burette-parallax" | "titre"
     | "return-stock" | "take-apparatus" | "return-apparatus" | "walk-to" | "enter-room" | "inspect-stock" | "inspect-apparatus" | "vessel" | "read-burette-eye-level" | "place-vessel" | "hotplate" | "bath-set" | "meter" | "separate" | "seal" | "pick-up-tool" | "pipette-fill" | "cylinder-fill" | "transfer"
