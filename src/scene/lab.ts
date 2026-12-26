@@ -95,13 +95,13 @@ const STATION_POS: Record<"balance" | "volflask", [number, number, number]> = {
 
 /** Pipettes and measuring cylinders rest at the front right of your bench (bench units, x right, z towards you). */
 const TOOL_REST: Record<string, { pos: [number, number, number]; lying?: boolean }> = {
-  // Pipettes lie in the clear strip in front of the bottles; cylinders stand in a row down the left-hand edge.
+  // Pipettes lie in the clear strip in front of the bottles; cylinders stand in a row at the back left, the smallest in front.
   pipette25: { pos: [-1.29, 0, -0.02] },
   pipette20: { pos: [-1.345, 0, 0.25] },
-  cyl10: { pos: [-3.38, 0, 1.07] },
-  cyl25: { pos: [-3.38, 0, 0.77] },
-  cyl50: { pos: [-3.38, 0, 0.42] },
-  cyl100: { pos: [-3.38, 0, 0.02] },
+  cyl10: { pos: [-3.42, 0, -0.32] },
+  cyl25: { pos: [-3.42, 0, -0.64] },
+  cyl50: { pos: [-3.42, 0, -1.0] },
+  cyl100: { pos: [-3.38, 0, -1.42] },
 };
 
 export type ToolKey = "heating" | "meters" | "separation" | "instruments";
@@ -698,9 +698,9 @@ export class LabScene {
     this.root.add(joined(fronts, new THREE.MeshStandardMaterial({ color: "#f3f6f9", roughness: 0.52, roughnessMap: sheen() })));
     this.root.add(joined(bars, new THREE.MeshStandardMaterial({ color: "#c3cbd1", metalness: 0.75, roughness: 0.3 })));
 
-    // A stainless cup sink in the back left-hand corner, clear of the titration stand.
+    // A stainless cup sink at the front left-hand corner, clear of the titration stand.
     const steel = new THREE.MeshStandardMaterial({ color: "#d3dade", map: brushed(), metalness: 0.75, roughness: 0.4, roughnessMap: brushed() });
-    const sinkRim = new THREE.Mesh(block(0.56, 0.055, 1.0, 0, 0, 0, 0.014, 1.2), steel);
+    const sinkRim = new THREE.Mesh(block(0.54, 0.055, 1.0, 0, 0, 0, 0.014, 1.2), steel);
     const sink = this.benches.list.find((d) => d.kind === "wall")!.layout.sink;
     sinkRim.position.set(sink.x, 0.014, sink.z);
     this.root.add(sinkRim);
@@ -2954,7 +2954,8 @@ export class LabScene {
       for (const id of candidates) {
         const at = this.targetScreen(id);
         if (!at || at.y - pt.y > 260 || pt.y - at.y > 60) continue;
-        const dx = Math.abs(at.x - pt.x) - (id === over ? 6 : 0); // a little stickiness
+        // A little stickiness, and glassware before a drain close by: what goes down one is gone.
+        const dx = Math.abs(at.x - pt.x) - (id === over ? 6 : 0) + (isDrain(id) ? 14 : 0);
         if (dx < bestDx) {
           bestDx = dx;
           best = id;

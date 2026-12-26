@@ -139,12 +139,12 @@ const WALL_LAYOUT: WorkstationLayout = {
   toolRest: {
     pipette25: { x: -1.29, z: -0.02 },
     pipette20: { x: -1.345, z: 0.25 },
-    cyl10: { x: -3.38, z: 1.07 },
-    cyl25: { x: -3.38, z: 0.77 },
-    cyl50: { x: -3.38, z: 0.42 },
-    cyl100: { x: -3.38, z: 0.02 },
+    cyl10: { x: -3.42, z: -0.32 },
+    cyl25: { x: -3.42, z: -0.64 },
+    cyl50: { x: -3.42, z: -1.0 },
+    cyl100: { x: -3.38, z: -1.42 },
   },
-  sink: { x: -3.28, z: -0.78 },
+  sink: { x: -3.33, z: 1.08 }, // seen well apart from the flask, or a pour meant for one could go to the other
 };
 
 /**
