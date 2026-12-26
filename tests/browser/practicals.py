@@ -116,7 +116,7 @@ class Fail(Exception):
 
 
 class Lab:
-    def __init__(self, browser):
+    def __init__(self, browser, seed=None):
         self.ctx = browser.new_context(viewport={"width": 1000, "height": 640})
         # Press-and-drag, unless EDULABS_KEEP=on (holding.py tests what a click picks up).
         self.ctx.add_init_script(f"try {{ localStorage.setItem('edulabs-keep', '{os.environ.get('EDULABS_KEEP', 'off')}') }} catch {{}}")
@@ -124,7 +124,7 @@ class Lab:
         self.p.set_default_timeout(30000)
         self.errors = []
         self.p.on("pageerror", lambda e: self.errors.append(str(e)[:300]))
-        self.p.goto(BASE + "/?debug", wait_until="load", timeout=90000)
+        self.p.goto(BASE + "/?debug" + (f"&seed={seed}" if seed else ""), wait_until="load", timeout=90000)
         self.p.wait_for_function("window.__lab && window.__edu", timeout=90000)
         time.sleep(3)
         self.p.evaluate(HELPERS)
@@ -557,8 +557,8 @@ def P_std(L):
     L.settle()
     L.tap("station", "balance")
     L.until("() => __t.evs('tare').length", "balance tared", 10)
-    # Spatula loads are random; fix them at the nominal size so ten make 3.15 g every run.
-    L.js("() => { window.__rnd = Math.random; Math.random = () => 0.5; }")
+    # Spatula loads are random (0.315 g give or take a quarter), so about 1 weighing in 14 steps right over
+    # 3.00-3.30 g. The page is opened with a fixed seed (see main), which makes the loads the same every run.
     L.pick("oxs")
     ok = False
     for i in range(12):
@@ -568,7 +568,6 @@ def P_std(L):
         if 3.0 <= m <= 3.3:
             ok = True
             break
-    L.js("() => { Math.random = window.__rnd; }")
     check(ok, f"mass {m} g")
     L.put_down()
     L.tap("station", "balance")
@@ -937,7 +936,7 @@ def main():
             t = time.time()
             L = None
             try:
-                L = Lab(b)
+                L = Lab(b, seed=1 if fn is P_std else None)
                 status, detail = "PASS", fn(L)
             except Exception as e:
                 status = "FAIL"
