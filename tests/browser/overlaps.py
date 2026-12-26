@@ -83,12 +83,18 @@ def main():
             bad += len(f)
             print(f"{'FAIL' if f else 'PASS'} {what}" + "".join(f"\n     {x} passes through {y}" for x, y in sorted(f)), flush=True)
 
+        def at_rest(page):
+            """Bottles slide along a shelf to make room: judge them once none has moved for 12 frames."""
+            page.wait_for_function("""()=>{const l=__lab,c=l.stage.counts,n=c.drawn+c.skipped,k=[...l.bottles].map(([i,g])=>i+g.position.toArray().map(v=>v.toFixed(4))).join();
+              const w=window.__rest??={};if(w.k!==k){w.k=k;w.n=n}return n-w.n>=12}""", timeout=120000)
+
         def fill(page, what):
             page.evaluate("()=>[...__lab.world.apparatus.keys()].forEach(i=>__edu.takeApparatus(i))")
             page.wait_for_timeout(4000)
             check(page, what + ", all apparatus out")
             page.evaluate("()=>[...__lab.world.stockBottles.keys()].forEach(i=>__edu.takeStock(i))")
             page.wait_for_timeout(9000)
+            at_rest(page)
             check(page, what + ", and as many bottles as fit")
 
         page = lab()
