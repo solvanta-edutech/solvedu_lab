@@ -1,5 +1,7 @@
 # Step 1: test matrix for the transfer rules
 
+**Superseded on 26 December 2026 by `STAGE1_RULE_MATRIX.md`.** Kept as the record of Step 1.
+
 Written before the implementation. It says what each route does today, what it should do after Step 1, and why. "Same" means that nothing changes.
 
 ## Kinds of verdict

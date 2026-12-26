@@ -498,7 +498,7 @@ parallax, pipette without filler, overshoot, overflow, repeatability, chemical a
 | Parallax | `tests/titration_audit.test.ts` — blocks a reading taken away from eye level and allows one at the meniscus |
 | Pipette without filler | `tests/titration_model.test.ts` — refuses to pipette acid without a filler (never by mouth) |
 | Overshoot | `tests/titration_model.test.ts` — penalises a deep-pink overshoot but still produces an honest report |
-| Overflow | `tests/titration_audit.test.ts` — `tests/browser/undo.py` — a full flask runs over, all of it counted, and undo puts it back |
+| Overflow | `tests/browser/undo.py` — a full flask runs over, all of it counted, and undo puts it back |
 | Repeatability | `tests/titration_model.test.ts` — refuses to advance on non-concordant accurate titres (repeatability) |
 | Chemical accuracy | `tests/titration_model.test.ts` — checks the student's average and c(HCl) against the real data and scores /100 |
 | Reset | `tests/titration_model.test.ts` — clears the whole model on reset without touching the bench inventory |

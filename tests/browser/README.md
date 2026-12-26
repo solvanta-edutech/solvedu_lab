@@ -15,7 +15,7 @@ python3 tests/browser/looks.py http://localhost:4173 outdir   # the same seven v
 python3 tests/browser/taps.py http://localhost:4173            # the water taps: mouse, touch, keys, with a glass in the hand, and resting when closed
 python3 tests/browser/overlaps.py http://localhost:4173       # does anything solid pass through anything else? (pip install trimesh python-fcl)
 python3 tests/browser/ppe.py http://localhost:4173            # safety gear on the wall: seen on opening, put on and off by mouse, touch, keys and walking
-python3 tests/browser/rules.py http://localhost:4173          # Step 1: what the transfer rules do to the glass, the hand and the liquid
+python3 tests/browser/rules.py http://localhost:4173          # Stage 1: danger warns and goes ahead, on every route; what does not fit runs over
 ```
 
 `gestures.py` and `practicals.py` test press-and-drag, so they turn the "Pick things up with a click or tap" setting off. `EDULABS_KEEP=on` does every practical by hand instead: opening, tipping, dripping and scooping.

@@ -115,8 +115,9 @@ def t05_a_full_flask_runs_over_and_comes_back(L):
     L.tap(True)
     time.sleep(1.5)
     L.tap(False)
-    ran, waste = L.scale() - 10, L.js("()=>__edu.green.wasteMl")
-    check(ran > 0.3 and abs(ran - waste) < 1e-6, f"{ran} cm³ ran, {waste} counted as spilt")
+    # What left the jet, and not the scale: a burette's scale has a small error of its own.
+    ran, waste = L.js("()=>[__edu.recorder.events.filter(e=>e.type==='transfer'&&e.detail.how==='burette').reduce((a,e)=>a+e.detail.deliveredMl,0),__edu.green.wasteMl]")
+    check(ran > 0.3 and abs(ran - waste) < 1e-9 and abs(L.scale() - 10 - ran) < 0.05, f"{ran} cm³ ran, {waste} counted as spilt, scale {L.scale()}")
     check(abs(L.vol("flask") - 250) < 1e-5, f"the full flask holds {L.vol('flask')}")
     L.undo()
     check(L.state() == a, f"undone: {L.state()}, was {a}")
