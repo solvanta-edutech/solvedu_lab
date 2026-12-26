@@ -181,7 +181,7 @@ export type Drain = "sink" | "waste";
 export type PourTarget = VesselId | Drain;
 const isDrain = (t: PourTarget | null): t is Drain => t === "sink" || t === "waste";
 /** The chemical-waste container on the wall bench (bench units). Each workstation's sink is in workstations.ts. */
-const WASTE_POS = new THREE.Vector3(-2.72, 0, -0.45);
+const WASTE_POS = new THREE.Vector3(-2.76, 0, -1.4);
 /** Forceps for pieces (ribbon, chips); a spatula for powders, granules and crystals. */
 export const toolFor = (item: Pick<Item, "form">): SolidTool => (item.form === "ribbon" || item.form === "chips" ? "forceps" : "spatula");
 /** The white tile at the front of the bench where the spatula and forceps rest (bench units). */
