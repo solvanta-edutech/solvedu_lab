@@ -19,6 +19,8 @@ import { Effects } from "./live/effects";
 import { labelBlock } from "./live/labels";
 import { NO_LABELS, type LabelToggles, type Piece, type PieceDef } from "./live/types";
 import { aboutHtml, analyser, ANALYSERS, runRandom } from "./features/analysers";
+import { GEAR, gearSaid } from "./scene/gear-motion";
+import { Wearing } from "./ui/wearing";
 import { GREEN_TIPS, INFO_TEXT, type GreenTally, type PPEKey } from "./features/safety";
 import { canHandle } from "./features/lab_policy";
 import { canAccept } from "./engine/transfer";
@@ -489,7 +491,23 @@ function renderUndo() {
   $<HTMLButtonElement>("undo").disabled = !undoStack.length;
 }
 
+/** The one place where safety gear goes on or comes off, whichever way the learner did it. */
+function togglePpe(k: PPEKey) {
+  ppe[k] = !ppe[k];
+  recorder.log(t, "ppe", { item: k, on: ppe[k] });
+  renderPPE();
+  if (GEAR.every((g) => ppe[g])) scene.leaveGear(); // dressed: on to the bench
+}
+/** From the 3D lab or the "Wearing" buttons, where nothing else says in words what happened. */
+function tapGear(k: PPEKey) {
+  togglePpe(k);
+  ui.toast(gearSaid(k, ppe));
+  if (k === "goggles" && ppe.goggles) wearing.gogglesOn();
+}
+
 function renderPPE() {
+  for (const k of GEAR) scene.gear.set(k, ppe[k]);
+  wearing.show(ppe);
   document.querySelectorAll<HTMLButtonElement>("#ppe .chip").forEach((b) =>
     b.setAttribute("aria-pressed", String(ppe[b.dataset.ppe as PPEKey])),
   );
@@ -515,6 +533,7 @@ function guardChemical(item: Item | undefined, action: string, opts: { full?: bo
   hud.flash("PPE required");
   ui.open("safety");
   renderPPE();
+  scene.gear.motion.hint(check.missing, 6, true); // and show where it hangs
   return check.message;
 }
 
@@ -551,6 +570,7 @@ function chooseTask(id: string) {
   setWorkspace(id);
   Object.assign(task, { id, startIdx: recorder.events.length, flags: {}, complete: false });
   recorder.log(t, "practical", { id });
+  if (id) scene.leaveGear();
   if (id && vessel().volumeMl > 0) note("Tip: press “Dispose & new beaker” to start this practical with a clean beaker.");
   if (!id && previous === "tit" && ui.current === "titration") ui.close();
   if (id === "tit") {
@@ -1516,6 +1536,9 @@ const scene = new LabScene(
   registry,
 );
 scene.onTool = (tool) => ui.toggle(tool);
+scene.onGear = tapGear;
+const wearing = new Wearing($("stage"), tapGear);
+scene.gear.motion.hint(GEAR, 10, false); // as the lab opens: here is where to start
 
 /* ---------- first-person interaction: E takes or puts back, F inspects ---------- */
 scene.describeWorld = (kind, id) => {
@@ -3041,10 +3064,7 @@ panel.setSelected(null);
 /* ---------- wire new controls ---------- */
 document.querySelectorAll<HTMLButtonElement>("#ppe .chip").forEach((b) =>
   b.addEventListener("click", () => {
-    const k = b.dataset.ppe as PPEKey;
-    ppe[k] = !ppe[k];
-    recorder.log(t, "ppe", { item: k, on: ppe[k] });
-    renderPPE();
+    togglePpe(b.dataset.ppe as PPEKey);
   }),
 );
 const taskSel = $<HTMLSelectElement>("task");
@@ -3302,14 +3322,12 @@ function loop(now: number) {
   if (frameCount % 6 === 0) {
     liveUpdate();
     updateReadPop();
-    const ppeOk = ppe.goggles && ppe.coat && ppe.gloves;
     ui.setReadout(
       `<span class="sw" style="background:${r.hasLiquid ? r.liquidColor : "transparent"}"></span>` +
         `<span class="ro-name"><b>${vesselName(activeId)}</b><small>working vessel</small></span>` +
         `<span class="ro-stat"><small>Volume</small><b>${vessel().volumeMl.toFixed(1)}</b> cm&sup3;</span>` +
         `<span class="ro-stat"><small>Temp</small><b>${r.tempC.toFixed(1)}</b> &deg;C</span>` +
-        `<span class="ro-note">${r.hasLiquid ? r.colourLabel : "empty"}${r.bubbleRate > 0 ? " - bubbling" : ""}${r.boiling ? " - boiling" : ""}</span>` +
-        (ppeOk ? "" : `<span class="ro-warn" title="Goggles, lab coat and gloves are required for hazardous reagents">PPE</span>`),
+        `<span class="ro-note">${r.hasLiquid ? r.colourLabel : "empty"}${r.bubbleRate > 0 ? " - bubbling" : ""}${r.boiling ? " - boiling" : ""}</span>`,
     );
     updateMeters(r.pH);
     updateLayers();
