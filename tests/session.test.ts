@@ -107,7 +107,7 @@ describe("B5 replay", () => {
   it("a vessel added while the lab runs is there in the replay, from the same tick", () => {
     const s = new LabSession(data, 1);
     for (let i = 0; i < 50; i++) s.tick();
-    s.registry.defineType({ id: "jar", name: "jar", kitId: "jar", capacityMl: 100, neck: "wide", glassJPerK: 60, shockLimitC: 150, glass: "soda glass", heat: [], stopper: false, centrifuge: false });
+    s.registry.defineType({ id: "jar", name: "jar", kitId: "jar", capacityMl: 100, neck: "wide", glassJPerK: 60, glass: "soda glass", heat: [], stopper: false, centrifuge: false });
     s.registry.add({ id: "jar", type: "jar" });
     s.bridge.add("jar", item("hcl"));
     for (let i = 0; i < 50; i++) s.tick();

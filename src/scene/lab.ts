@@ -2555,27 +2555,19 @@ export class LabScene {
     this.dummy.rotation.set(0, 0, 0);
   }
 
-  /* ---------- glass that breaks: dropped, or cracked by a sudden change of temperature ---------- */
+  /* ---------- glass that breaks when it is dropped ---------- */
 
   /** A vessel broke (the scene has already shown it); `at` is where, on screen. */
-  onVesselBroken: (id: VesselId, how: "dropped" | "shock", at: { x: number; y: number } | null) => void = () => {};
+  onVesselBroken: (id: VesselId, at: { x: number; y: number } | null) => void = () => {};
   /** The learner tapped broken glass: sweep it up. */
   onShardsTap: (id: VesselId) => void = () => {};
 
   private shards = new Map<VesselId, THREE.Group>();
-  private cracks = new Map<VesselId, THREE.Mesh>();
 
   /** Take a vessel out of the scene (or put a fresh one back): off the camera's layer and the pointer's. */
   setVesselGone(id: VesselId, gone: boolean) {
     if (!this.inScene(id)) return;
     this.liftObject(id).traverse((o) => (gone ? o.layers.set(31) : o.layers.set(0)));
-    if (!gone) {
-      const c = this.cracks.get(id);
-      if (c) {
-        c.parent?.remove(c);
-        this.cracks.delete(id);
-      }
-    }
   }
 
   /** Pieces of broken glass, scattered round a point (bench units); tap them to sweep up. */
@@ -2645,70 +2637,6 @@ export class LabScene {
     if (!g) return;
     this.root.remove(g);
     this.shards.delete(id);
-  }
-
-  /**
-   * A sudden change of temperature cracks the glass: a crack runs across it, the contents run
-   * out, and a moment later it falls apart where it stands.
-   */
-  crackVessel(id: VesselId) {
-    if (!this.inScene(id)) {
-      this.onVesselBroken(id, "shock", null); // broken all the same, with nothing to show
-      return null;
-    }
-    if (this.reagent?.target === id) {
-      this.reagent.pending = 0;
-      this.reagent.target = null;
-      this.reagent.pouring = false;
-    }
-    const pouring = this.vesselDrag;
-    if (pouring?.target === id) {
-      // The glass being poured into has broken: stop, and keep hold of what is in the hand.
-      pouring.pending = 0;
-      const at = this.local(this.targetMouth(id).pos);
-      this.holdOver(pouring, null);
-      this.carryTo(pouring, this.rootOf({ x: at.x, z: at.z + 0.5 }));
-      pouring.setDown = null; // not a place anyone chose
-      if (pouring.kept) this.onHandChange();
-    }
-    const obj = this.liftObject(id);
-    const spot = this.labelSpot(id);
-    const c = document.createElement("canvas");
-    c.width = 256;
-    c.height = 256;
-    const x = c.getContext("2d")!;
-    x.strokeStyle = "rgba(255,255,255,0.95)";
-    x.lineWidth = 3;
-    const branch = (px: number, py: number, ang: number, len: number, depth: number) => {
-      if (depth <= 0 || len < 8) return;
-      const nx = px + Math.cos(ang) * len;
-      const ny = py + Math.sin(ang) * len;
-      x.beginPath();
-      x.moveTo(px, py);
-      x.lineTo(nx, ny);
-      x.stroke();
-      branch(nx, ny, ang + (Math.random() - 0.5) * 1.1, len * 0.7, depth - 1);
-      if (Math.random() < 0.6) branch(nx, ny, ang + (Math.random() < 0.5 ? 1 : -1) * (0.6 + Math.random() * 0.6), len * 0.55, depth - 2);
-    };
-    for (let i = 0; i < 4; i++) branch(128, 128, (i / 4) * Math.PI * 2 + Math.random(), 46, 5);
-    const tex = new THREE.CanvasTexture(c);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(spot.w * 1.6, spot.w * 1.6), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
-    m.position.copy(spot.at).add(new THREE.Vector3(0, 0, spot.w * 0.02));
-    m.renderOrder = 4;
-    obj.add(m);
-    this.cracks.set(id, m);
-    const scrAt = () => {
-      const w = obj.localToWorld(spot.at.clone());
-      return this.rootScreen(this.root.worldToLocal(w));
-    };
-    const first = scrAt();
-    setTimeout(() => {
-      const at = this.root.worldToLocal(obj.localToWorld(new THREE.Vector3(0, 0, 0)));
-      this.setVesselGone(id, true);
-      this.spawnShards(id, new THREE.Vector3(at.x, Math.max(at.y, 0) + 0.005, at.z), 0.9);
-      this.onVesselBroken(id, "shock", scrAt() ?? first);
-    }, 900);
-    return first;
   }
 
   /** Broken glass under a press, if any: it lies in front of everything else for the hand. */
@@ -4470,7 +4398,7 @@ export class LabScene {
         this.stream.visible = false;
         const id = d.id;
         this.vesselDrag = null;
-        this.onVesselBroken(id, "dropped", scr);
+        this.onVesselBroken(id, scr);
       }
       return;
     }

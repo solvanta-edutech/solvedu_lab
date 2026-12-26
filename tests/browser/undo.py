@@ -106,20 +106,21 @@ def t04_refilling(L):
     return said[0]
 
 
-def t05_refused_run_changes_nothing(L):
+def t05_a_full_flask_runs_over_and_comes_back(L):
     L.rig()
     L.js("()=>{const v=__edu.vessels.flask;__edu.bridge.addMeasured('flask',[...__lab.itemInfo.values()].find(x=>x.id==='water'),250)}")
     L.js("()=>{__edu.instruments.set.burette.scale=10}")
     L.frames(3)
-    a, steps = L.state(), L.js("document.getElementById('undo').disabled")
+    a = L.state()
     L.tap(True)
     time.sleep(1.5)
     L.tap(False)
-    L.js("()=>__edu.instruments.tapDrop()")
-    L.frames(5)
-    check(L.state() == a, f"a full flask: {L.state()}, was {a}")
-    check(L.js("document.getElementById('undo').disabled") == steps, "a refused run left an undo step")
-    return "scale and flask unchanged, no undo step"
+    ran, waste = L.scale() - 10, L.js("()=>__edu.green.wasteMl")
+    check(ran > 0.3 and abs(ran - waste) < 1e-6, f"{ran} cm³ ran, {waste} counted as spilt")
+    check(abs(L.vol("flask") - 250) < 1e-5, f"the full flask holds {L.vol('flask')}")
+    L.undo()
+    check(L.state() == a, f"undone: {L.state()}, was {a}")
+    return f"{ran:.2f} cm³ ran over, all of it counted, and undo put it back"
 
 
 def t06_volumetric_flask_and_balance(L):

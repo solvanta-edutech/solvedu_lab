@@ -280,7 +280,7 @@ Stage 6 of the features taken from the reference recording.
   - **2Na + 2H₂O → 2NaOH + H₂.** A rice-grain piece (0.05 g) reacts away in about 20 s. It leaves about 0.044 M sodium hydroxide in 50 cm³ (pH ≈ 12.6), warms the water by about 2 °C, and gives off hydrogen.
   - **2H₂O₂ → 2H₂O + O₂, catalysed by MnO₂.** The engine's existing catalyst term makes the rate proportional to the amount of oxide, and the oxide is never used up. On its own the peroxide keeps for months. With a spatula of MnO₂, 10 cm³ gives up its oxygen with a half-life of about half a minute, warming by tens of degrees and speeding up as it warms (Ea 58 kJ/mol). The tube fills with oxygen, and a **glowing splint relights** in it.
 - **Sodium on the bench.** The piece floats, melted into a shiny ball, and skates about in short darts, bouncing off the beaker wall, with fizz all round it. With an indicator in the water it leaves trails in the indicator's alkaline colour (pink with phenolphthalein) that spread and fade into the liquid, and it shrinks as it reacts. It is carried by forceps (Stage 2).
-- **Sodium safety rule.** Sodium only goes into a beaker holding at least 50 cm³ of water. A test tube or flask is refused, because confined, the hydrogen and heat can make molten sodium spit out of the mouth. A refusal counts as a safety slip.
+- **Sodium goes where it is put (Stage 1).** A narrow neck, less than 50 cm³ of water, or water poured onto dry sodium is a warning and a safety slip, and the reaction follows. The 50 cm³ has no source yet. In a liquid that holds no water it stays sodium, and the lab says that no result is modelled.
 - The stoichiometry property test now lets a reaction use up water as well as make it (sodium does), as long as the difference is whole H₂O units. The web and Flutter tests that list the stockroom bottles now run to CHEM-0042.
 
 ## v0.25: glass that breaks
@@ -290,11 +290,7 @@ Stage 5 of the features taken from the reference recording. It is all in the ben
 - **Glass has a temperature.** Wet glass is at its liquid's temperature. Empty glass on a heat source keeps heating towards the source's own temperature (hot plate low/medium/high 180/260/350 °C, Bunsen and gauze 550 °C), about half the power going into roughly 100 g of glass. It then cools back to room temperature in still air.
   - A beaker heated dry gets a warning in its notes once the glass passes 100 °C.
   - Its readout shows "Dry glass 260 °C: let it cool before adding liquid".
-- **Thermal shock cracks it.** When liquid meets glass, a sudden jump bigger than the glass stands cracks it.
-  - School test tubes are soda glass (about 70 °C); beakers and flasks are borosilicate (about 150 °C).
-  - So boiling liquid poured into a cold test tube cracks the tube, and water added to a beaker heated dry cracks the beaker. Warm liquids never crack borosilicate.
-  - A crack runs across the glass, and a moment later it falls apart where it stands. Its contents are lost onto the bench, with a corrosive-spill warning when they are.
-  - The note says what happened and what to do next time.
+- **Thermal shock is a warning (Stage 1).** Glass used to crack at a jump of 150 °C, or 70 °C for test tubes. No source for either figure was found, so they are gone. The lab warns from the makers' ratings (100 °C and 30 °C) and breaks nothing.
 - **Dropped glass smashes.** Carry a vessel past the edge of the bench and the prompt warns "let go here and it falls". You can only reach an arm's length out. Let go and it tumbles to the floor and shatters.
 - **Broken glass stays until it is swept up.** Bright glass pieces lie where they fell, under a yellow "⚠ Broken glass" tag (for glass on the floor, the tag shows just inside the bench edge, so it can be seen from the bench view). Tap the pieces or the tag to sweep them into the broken-glass bin with the dustpan and brush. A fresh vessel then takes the broken one's place (its label wiped).
 - **Until then the vessel can't be used.** Each breakage is logged (`glass-broken`, with how, the spill and the glass temperature; `cleanup`) and counts as a safety slip.
@@ -465,7 +461,7 @@ on the bench and is not a scripted animation: the titre comes from the acid actu
   leak through the safety sheet. The acid is a real clone of the HCl chemistry with its concentration
   hidden in the label; `molarity()` reads the dispensed solution, not the bottle name.
 - **Safety and preparation.** Goggles, lab coat and gloves are required before any hazardous handling.
-  The practical refuses to fill the burette or pipette until the PPE check passes, and explains why.
+  Missing PPE is a warning and a safety slip; the practical stays at its first step until it is on (Stage 1).
   A pipette cannot be used without its filler; mouth pipetting is never offered.
 - **Apparatus and readings.** The burette must be inspected, clamped, rinsed, filled and cleared of air
   before the initial reading. Readings are taken at eye level: a reading attempted away from the
@@ -497,12 +493,12 @@ parallax, pipette without filler, overshoot, overflow, repeatability, chemical a
 | Acceptance case | Test |
 |---|---|
 | Correct experiment | `tests/titration_model.test.ts` — reaches the real phenolphthalein end point, confirms 30 s, and records a titre |
-| Missing PPE | `tests/titration_model.test.ts` — refuses to fill the burette or pipette acid while PPE is incomplete |
+| Missing PPE | `tests/titration_model.test.ts` — missing PPE does not stop the work, and is still asked for |
 | Incorrect reading | `tests/instruments.test.ts` — rounds readings to 0.05 and checks the learner's reading |
 | Parallax | `tests/titration_audit.test.ts` — blocks a reading taken away from eye level and allows one at the meniscus |
 | Pipette without filler | `tests/titration_model.test.ts` — refuses to pipette acid without a filler (never by mouth) |
 | Overshoot | `tests/titration_model.test.ts` — penalises a deep-pink overshoot but still produces an honest report |
-| Overflow | `tests/titration_audit.test.ts` — a full flask is refused before the tap is opened |
+| Overflow | `tests/titration_audit.test.ts` — `tests/browser/undo.py` — a full flask runs over, all of it counted, and undo puts it back |
 | Repeatability | `tests/titration_model.test.ts` — refuses to advance on non-concordant accurate titres (repeatability) |
 | Chemical accuracy | `tests/titration_model.test.ts` — checks the student's average and c(HCl) against the real data and scores /100 |
 | Reset | `tests/titration_model.test.ts` — clears the whole model on reset without touching the bench inventory |

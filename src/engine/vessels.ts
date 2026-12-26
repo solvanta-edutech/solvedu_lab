@@ -22,8 +22,6 @@ export interface VesselType {
   neck: "wide" | "narrow";
   /** Heat the empty glass takes up, J/K (an estimate from its mass). */
   glassJPerK: number;
-  /** The glass cracks if it is this much hotter than the liquid put in, °C. */
-  shockLimitC: number;
   glass: "borosilicate glass" | "soda glass";
   /** Where it may be heated. */
   heat: readonly HeatPlace[];
@@ -40,13 +38,13 @@ export type BuiltInVesselId = "beaker" | "flask" | TubeId;
 export type VesselId = BuiltInVesselId | (string & {});
 
 export const VESSEL_TYPES: readonly VesselType[] = [
-  { id: "beaker250", name: "beaker", kitId: "beaker250", capacityMl: 250, neck: "wide", glassJPerK: 85, shockLimitC: 150, glass: "borosilicate glass", heat: ["hotplate", "tripod", "bath"], stopper: false, centrifuge: false },
+  { id: "beaker250", name: "beaker", kitId: "beaker250", capacityMl: 250, neck: "wide", glassJPerK: 85, glass: "borosilicate glass", heat: ["hotplate", "tripod", "bath"], stopper: false, centrifuge: false },
   // It stays clamped under the burette, so it does not go on the tripod.
-  { id: "conical250", name: "conical flask", kitId: "conical", capacityMl: 250, neck: "narrow", glassJPerK: 110, shockLimitC: 150, glass: "borosilicate glass", heat: ["hotplate", "bath"], stopper: true, centrifuge: false },
-  { id: "testtube", name: "test tube", kitId: "testtubes", capacityMl: sepData.testTubeMl, neck: "narrow", glassJPerK: 14, shockLimitC: 70, glass: "soda glass", heat: [], stopper: true, centrifuge: true },
+  { id: "conical250", name: "conical flask", kitId: "conical", capacityMl: 250, neck: "narrow", glassJPerK: 110, glass: "borosilicate glass", heat: ["hotplate", "bath"], stopper: true, centrifuge: false },
+  { id: "testtube", name: "test tube", kitId: "testtubes", capacityMl: sepData.testTubeMl, neck: "narrow", glassJPerK: 14, glass: "soda glass", heat: [], stopper: true, centrifuge: true },
   // 250 cm³ at the mark; 300 with its neck, so that it can be spoiled by going past the mark. Its neck is
   // narrow in life, but the lab has always treated it as wide, and B3 changes no behaviour.
-  { id: "volumetric250", name: "volumetric flask", kitId: "volflask", capacityMl: 300, neck: "wide", glassJPerK: 110, shockLimitC: 150, glass: "borosilicate glass", heat: [], stopper: true, centrifuge: false },
+  { id: "volumetric250", name: "volumetric flask", kitId: "volflask", capacityMl: 300, neck: "wide", glassJPerK: 110, glass: "borosilicate glass", heat: [], stopper: true, centrifuge: false },
 ];
 
 export interface VesselEntry {
@@ -95,7 +93,6 @@ export function typeProblems(d: VesselType): string[] {
   if (!positive(d.capacityMl, 10_000)) out.push("its capacity must be more than 0 and at most 10 000 cm³");
   if (d.neck !== "wide" && d.neck !== "narrow") out.push("its neck must be wide or narrow");
   if (!positive(d.glassJPerK, 10_000)) out.push("the heat its glass takes up must be a positive number");
-  if (!positive(d.shockLimitC, 1000)) out.push("its thermal-shock limit must be a positive number");
   if (d.glass !== "borosilicate glass" && d.glass !== "soda glass") out.push("its glass must be borosilicate or soda glass");
   if (!Array.isArray(d.heat) || [...d.heat].some((h) => !HEAT_PLACES.includes(h)) || new Set(d.heat).size !== d.heat.length) out.push("the places it can be heated must be from: hotplate, tripod, bath");
   if (typeof d.stopper !== "boolean" || typeof d.centrifuge !== "boolean") out.push("it must say whether it takes a stopper and fits the centrifuge");

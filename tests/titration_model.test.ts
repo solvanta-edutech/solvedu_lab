@@ -189,14 +189,18 @@ describe("TitrationExperiment: preparation and PPE", () => {
     expect(b.events()).toContain("titration-read");
   });
 
-  it("refuses to fill the burette or pipette acid while PPE is incomplete", () => {
+  it("missing PPE does not stop the work, and is still asked for: the lab warns and counts it", () => {
     const b = bench();
     b.allApparatus();
     b.model.readInstructions();
-    expect(b.model.fillBurette()).toContain("goggles");
-    expect(b.model.pipetteAcid()).toContain("PPE");
-    expect(b.set.burette.itemId).toBeNull();
-    expect(b.flask().volumeMl).toBe(0);
+    expect(b.model.fillBurette()).toContain("Inspect the burette"); // the next real step, and not the gear
+    expect(b.model.pipetteAcid()).toContain("pipette filler");
+    b.model.fitFiller();
+    b.model.rinsePipette();
+    expect(b.model.pipetteAcid()).toContain("25.00 cm³ of the acid is in the conical flask");
+    expect(b.flask().volumeMl).toBeGreaterThan(24.9);
+    expect(b.model.stage()).toBe("A");
+    expect(b.model.view().actions.some((a) => a.id === "ppe")).toBe(true);
   });
 
   it("requires the full burette sequence before the initial reading", () => {

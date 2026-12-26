@@ -18,7 +18,7 @@ SEVEN = ["beaker", "flask", "tube0", "tube1", "tube2", "tube3", "tube4"]
 # A 100 cm³ jar, drawn with the lab's own beaker glass and liquid, standing on a clear part of the bench.
 ADD_JAR = r"""() => {
   const L = __lab, R = __edu.registry;
-  R.defineType({ id: 'jar100', name: 'jar', kitId: 'beaker250', capacityMl: 100, neck: 'wide', glassJPerK: 60, shockLimitC: 150, glass: 'borosilicate glass', heat: [], stopper: false, centrifuge: false });
+  R.defineType({ id: 'jar100', name: 'jar', kitId: 'beaker250', capacityMl: 100, neck: 'wide', glassJPerK: 60, glass: 'borosilicate glass', heat: [], stopper: false, centrifuge: false });
   R.add({ id: 'jar', type: 'jar100' });
   const glass = L.beaker.children.find((m) => m.isMesh), liquid = L.liquid;
   const Mesh = liquid.constructor, G = liquid.geometry.constructor;

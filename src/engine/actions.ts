@@ -38,7 +38,7 @@ const AMOUNTS: [string, Quantity["unit"]][] = [
 ];
 const CONTEXT = ["stage", "ppe", "safetySlips", "activeVessel", "volumes", "roomC", "roomKPa", "vesselC"];
 /** Looking, choosing, moving about and being told of a risk: nothing was done to the chemistry. */
-const LOOKING = /^(select|walk-to|enter-room|inspect|read-|vessel$|workstation|readout|safety-info|instruments|practical|analyser-open|caution$)/;
+const LOOKING = /^(select|walk-to|enter-room|inspect|read-|vessel$|workstation|readout|safety-info|instruments|practical|analyser-open|hazard$)/;
 const REFUSED = /^(warning|ppe-missing|flame-rule|burette-misread|burette-parallax)$/;
 
 export function actionRecord(e: LabEvent, n: number): ActionRecord {
@@ -60,7 +60,7 @@ export function actionRecord(e: LabEvent, n: number): ActionRecord {
   }
   const accepted = d.accepted;
   used.add("accepted");
-  const refused = accepted === false || d.blocked === true || REFUSED.test(e.type);
+  const refused = accepted === false || d.blocked === true || (accepted !== true && REFUSED.test(e.type));
   const into = first("into", "to");
   const from = first("from");
   const vessel = first("vessel");

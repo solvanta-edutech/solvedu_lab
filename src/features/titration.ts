@@ -469,7 +469,6 @@ export class TitrationExperiment {
   }
 
   fillBurette(): string {
-    if (!this.ppeFull()) return "Put on your safety goggles, coat and gloves before handling sodium hydroxide.";
     if (!this.burette.inspected) return "Inspect the burette for cracks and dirt first.";
     if (!this.burette.clamped) return "Clamp the burette vertically to the retort stand first.";
     if (!this.burette.stopcockClosed) return "Close the stopcock before filling, or the solution will run straight through.";
@@ -498,7 +497,6 @@ export class TitrationExperiment {
   }
 
   pipetteAcid(): string {
-    if (!this.ppeFull()) return "Put on full PPE before handling the acid.";
     if (!this.pipette.fillerFitted) return "Fit the pipette filler first; never pipette by mouth.";
     if (!this.pipette.rinsed) return "Rinse the pipette with the acid solution first.";
     if (this.acidAdded) return "The 25.00 cm³ acid aliquot is already in the flask.";
@@ -857,7 +855,7 @@ export class TitrationExperiment {
       deductions.push({ code, text, marks: m });
     };
 
-    if (stats.safetySlips > 0) add("safety", "ppe", `${stats.safetySlips} attempt(s) to handle chemicals without full PPE.`, Math.min(15, stats.safetySlips * 5));
+    if (stats.safetySlips > 0) add("safety", "ppe", `${stats.safetySlips} safety slip(s): dangers you were warned about, such as handling chemicals without full PPE.`, Math.min(15, stats.safetySlips * 5));
     for (const id of this.missingApparatus()) add("apparatus", `apparatus-${id}`, `Apparatus not collected: ${id}.`, 2);
     if (!this.burette.inspected) add("apparatus", "inspect", "The burette was not inspected for cracks and dirt.", 2);
     if (!this.burette.clamped) add("apparatus", "clamp", "The burette was not clamped before use.", 2);

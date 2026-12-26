@@ -125,28 +125,25 @@ def t03_three_ways_one_state(b):
     return "chips, buttons and wall agree; a new practical keeps the gear"
 
 
-def t04_stopped_shows_where(b):
+def t04_warned_shows_where(b):
     L = Lab(b)
     L.js("()=>{__lab.gear.motion.hint(['coat','goggles','gloves'],0,false);__edu.takeApparatus('beaker250');__edu.setActive('beaker')}")
     L.page.click("#wearing [data-wear=coat]")
     L.js("()=>{__edu.select('naoh');document.activeElement?.blur()}")
+    card = L.js("()=>document.getElementById('panel').dataset.card")
     L.page.keyboard.press("Enter")
-    check(L.poll("()=>__edu.recorder.events.some(e=>e.type==='ppe-missing')"), "it was not stopped")
+    check(L.poll("()=>__edu.recorder.events.some(e=>e.type==='hazard'&&e.detail.hazard==='ppe')"), "there was no warning")
     lit = L.poll("()=>{const g=__lab.gear.glows,o=Object.keys(g).filter(k=>g[k].visible).sort().join();return o==='gloves,goggles'&&o}")
     check(lit, "what is missing does not glow: " + str(L.js("()=>Object.entries(__lab.gear.glows).map(([k,g])=>k+g.visible)")))
-    check(L.js("()=>document.getElementById('panel').dataset.card") == "safety", "the Safety card did not open")
-    for k in GEAR:
-        check(L.js(SPOT, k)["clear"] > 0.8, f"the Safety card hides the {k}")
-    check(L.js("()=>__edu.vessels.beaker.volumeMl") == 0 and len(L.log("ppe-missing")) == 1, "the rules changed")
+    check(L.js("()=>document.getElementById('panel').dataset.card") == card, "a card opened over the work")
+    check(L.poll("()=>__edu.vessels.beaker.volumeMl>0"), "it did not pour")
+    check(len(L.log("hazard")) == 1, "warned more than once")
     L.tap("goggles")
     L.tap("gloves")
     L.agree(GEAR)
     check(L.poll("()=>Object.values(__lab.gear.glows).every(g=>!g.visible)"), "it still glows")
-    L.js("()=>document.activeElement?.blur()")
-    L.page.keyboard.press("Enter")
-    check(L.poll("()=>__edu.vessels.beaker.volumeMl>0"), "dressed, and still stopped")
     L.ctx.close()
-    return "missing goggles and gloves glow; dressed, it pours"
+    return "it pours, missing goggles and gloves glow, and dressing ends it"
 
 
 def t05_rests(b):

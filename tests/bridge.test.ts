@@ -28,8 +28,8 @@ const SEVEN: VesselId[] = ["beaker", "flask", "tube0", "tube1", "tube2", "tube3"
 function lab(extra = false) {
   const reg = new VesselRegistry();
   if (extra) {
-    reg.defineType({ id: "beaker100", name: "small beaker", kitId: "beaker100", capacityMl: 100, neck: "wide", glassJPerK: 40, shockLimitC: 150, glass: "borosilicate glass", heat: ["hotplate", "tripod", "bath"], stopper: false, centrifuge: false });
-    reg.defineType({ id: "tube10", name: "small tube", kitId: "tube10", capacityMl: 10, neck: "narrow", glassJPerK: 8, shockLimitC: 70, glass: "soda glass", heat: [], stopper: true, centrifuge: true });
+    reg.defineType({ id: "beaker100", name: "small beaker", kitId: "beaker100", capacityMl: 100, neck: "wide", glassJPerK: 40, glass: "borosilicate glass", heat: ["hotplate", "tripod", "bath"], stopper: false, centrifuge: false });
+    reg.defineType({ id: "tube10", name: "small tube", kitId: "tube10", capacityMl: 10, neck: "narrow", glassJPerK: 8, glass: "soda glass", heat: [], stopper: true, centrifuge: true });
     reg.add({ id: "small", type: "beaker100" });
     reg.add({ id: "mini", type: "tube10" });
   }

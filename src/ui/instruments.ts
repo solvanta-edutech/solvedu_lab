@@ -25,8 +25,6 @@ export interface InstrumentHooks {
    * Return a message to block the action, or null to allow it.
    */
   guard?: (item: Item | undefined, action: "pipette" | "cylinder" | "fill" | "run" | "drop", volumeCm3?: number) => string | null;
-  /** Free space in the conical flask under the burette, cm³. Used before the tap opens. */
-  buretteHeadroom?: () => number;
   /** Called just before the burette or the results table changes, so that the step can be undone. */
   checkpoint?: () => void;
   /** The step just announced was refused and changed nothing. */
@@ -118,7 +116,7 @@ export class InstrumentPanel {
     this.hooks.say?.(text);
   }
 
-  /** Run the safety gate; show the reason and return false when blocked. */
+  /** Ask whether it can be done; show the reason and return false if not. */
   private allow(item: Item | undefined, action: "pipette" | "cylinder" | "fill" | "run" | "drop", volumeCm3?: number): boolean {
     const blocked = this.hooks.guard?.(item, action, volumeCm3);
     if (blocked) {
@@ -230,24 +228,15 @@ export class InstrumentPanel {
       this.drawBurette();
       return false;
     };
-    // Safety gate before a drop leaves the jet. Refund the scale if blocked.
+    // Asked before a drop leaves the jet: can it go in at all?
     if (!this.allow(item, how, v)) return putBack();
-    // Conservation gate before the liquid is committed: the flask must have room for it.
-    const room = this.hooks.buretteHeadroom?.();
-    if (room !== undefined && v > room + 1e-9) {
-      this.msg(
-        `The conical flask has only ${room.toFixed(1)} cm³ of space left; ${v.toFixed(2)} cm³ would overflow. Refill a clean flask or dispose of some solution first.`,
-      );
-      this.hooks.log("warning", { item: item.id, volumeMl: v, accepted: false, reason: "overflow", headroomMl: room });
-      return putBack();
-    }
     if (!this.announced) {
       this.hooks.note(`Titrating with ${item.name} from the burette. Swirl the flask after each addition.`);
       this.announced = true;
     }
     const ok = this.hooks.deliver(item, v, "burette");
     if (!ok) {
-      this.msg("The flask refused the liquid (full or not under the burette). The burette volume was put back.");
+      this.msg("The burette could not deliver: check that the flask is under it and is not stoppered. The burette volume was put back.");
       this.hooks.log("warning", { item: item.id, volumeMl: v, accepted: false, reason: "delivery-refused" });
       return putBack();
     }

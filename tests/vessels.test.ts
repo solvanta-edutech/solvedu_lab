@@ -16,7 +16,6 @@ const before = {
   vesselName: (id: string) => (id === "beaker" ? "beaker" : id === "flask" ? "conical flask" : `test tube ${Number(id.slice(4)) + 1}`),
   kit: (id: string) => (id === "beaker" ? "beaker250" : id === "flask" ? "conical" : "testtubes"),
   glassJPerK: (id: string) => (id === "beaker" ? 85 : id === "flask" ? 110 : 14),
-  shockLimitC: (id: string) => (isTube(id) ? 70 : 150),
   glassKind: (id: string) => (isTube(id) ? "soda glass" : "borosilicate glass"),
   heat: (id: string) => (isTube(id) ? [] : id === "flask" ? ["hotplate", "bath"] : ["hotplate", "tripod", "bath"]),
   freshVessel(id: string): Vessel {
@@ -26,7 +25,7 @@ const before = {
   },
 };
 
-const jar: VesselType = { id: "jar", name: "gas jar", kitId: "gasjar", capacityMl: 400, neck: "wide", glassJPerK: 200, shockLimitC: 60, glass: "soda glass", heat: ["bath"], stopper: true, centrifuge: false };
+const jar: VesselType = { id: "jar", name: "gas jar", kitId: "gasjar", capacityMl: 400, neck: "wide", glassJPerK: 200, glass: "soda glass", heat: ["bath"], stopper: true, centrifuge: false };
 
 /** Everything a registry can be asked, to show that a refusal changed nothing. */
 const stateOf = (r: VesselRegistry) => structuredClone({ all: r.ids("all"), bench: r.ids(), station: r.ids("station"), entries: r.ids("all").map((id) => r.entry(id)), keys: Object.keys(r.contents), contents: { ...r.contents } });
@@ -67,7 +66,6 @@ describe("the lab's own vessels", () => {
     expect(r.name(id)).toBe(before.vesselName(id));
     expect(type.kitId).toBe(before.kit(id));
     expect(type.glassJPerK).toBe(before.glassJPerK(id));
-    expect(type.shockLimitC).toBe(before.shockLimitC(id));
     expect(type.glass).toBe(before.glassKind(id));
     expect(type.heat).toEqual(before.heat(id));
     expect(type.stopper).toBe(id !== "beaker");
@@ -162,7 +160,7 @@ describe("vessels added while the lab is running", () => {
   it("accepts the largest and smallest sound values", () => {
     const r = new VesselRegistry([], []);
     expect(r.ids("all")).toEqual([]);
-    expect(() => r.defineType({ ...jar, id: "a", capacityMl: 10_000, glassJPerK: 10_000, shockLimitC: 1000 })).not.toThrow();
+    expect(() => r.defineType({ ...jar, id: "a", capacityMl: 10_000, glassJPerK: 10_000 })).not.toThrow();
     expect(() => r.defineType({ ...jar, id: `a${"b".repeat(39)}`, capacityMl: 0.1, heat: [] })).not.toThrow();
   });
 });
@@ -182,7 +180,6 @@ describe("definitions that are not sound", () => {
     ...wrong("kitId", words, /id of the equipment/),
     ...wrong("capacityMl", [...numbers, ["too large", 10_001]], /capacity must be/),
     ...wrong("glassJPerK", [...numbers, ["too large", 10_001]], /heat its glass takes up/),
-    ...wrong("shockLimitC", [...numbers, ["too large", 1001]], /thermal-shock limit/),
     ...wrong("neck", [["unknown", "medium"], ["a capital", "Wide"], ["missing", undefined], ["null", null]], /neck must be/),
     ...wrong("glass", [["unknown", "plastic"], ["missing", undefined], ["null", null]], /glass must be/),
     ...wrong("heat", [["unknown place", ["oven"]], ["one unknown place", ["bath", "oven"]], ["the same place twice", ["bath", "bath"]], ["a string", "bath"], ["missing", undefined], ["null", null], ["an undefined place", [undefined]], ["a nested list", [["bath"]]], ["a set", new Set(["bath"])]], /places it can be heated/),
