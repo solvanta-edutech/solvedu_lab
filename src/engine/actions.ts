@@ -37,8 +37,8 @@ const AMOUNTS: [string, Quantity["unit"]][] = [
   ["addedG", "g"], ["massG", "g"], ["drops", "drop"], ["titre", "cm³"], ["value", "cm³"], ["c", "°C"], ["s", "s"], ["minutes", "min"],
 ];
 const CONTEXT = ["stage", "ppe", "safetySlips", "activeVessel", "volumes", "roomC", "roomKPa", "vesselC"];
-/** Looking, choosing and moving about: nothing was done to the chemistry. */
-const LOOKING = /^(select|walk-to|enter-room|inspect|read-|vessel$|workstation|readout|safety-info|instruments|practical|analyser-open)/;
+/** Looking, choosing, moving about and being told of a risk: nothing was done to the chemistry. */
+const LOOKING = /^(select|walk-to|enter-room|inspect|read-|vessel$|workstation|readout|safety-info|instruments|practical|analyser-open|caution$)/;
 const REFUSED = /^(warning|ppe-missing|flame-rule|burette-misread|burette-parallax)$/;
 
 export function actionRecord(e: LabEvent, n: number): ActionRecord {

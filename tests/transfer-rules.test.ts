@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import dataJson from "../src/data/reactions.json";
 import itemsJson from "../src/data/items.json";
 import { recordFor, withInventory } from "../src/data/inventory";
+import { actionRecord } from "../src/engine/actions";
 import { LabSession } from "../src/engine/session";
 import type { Item, ReactionData } from "../src/engine/types";
 import type { VesselId } from "../src/engine/vessels";
@@ -241,6 +242,10 @@ describe("the rules as a whole", () => {
   });
   it("gives the same answer twice", () => {
     for (const [, a] of all) expect(saline().ask(a)).toEqual(saline().ask(a));
+  });
+
+  it("a caution is on record as something said, not as something done", () => {
+    expect(actionRecord({ t: 1, tick: 20, type: "caution", detail: { rule: "thermal-shock", route: "tool", into: "beaker" } }, 1).outcome).toEqual({ result: "recorded" });
   });
 
   /* Types cannot say "ask first", so this counts. A new way of moving material has to be added here, with its rule check. */
