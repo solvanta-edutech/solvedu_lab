@@ -2,7 +2,7 @@
 
 exports[`B5 the golden run: results have not moved without a new model version 1`] = `
 {
-  "model": "2026.12-s1",
+  "model": "2026.12-s2",
   "now": {
     "beaker": [
       0,

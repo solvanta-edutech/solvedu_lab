@@ -9,7 +9,7 @@
 // is named in `faults`; Stage B4 corrected the causes that were known, so none is expected.
 
 import { degassedOnWarming, seedDissolvedAir } from "../live/air";
-import { addItem, addVolume, createVessel, gasTest, note as engineNote, seal, splintTest, step, unseal, type AddOptions, type SplintResult } from "./chemistry";
+import { addItem, addVolume, createVessel, DROP_ML, filmMl, gasTest, note as engineNote, seal, splintTest, step, unseal, type AddOptions, type SplintResult } from "./chemistry";
 import { tipOutSolids, type Drain } from "./disposal";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Layer, type Residue } from "./separation";
 import { roomIn } from "./transfer";
@@ -80,6 +80,7 @@ function copyOf(v: Vessel) {
     const x = c[k];
     if (x && typeof x === "object") c[k] = Array.isArray(x) ? x.slice() : { ...x };
   }
+  if (rest.film) rest.film = { ml: rest.film.ml, drops: { ...rest.film.drops } };
   if (rest.forms) for (const s in rest.forms) rest.forms[s] = { ...rest.forms[s] }; // the one part that goes deeper
   return { rest, notes: observations.length };
 }
@@ -94,7 +95,7 @@ function putBack(v: Vessel, c: ReturnType<typeof copyOf>, keepNotes: boolean) {
 /** A number the engine can never recover from. */
 function unsound(v: Vessel): boolean {
   if (!Number.isFinite(v.volumeMl) || !Number.isFinite(v.tempC)) return true;
-  for (const part of [v.species, v.indicatorDrops, v.headGas, v.openGas, v.settled, v.unrinsed]) for (const s in part) if (!Number.isFinite(part[s])) return true;
+  for (const part of [v.species, v.indicatorDrops, v.headGas, v.openGas, v.settled, v.unrinsed, v.film?.drops ?? {}, { ml: v.film?.ml ?? 0 } as Record<string, number>]) for (const s in part) if (!Number.isFinite(part[s])) return true;
   return false;
 }
 function faultsIn(v: Vessel): FaultCode[] {
@@ -224,7 +225,7 @@ export class ChemistryBridge {
     const r = this.run([from, into], (a, b) => {
       const before = a.volumeMl;
       const landedMl = transfer(a, b, ml, this.now(), rateMlS);
-      return { landedMl, leftMl: Math.max(0, before - a.volumeMl) };
+      return { landedMl, leftMl: Math.max(0, before - a.volumeMl - filmMl(a)) }; // the film has not left
     });
     return this.done(this.told(r, "pour", { ml }), "pour", from, into, ml, ...rate(rateMlS));
   }
@@ -237,7 +238,7 @@ export class ChemistryBridge {
     const r = this.run([from], (a) => {
       const before = a.volumeMl;
       const landedMl = transfer(a, createVessel(1e6), ml, this.now(), rateMlS ?? undefined);
-      return { landedMl, leftMl: Math.max(0, before - a.volumeMl) };
+      return { landedMl, leftMl: Math.max(0, before - a.volumeMl - filmMl(a)) }; // the film has not left
     });
     return this.done(this.told(r, "pourAway", { ml, to: `drain:${to}` }), "pourAway", from, ml, ...(to !== "waste" ? [rateMlS ?? null, to] : rate(rateMlS)));
   }
@@ -256,6 +257,7 @@ export class ChemistryBridge {
     const no = this.unknown(from) ?? this.pourable(ml);
     if (no) return no;
     if (!(this.vessels.contents[from].volumeMl >= ml - EPS)) return refuse("empty", `There is not that much liquid in the ${this.vessels.name(from)}.`);
+    if (this.vessels.contents[from].volumeMl - ml < DROP_ML) return refuse("empty", `The last drop in the ${this.vessels.name(from)} clings to the glass, and cannot be drawn up.`);
     const portion = createVessel(ml + 1);
     return this.told(this.run([from], (a) => (transfer(a, portion, ml, this.now()), portion)), "drawOff", { ml, to });
   }
@@ -270,7 +272,7 @@ export class ChemistryBridge {
     const before = structuredClone(portion);
     const r = this.run([into], (b) => {
       const all = portion.volumeMl;
-      return { landedMl: transfer(portion, b, all, this.now()), leftMl: all };
+      return { landedMl: transfer(portion, b, all, this.now(), undefined, false), leftMl: all };
     });
     if (!r.ok) Object.assign(portion, before);
     return this.told(r, "runIn", { from, ml: before.volumeMl });
@@ -286,10 +288,10 @@ export class ChemistryBridge {
     if (no) return no;
     const { [from]: a, [into]: b } = this.vessels.contents;
     const start = a.observations.length;
-    const total = () => a.volumeMl + b.volumeMl;
+    const total = () => a.volumeMl + filmMl(a) + b.volumeMl + filmMl(b);
     const before = total();
     const r = this.run([from, into], (a, b) => filter(a, b, this.now()));
-    // The paper keeps a little, and what ran over is noted. Any more than that has disappeared.
+    // The paper keeps a little, a film stays on the glass, and what ran over is noted. Any more than that has disappeared.
     const spilt = a.observations.slice(start).reduce((sum, o) => sum + (o.type === "overflow" ? Number(o.params?.lostMl ?? 0) : 0), 0);
     if (r.ok && before - total() - spilt > sepData.filterPaperRetainsMl + 0.006) r.faults.push("liquid-lost");
     return this.done(this.told(r, "filter"), "filter", from, into);
@@ -456,9 +458,10 @@ export class ChemistryBridge {
     if (!this.vessels.has(id)) return;
     const v = this.vessels.engineVessel(id);
     const traces = Object.values(v.unrinsed ?? {}).reduce((a, b) => a + b, 0);
-    if (!(v.volumeMl > 0.05) && traces < 1e-6 && Object.keys(v.unrinsed ?? {}).length) {
+    if (!(v.volumeMl > 0.05) && traces < 1e-6 && (v.film || Object.keys(v.unrinsed ?? {}).length)) {
       const before = { ...v } as VesselView;
       v.unrinsed = {};
+      delete v.film;
       this.tell("forgetFilm", { to: `drain:${to}` }, [{ id, before }]);
       this.wrote("forgetFilm", [id, ...(to !== "waste" ? [to] : [])]);
     }

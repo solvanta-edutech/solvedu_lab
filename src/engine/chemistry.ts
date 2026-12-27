@@ -44,7 +44,8 @@ export function createVessel(capacityMl = 250): Vessel {
   };
 }
 
-const DROP_ML = 0.05;
+/** One drop, cm³: also what clings to glass that is emptied without rinsing. */
+export const DROP_ML = 0.05;
 const MAX_SENSIBLE_DROPS = 10;
 const KW = 1e-14;
 
@@ -94,7 +95,7 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, op
   const addVol = item.dispense.volumeMl;
   v.centrifuged = false; // adding anything stirs up a packed pellet
   v.settled = {}; // …and lifts settled sediment back into suspension
-  if (v.volumeMl + addVol > v.capacityMl) {
+  if (v.volumeMl + addVol + (addVol > 0 ? filmMl(v) : 0) > v.capacityMl) {
     note(v, t, `The flask would overflow (capacity ${v.capacityMl} mL). Nothing was added.`, "warning", {
       type: "overflow",
       ruleId: "law.capacity",
@@ -102,7 +103,8 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, op
     });
     return false;
   }
-  flushUnrinsed(v, t, !!opts.rinse); // traces left in an unrinsed vessel join the new contents
+  // The film left in an unrinsed vessel joins the first liquid to go in. A solid by itself does not take it up.
+  if (addVol > 0) flushUnrinsed(v, t, roomTempC(), !!opts.rinse);
 
   // Mix temperatures (added liquid is at room temperature).
   if (addVol > 0) {
@@ -223,22 +225,50 @@ function warnIfUnsupported(v: Vessel, item: Item, before: Species[], data: React
 
 /* ---------- Stage 4: consequences — contamination carry-over and stoppered pressure ---------- */
 
+/** The liquid clinging to unrinsed glass, cm³. */
+export const filmMl = (v: Pick<Vessel, "film">): number => v.film?.ml ?? 0;
+
 /**
- * Remember one drop (DROP_ML) of what the vessel still holds when it is emptied without
- * rinsing. The traces join the next contents (see flushUnrinsed), so an unrinsed flask
- * contaminates whatever you put in it afterwards.
+ * A vessel is about to be emptied without rinsing: one drop (DROP_ML) of what it holds stays on the glass, or
+ * all of it if there is no more. It is taken out of the contents, so what leaves is the rest, and nothing is
+ * counted twice. `stays(s)` is how much of a solid lies at the bottom: that is no part of the film. The film
+ * joins the next contents (see flushUnrinsed), so an unrinsed flask contaminates what you put in it afterwards.
  */
-export function recordUnrinsed(v: Vessel) {
+export function leaveFilm(v: Vessel, stays: (s: Species) => number = () => 0) {
   if (!(v.volumeMl > 0)) return;
-  const scale = Math.min(1, DROP_ML / v.volumeMl);
-  const rec: Record<Species, number> = {};
-  for (const [s, n] of Object.entries(v.species)) if (n > 0) rec[s] = n * scale;
-  if (Object.keys(rec).length > 0) v.unrinsed = rec;
+  const ml = Math.min(DROP_ML, v.volumeMl);
+  const f = ml / v.volumeMl;
+  for (const [s, n] of Object.entries(v.species)) {
+    const m = Math.max(0, n - stays(s)) * f;
+    if (!(m > 0)) continue;
+    v.species[s] = n - m;
+    v.unrinsed[s] = (v.unrinsed[s] ?? 0) + m;
+    const by = v.forms?.[s];
+    if (by) for (const form of Object.keys(by) as (keyof typeof by)[]) by[form] = by[form]! * (1 - m / n);
+  }
+  const film = (v.film ??= { ml: 0, drops: {} });
+  film.ml += ml;
+  for (const [id, n] of Object.entries(v.indicatorDrops)) {
+    if (!(n > 0)) continue;
+    v.indicatorDrops[id] = n * (1 - f);
+    film.drops[id] = (film.drops[id] ?? 0) + n * f;
+  }
+  v.volumeMl = ml === v.volumeMl ? 0 : v.volumeMl - ml;
 }
 
-/** Traces left in an unrinsed vessel join the contents the next time anything goes in. */
-export function flushUnrinsed(v: Vessel, t: number, rinse = false) {
+/**
+ * The film on unrinsed glass joins the liquid that is going in: its substances, its own liquid and its indicator.
+ * It brings no heat: empty glass takes the temperature of what goes in (`tempC`). A trace of indicator is kept
+ * count of, but is too little to colour anything, so it is not listed among the indicators you can see.
+ */
+export function flushUnrinsed(v: Vessel, t: number, tempC: number, rinse = false) {
   const r = v.unrinsed;
+  if (v.film) {
+    if (!(v.volumeMl > 0)) v.tempC = tempC;
+    v.volumeMl += v.film.ml;
+    for (const [id, n] of Object.entries(v.film.drops)) v.indicatorDrops[id] = (v.indicatorDrops[id] ?? 0) + n;
+    delete v.film;
+  }
   if (!r || Object.keys(r).length === 0) return;
   for (const [s, n] of Object.entries(r)) if (n > 0) v.species[s] = amount(v, s) + n;
   v.unrinsed = {};

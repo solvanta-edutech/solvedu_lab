@@ -9,7 +9,7 @@
  */
 import sepJson from "../data/separation.json";
 import instJson from "../data/instruments.json";
-import { flushUnrinsed, note, recordUnrinsed } from "./chemistry";
+import { filmMl, flushUnrinsed, leaveFilm, note } from "./chemistry";
 import type { ParticleForm, Vessel } from "./types";
 
 interface LiquidData {
@@ -96,7 +96,7 @@ function moveFraction(from: Vessel, to: Vessel, f: number, pick: (s: string) => 
     const m = drops * f;
     from.indicatorDrops[id] = drops - m;
     to.indicatorDrops[id] = (to.indicatorDrops[id] ?? 0) + m;
-    if (!to.indicators.includes(id)) to.indicators.push(id);
+    if (from.indicators.includes(id) && !to.indicators.includes(id)) to.indicators.push(id); // a trace from a film is not seen
   }
   const before = to.volumeMl;
   to.volumeMl += volumeMl;
@@ -129,14 +129,15 @@ function loseFraction(v: Vessel, f: number) {
  *
  * Stage 4 consequences: pouring faster than the receiver takes splashes (a quarter of the
  * pour runs onto the bench), asking for more than the room overflows onto the bench, a hot
- * source or a cold receiver is a hazard worth saying, and an unrinsed source carries its
- * traces into the receiver. `rateMlS` is the pour rate in cm³/s (the UI's careful/steady/
+ * source or a cold receiver is a hazard worth saying, and an unrinsed receiver adds its film.
+ * A source that is emptied keeps a film, taken out of what is poured; `clings` is false for a
+ * pipette, which is calibrated for what it delivers. `rateMlS` is the pour rate in cm³/s (the UI's careful/steady/
  * quick choice); without it no splash is judged — tests and scripts pour carefully.
  */
-export function transfer(from: Vessel, to: Vessel, ml: number, t: number, rateMlS?: number): number {
-  const avail = from.volumeMl;
-  const room = to.capacityMl - to.volumeMl;
-  const requested = Math.max(0, Math.min(ml, avail));
+export function transfer(from: Vessel, to: Vessel, ml: number, t: number, rateMlS?: number, clings = true): number {
+  let avail = from.volumeMl;
+  const room = Math.max(0, to.capacityMl - to.volumeMl - filmMl(to));
+  let requested = Math.max(0, Math.min(ml, avail));
   if (!(requested > 0)) return 0;
   warnHot(from, t);
   if (from.tempC >= apparatus.hot.shockFromC && to.tempC <= apparatus.hot.shockToC && isNarrow(to)) {
@@ -149,17 +150,28 @@ export function transfer(from: Vessel, to: Vessel, ml: number, t: number, rateMl
     );
   }
 
-  const into = Math.min(requested, room);
-  const spill = requested - into; // the receiver was full: it runs down the outside
+  let into = 0;
+  let spill = 0;
   let splash = 0;
-  if (into > 0 && rateMlS !== undefined && rateMlS > (isNarrow(to) ? apparatus.pour.splashAboveMlS.narrow : apparatus.pour.splashAboveMlS.wide)) {
+  const share = () => {
+    into = Math.min(requested, room);
+    spill = requested - into; // the receiver was full: it runs down the outside
+    splash = 0;
+    if (!(into > 0 && rateMlS !== undefined && rateMlS > (isNarrow(to) ? apparatus.pour.splashAboveMlS.narrow : apparatus.pour.splashAboveMlS.wide))) return;
     splash = into * apparatus.pour.splashLossPct;
     // What runs over is lost too: only what is left after both can splash.
     splash = Math.min(splash, avail - requested);
   }
+  share();
+  if (clings && into + splash + spill >= avail - 1e-9) {
+    leaveFilm(from, (s) => (isSettled(s) ? Infinity : (from.settled[s] ?? 0))); // the vessel ends empty: a drop stays on the glass
+    avail = from.volumeMl;
+    requested = Math.min(ml, avail);
+    if (!(requested > 0)) return 0; // there was only a film's worth
+    share();
+  }
   const bench = splash + spill; // lost to the bench, not received by anyone
-  if (into + bench >= avail - 1e-9) recordUnrinsed(from); // the vessel ends empty: keep a drop's trace
-  flushUnrinsed(to, t); // traces in an unrinsed receiver join what you pour in
+  flushUnrinsed(to, t, from.tempC); // the film in an unrinsed receiver joins what you pour in
 
   if (bench > 0) loseFraction(from, bench / avail);
   if (into > 0) moveFraction(from, to, into >= avail - bench - 1e-9 ? 1 : into / (avail - bench), (s) => !isSettled(s), into, (s) => from.settled[s] ?? 0);
@@ -195,8 +207,8 @@ export interface Residue {
  */
 export function filter(from: Vessel, into: Vessel, t: number): Residue {
   warnHot(from, t);
-  if (from.volumeMl > 0) recordUnrinsed(from); // the flask ends empty: remember a drop's trace
-  flushUnrinsed(into, t);
+  leaveFilm(from, (s) => (isSettled(s) ? Infinity : (from.settled[s] ?? 0))); // the flask ends empty: a drop stays on the glass
+  flushUnrinsed(into, t, from.tempC);
   const residue: Residue = { species: {} };
   for (const [s, n] of Object.entries(from.species)) {
     if (isSolid(s) && n > 0) {
@@ -252,10 +264,10 @@ export function centrifuge(v: Vessel, t: number) {
  */
 export function decant(from: Vessel, into: Vessel, t: number): number {
   const liquid = from.volumeMl;
-  const v = Math.max(0, Math.min(liquid - sepData.decantLeavesMl, into.capacityMl - into.volumeMl));
+  const v = Math.max(0, Math.min(liquid - sepData.decantLeavesMl, into.capacityMl - into.volumeMl - filmMl(into)));
   if (!(v > 0)) return 0;
   warnHot(from, t);
-  flushUnrinsed(into, t);
+  flushUnrinsed(into, t, from.tempC);
   const keepSolids = !!from.centrifuged;
   // Naturally settled sediment stays behind too, even without centrifuging.
   const settledBehind = Object.entries(from.species).some(
@@ -335,7 +347,7 @@ export function drainLowerLayer(from: Vessel, into: Vessel, t: number): Layer | 
     return null;
   }
   const low = ls[0];
-  const room = into.capacityMl - into.volumeMl;
+  const room = into.capacityMl - into.volumeMl - filmMl(into);
   if (low.volumeMl > room + 1e-9) {
     note(from, t, `The lower layer is ${low.volumeMl.toFixed(1)} cm³ and the receiving vessel has room for ${room.toFixed(1)} cm³. The tap stays closed: use a larger or an emptier vessel.`, "warning", {
       type: "overflow",
@@ -344,7 +356,7 @@ export function drainLowerLayer(from: Vessel, into: Vessel, t: number): Layer | 
     });
     return null;
   }
-  flushUnrinsed(into, t);
+  flushUnrinsed(into, t, from.tempC);
   for (const [s, n] of Object.entries(low.species)) {
     from.species[s] = Math.max(0, (from.species[s] ?? 0) - n);
     into.species[s] = (into.species[s] ?? 0) + n;
@@ -352,7 +364,7 @@ export function drainLowerLayer(from: Vessel, into: Vessel, t: number): Layer | 
   if (low.aqueous) {
     for (const [id, drops] of Object.entries(from.indicatorDrops)) {
       into.indicatorDrops[id] = (into.indicatorDrops[id] ?? 0) + drops;
-      if (!into.indicators.includes(id)) into.indicators.push(id);
+      if (from.indicators.includes(id) && !into.indicators.includes(id)) into.indicators.push(id);
     }
     from.indicatorDrops = {};
     from.indicators = [];
@@ -378,7 +390,7 @@ export function drainLowerLayer(from: Vessel, into: Vessel, t: number): Layer | 
 export function distil(from: Vessel, into: Vessel, headC: number, t: number): { collectedMl: number; fractions: string[] } {
   const fractions: string[] = [];
   let collected = 0;
-  flushUnrinsed(into, t);
+  flushUnrinsed(into, t, into.tempC);
   const order = Object.entries(sepData.liquids)
     .filter(([s, d]) => (from.species[s] ?? 0) > 0 && d.bp <= headC)
     .sort((a, b) => a[1].bp - b[1].bp);

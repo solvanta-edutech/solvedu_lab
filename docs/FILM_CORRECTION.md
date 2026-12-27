@@ -46,3 +46,52 @@ The 0.05 cm³ is the engine's old figure and is not changed. No source for it is
 - **Not touched:** equations, constants, rates, temperatures of reaction, equilibria, decanting, layers, distilling, centrifuging.
 - **Experiments:** any in which glass is poured empty or filtered from. As scripted for the numerical check, none of the nine practicals does either.
 - **Mixtures and separations (3,738):** the filtrations.
+
+# After the correction
+
+Results model `2026.12-s2` (was `2026.12-s1`). A lab saved under the old model isn't carried on, because its numbers would mix the two.
+
+## Copper from nowhere, measured again on 40 cm³
+
+Nothing, for every row of the table above. 40 pours of acid to and fro end with 0.04000 mol from 0.04000, and 40 cm³ from 40 cm³.
+
+## What changes, and by how much
+
+| What you do | Before | Now |
+| --- | --- | --- |
+| Pour 40 cm³ out, all of it, into a vessel with room | 40 cm³ lands | 39.95 cm³ lands; 0.05 stays on the glass |
+| The same into a full or nearly full vessel | 40 cm³ less the room runs over | 0.05 cm³ less runs over |
+| The same fast, with splashing | the last of it splashes | 0.05 cm³ less splashes |
+| Pour it all away | 40 cm³ goes down | 39.95 cm³ goes down |
+| Filter 40 cm³ | 39 cm³ filtrate, 1 in the paper | 38.95 cm³ filtrate, 1 in the paper, 0.05 on the glass |
+| Put 10 cm³ into glass emptied without rinsing | 10 cm³, with the trace | 10.05 cm³, with the same trace |
+| Put a solid alone into such glass | the solid takes the trace | the trace stays on the glass until liquid goes in |
+| Fill such glass to the brim | it takes its full volume | 0.05 cm³ less fits |
+| Draw a vessel's last drop into a pipette | allowed | refused, with the reason |
+| Pour out in part; decant; run off a layer; distil; wash; centrifuge | | no change |
+
+A learner's own practical changes in these ways only if they empty glass without rinsing it, or filter. Then a volume or amount moves by at most one 0.05 cm³ film for each emptying.
+
+Every number that moved in the 3,738 comparisons is in `FILM_CHANGED_RESULTS.md`: the 42 filtrations.
+
+## Tests that expected the old figures
+
+Each was looked at by itself. None was removed or loosened to pass.
+
+| Test | What it held | Now |
+| --- | --- | --- |
+| `conservation`: pouring, 5 cases | 0.05 cm³ more ran over or landed | the corrected figures, and it checks the film as well |
+| `conservation`: 1,000 random transfers | it wiped the films off, because they were extra | the films are in the sum, and it still comes out even |
+| `conservation`, `separation`, `bridge`: filtering | 0.05 cm³ more filtrate or overflow | the corrected figures |
+| `bridge`: 3,000 random operations | allowed the film to appear from nowhere when it was taken up | allows nothing to appear |
+| `bridge-equivalence`: old lab against new | the old lab's sums, without the film | the same sums with it |
+| `consequences`: traces, and one shared scenario | 10 cm³ after adding 10 | 10.05 cm³ |
+| `materials`: "says what the engine counts twice" | that the double count is reported | replaced by `film.test.ts`: there is none |
+| `session`: the golden run | model `2026.12-s1` | only the label is new; every number is the same |
+
+The shared scenario (`contamination-after-filter` in `fixtures/scenarios/consequences.json`) is also read by the phone app's tests. The file is unchanged, and the web test states the corrected figures itself. **The web and the phone app now differ there**, until a correction of the phone app is approved.
+
+## Found on the way, and not changed
+
+- Glass that was poured empty (not filtered or rinsed) still lists its indicator, so what goes in next shows the indicator's full colour, though only a trace is there. The amounts are right; the colour is not. It was so before.
+- No source is recorded for the 0.05 cm³.

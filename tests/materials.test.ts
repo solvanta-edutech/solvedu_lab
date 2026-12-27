@@ -188,14 +188,6 @@ describe("conservation", () => {
     expect(s.materials.ledger.kept("vessel:flask")[WATER]).toBeCloseTo(salt / 2, 9); // and goes with the rest of the water
     sound(s);
   });
-  it("says what the engine counts twice: the film on glass poured empty", () => {
-    const s = lab();
-    s.bridge.addMeasured("beaker", item("hcl"), 20);
-    s.bridge.pour("beaker", "flask", 20);
-    const twice = s.materials.ledger.kept("surplus:film");
-    expect(-twice["H+"]).toBeCloseTo((contentsOf(item("hcl"), 20)["H+"] * 0.05) / 20, 12);
-    sound(s);
-  });
 });
 
 describe("equipment keeps what it holds", () => {
@@ -307,15 +299,18 @@ describe("equipment keeps what it holds", () => {
     s.bridge.filter("beaker", "flask");
     const [paper] = s.materials.papers;
     expect(paper).toMatchObject({ from: "beaker", where: "funnel" });
-    expect(s.materials.ledger.at(paper.id)["Cu(OH)2(s)"]).toBe(cu);
+    const film = s.materials.ledger.at("film:beaker")["Cu(OH)2(s)"];
+    expect(film).toBeGreaterThan(0);
+    const on = s.materials.ledger.at(paper.id)["Cu(OH)2(s)"];
+    expect(on + film).toBeCloseTo(cu, 15); // it was suspended, so a trace stays with the film on the glass
     expect(s.materials.volumeOf(paper.id)).toBeCloseTo(1, 1);
     s.bridge.add("beaker", item("water"));
     s.bridge.filter("beaker", "flask");
     expect(s.materials.papers.map((p) => p.where)).toEqual(["aside", "funnel"]);
-    expect(s.materials.ledger.at(paper.id)["Cu(OH)2(s)"]).toBe(cu);
+    expect(s.materials.ledger.at(paper.id)["Cu(OH)2(s)"]).toBe(on);
     s.materials.discard(paper.id, "waste");
     expect(s.materials.papers).toHaveLength(1);
-    expect(s.materials.ledger.at("drain:waste")["Cu(OH)2(s)"]).toBeCloseTo(cu, 12);
+    expect(s.materials.ledger.at("drain:waste")["Cu(OH)2(s)"]).toBeCloseTo(on, 12);
     sound(s);
   });
   it("a spill lies where it fell, and is wiped into the waste", () => {
@@ -527,7 +522,6 @@ describe("the nine practicals", () => {
       sound(s, name);
       const r = json(s.record());
       expect(differences(replay(r, data).snapshot(), r.end)).toEqual([]);
-      expect(s.materials.ledger.places("surplus"), "counted twice by the engine").toEqual([]);
     });
   const I = item;
   run("tit", (s, b, w, set) => { b.addMeasured("flask", I("hcl01"), set.pipettes[0].trueVolumeCm3); b.add("flask", I("phth")); for (let k = 0; k < 24; k++) { b.addMeasured("flask", I("naoh01"), 1, { quiet: true }); w(2); } for (let k = 0; k < 30; k++) { b.addMeasured("flask", I("naoh01"), 0.05, { quiet: true }); w(1); } w(30); });

@@ -419,8 +419,8 @@ describe("the faults that Stage B4 corrected in the engine, and what the bridge 
     const l = lab();
     put(l, "beaker", salt, 10);
     put(l, "tube0", item("water"), 18);
-    // 2 cm³ fit and 8 run over: that is all there was, so nothing is left to splash.
-    expect(l.bridge.pour("beaker", "tube0", 10, 5)).toEqual({ ok: true, value: { landedMl: 2, leftMl: 10 }, faults: [] });
+    // 2 cm³ fit and 7.95 run over: that is all there was but the film, so nothing is left to splash.
+    expect(l.bridge.pour("beaker", "tube0", 10, 5)).toEqual({ ok: true, value: { landedMl: 2, leftMl: 9.95 }, faults: [] });
     expect(l.reg.contents.beaker.species["Na+"]).toBeCloseTo(0, 12);
     expect(l.reg.contents.beaker.species["Na+"]).toBeGreaterThanOrEqual(0);
 
@@ -458,7 +458,7 @@ describe("the faults that Stage B4 corrected in the engine, and what the bridge 
     const l = lab();
     put(l, "beaker", salt, 100);
     expect(l.bridge.filter("beaker", "tube0")).toMatchObject({ ok: true, faults: [] });
-    expect(l.reg.contents.beaker.observations.slice(-1)[0]).toMatchObject({ type: "overflow", params: { lostMl: 79 } }); // 100 = 20 + 1 in the paper + 79
+    expect(l.reg.contents.beaker.observations.slice(-1)[0]).toMatchObject({ type: "overflow", params: { lostMl: 78.95 } }); // 100 = 20 + 1 in the paper + 0.05 on the glass + 78.95
     expect(l.reg.contents.beaker.volumeMl).toBe(0);
     expect(l.reg.contents.tube0.volumeMl).toBe(20);
     put(l, "beaker", salt, 100);
@@ -543,7 +543,7 @@ describe("every operation, on every vessel", () => {
         expect(did(b.pour(from, into, 2, 3))).toEqual({ landedMl: 2, leftMl: 2 });
         start();
         did(b.filter(from, into));
-        expect(l.reg.contents[into].volumeMl).toBeCloseTo(7, 9);
+        expect(l.reg.contents[into].volumeMl).toBeCloseTo(6.95, 9); // 1 in the paper, 0.05 on the glass
         start();
         expect(did(b.decant(from, into))).toBeCloseTo(8 - separation.sepData.decantLeavesMl, 9);
         start();
@@ -698,6 +698,7 @@ describe("3000 random operations", () => {
     const reagents = [salt, salt, item("water"), item("hexane"), item("mg"), item("phth")];
     const count = { ok: 0, refused: 0 };
     const amount = (v: Vessel, s: string) => (s === "volume" ? v.volumeMl : (v.species[s] ?? 0));
+    const film = (v: Vessel, s: string) => (s === "volume" ? (v.film?.ml ?? 0) : (v.unrinsed[s] ?? 0));
 
     for (let i = 0; i < 3000; i++) {
       l.clock.t = i;
@@ -759,19 +760,19 @@ describe("3000 random operations", () => {
         const a0 = was.get(from)!.copy;
         const receiver = two ? into : from;
         const c0 = was.get(receiver)!.copy;
-        const flushed = Object.keys(c0.unrinsed).length > 0 && Object.keys(reg.contents[receiver].unrinsed).length === 0;
         const poured = r.value as { landedMl: number; leftMl: number };
         for (const s of [...COUNTED, "volume"]) {
-          const total = (vs: Vessel[]) => vs.reduce((n, v) => n + amount(v, s), 0);
+          const total = (vs: Vessel[]) => vs.reduce((n, v) => n + amount(v, s) + film(v, s), 0); // the film is one more place, and nothing is in two
           const before = total([...was.values()].map((w) => w.copy));
           const after = total(ids.map((id) => reg.engineVessel(id)));
-          let expected = before + (flushed && s !== "volume" ? (c0.unrinsed[s] ?? 0) : 0);
+          let expected = before;
           if (op === "add") expected += s === "volume" ? what.dispense.volumeMl : (what.dispense.adds[s] ?? 0);
           if (op === "measure") expected += s === "volume" ? ml : ((what.dispense.adds[s] ?? 0) * ml) / what.dispense.volumeMl;
           if (op === "pour") expected -= (amount(a0, s) * (poured.leftMl - poured.landedMl)) / a0.volumeMl;
           if (op === "away") expected -= (amount(a0, s) * poured.leftMl) / (s === "volume" ? a0.volumeMl : Math.max(a0.volumeMl, 1e-9)); // the engine takes no share from a film thinner than this
           if (op === "filter") {
-            const lostMl = a0.volumeMl - (reg.contents[into].volumeMl - c0.volumeMl);
+            const clung = film(reg.engineVessel(from), "volume") - film(a0, "volume");
+            const lostMl = a0.volumeMl - clung - (reg.contents[into].volumeMl - c0.volumeMl - film(c0, "volume"));
             const spilt = reg.contents[from].observations.slice(a0.observations.length).reduce((n, o) => n + (o.type === "overflow" ? Number(o.params!.lostMl) : 0), 0);
             expect(lostMl - spilt, at).toBeLessThanOrEqual(separation.sepData.filterPaperRetainsMl + 0.006); // the note is rounded
             expected -= (amount(a0, s) * lostMl) / a0.volumeMl;

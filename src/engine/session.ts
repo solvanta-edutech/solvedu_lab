@@ -16,7 +16,7 @@ import { VesselRegistry, type NewVessel, type VesselId, type VesselType, type Ve
  * Changes whenever the same actions could give another result: a law, a constant, a rate or a reaction. The
  * golden run in tests/session.test.ts fails if results move and this does not.
  */
-export const MODEL_VERSION = "2026.12-s1"; // s1: no reaction without the water it happens in (water.ts)
+export const MODEL_VERSION = "2026.12-s2"; // s1: no reaction without the water it happens in (water.ts). s2: the film on emptied glass is taken out of what was poured, not added to it
 
 /** One tick of the simulation, seconds. */
 export const TICK_S = 0.05;

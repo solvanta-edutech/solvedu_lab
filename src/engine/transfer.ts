@@ -15,7 +15,7 @@ export interface TransferCheck {
 }
 
 export function roomIn(v: Vessel): number {
-  return Math.max(0, v.capacityMl - v.volumeMl);
+  return Math.max(0, v.capacityMl - v.volumeMl - (v.film?.ml ?? 0));
 }
 
 export function canAccept(v: Vessel, trueCm3: number, label = "vessel"): TransferCheck {

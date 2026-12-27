@@ -216,6 +216,7 @@ describe("contamination from an unrinsed vessel", () => {
     expect(v.volumeMl).toBe(0);
     expect(v.unrinsed["Na+"]).toBeCloseTo(0.04 * (0.05 / 40), 12); // 0.05 cm³ of 40 cm³
     expect(v.unrinsed["Cu(OH)2(s)"]).toBeCloseTo(0.02 * (0.05 / 40), 12);
+    expect(v.film).toEqual({ ml: 0.05, drops: {} });
     expect(hasNote(v, "not rinsed")).toBe(false); // only warns when they join new contents
   });
 
@@ -223,7 +224,7 @@ describe("contamination from an unrinsed vessel", () => {
     const v = dirtyFlask();
     filter(v, createVessel(250), 0);
     addVolume(v, item("water"), 10, data, 0);
-    expect(v.volumeMl).toBeCloseTo(10, 9);
+    expect(v.volumeMl).toBeCloseTo(10.05, 9); // with the film's own liquid
     expect(v.species["Na+"]).toBeCloseTo(0.04 * (0.05 / 40), 12);
     expect(v.species["SO4^2-"]).toBeCloseTo(0.02 * (0.05 / 40), 12);
     expect(v.species["Cu(OH)2(s)"]).toBeCloseTo(0.02 * (0.05 / 40), 12);
@@ -320,7 +321,18 @@ interface FixRun {
   expect: FixSide & { receiver?: FixSide };
 }
 
-const runs = (fixture as unknown as { runs: FixRun[] }).runs;
+/**
+ * The phone app reads the same file, and its own engine still counts the film twice (docs/FILM_CORRECTION.md). So
+ * the file keeps what the phone app gives, and what the corrected engine gives is said here. Both go when the phone
+ * app is corrected: that is a change to it, which needs approval of its own.
+ */
+const FILM_CORRECTED: Record<string, Partial<FixRun["expect"]>> = {
+  "contamination-after-filter": {
+    volumeMl: 10.05,
+    receiver: { species: { "Na+": (0.04 * 38.95) / 40, "SO4^2-": (0.02 * 38.95) / 40 }, volumeMl: 38.95, tempC: 25, unrinsed: {}, forms: {} },
+  },
+};
+const runs = (fixture as unknown as { runs: FixRun[] }).runs.map((r) => ({ ...r, expect: { ...r.expect, ...FILM_CORRECTED[r.id] } }));
 
 function run(r: FixRun) {
   const v = createVessel(r.setup.capacityMl ?? 250);
@@ -396,7 +408,7 @@ function compute(r: FixRun): FixSide & { receiver?: FixSide } {
 if (process.env.REGEN_FIXTURE) {
   writeFileSync(
     new URL("../fixtures/scenarios/consequences.json", import.meta.url),
-    `${JSON.stringify({ ...fixture, runs: runs.map((r) => ({ ...r, expect: { ...r.expect, ...compute(r) } })) }, null, 2)}\n`,
+    `${JSON.stringify({ ...fixture, runs: runs.filter((r) => !FILM_CORRECTED[r.id]).map((r) => ({ ...r, expect: { ...r.expect, ...compute(r) } })) }, null, 2)}\n`,
   );
 }
 

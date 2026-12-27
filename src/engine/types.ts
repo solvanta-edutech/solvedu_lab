@@ -219,11 +219,13 @@ export interface Vessel {
   /** A narrow mouth (test tube, conical flask) keeps gas in far longer than a wide one (beaker). Default wide. */
   neck?: "narrow" | "wide";
   /**
-   * Trace moles of the previous contents left clinging to the glass when the vessel was
-   * emptied without rinsing (one drop's worth, scaled by 0.05 mL / volume). They join the
-   * contents the next time anything goes in — contamination you can see in the readings.
+   * The film left clinging to the glass when the vessel was emptied without rinsing: moles of
+   * each substance in the last drop. It is taken out of what was poured (docs/FILM_CORRECTION.md),
+   * and joins the contents the next time liquid goes in — contamination you can see in the readings.
    */
   unrinsed: Record<Species, number>;
+  /** The liquid of that film, cm³, and the drops of indicator in it. Absent on dry glass. */
+  film?: { ml: number; drops: Record<string, number> };
 }
 
 export interface Readings {

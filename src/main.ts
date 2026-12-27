@@ -1369,7 +1369,7 @@ const add = async () => {
     const mass = hasInstrument("balance") ? portionMassG(item) : null;
     // Distilled water into an emptied, unrinsed vessel is a rinse: say so rather than warn.
     const v = vessels[into];
-    const rinse = item.id === "water" && !(v.volumeMl > 0) && Object.keys(v.unrinsed ?? {}).length > 0;
+    const rinse = item.id === "water" && onlyFilm(v);
     const { r, landedMl, spiltMl } = putIn(into, item, item.dispense.volumeMl, { ...(mass !== null ? { shown: `${set.balance.reading(mass)!.toFixed(2)} g on the balance` } : {}), rinse, dose: true });
     const ok = r.ok;
     sayNotAdded(into, r);
@@ -1793,6 +1793,11 @@ scene.onScoopDrop = (id, into) => {
   scene.onReagentDown(id); // refused, with a message
   return false;
 };
+/** Emptied and not rinsed: there is nothing in it but the film on the glass. */
+function onlyFilm(v: VesselView): boolean {
+  return !(v.volumeMl > 0) && Object.keys(v.unrinsed ?? {}).length > 0 && !Object.values(v.species).some((n) => n > 1e-9);
+}
+
 /* One tilt of a bottle is one action, however long it lasts: one undo step, one line in the log and
  * one note with the total. The liquid itself arrives a little at a time, through the engine. */
 let reagentPour: { item: Item; into: VesselId; ml: number; spilt: number; before: number; start: number; rinse: boolean; refused?: string } | null = null;
@@ -1804,12 +1809,12 @@ scene.onReagentPour = (id, into, ml) => {
     if (activeId !== into) return false;
     if (!mayTransfer({ route: "bottle", item, to: into }).ok) return false;
     snapshot();
-    const rinse = id === "water" && !(vessel().volumeMl > 0) && Object.keys(vessel().unrinsed ?? {}).length > 0;
+    const rinse = id === "water" && onlyFilm(vessel());
     p = reagentPour = { item, into, ml: 0, spilt: 0, before: vessel().volumeMl, start: vessel().observations.length, rinse };
   }
   const v = vessels[into];
   // What fits goes in; the rest runs over the brim. Both are counted.
-  const fits = Math.min(ml, Math.max(0, v.capacityMl - v.volumeMl - 1e-6));
+  const fits = fitting(v, ml);
   if (fits > 0) {
     const r = bridge.addMeasured(into, item, fits, p.ml > 0 ? { quiet: true } : { rinse: p.rinse });
     if (r.ok) p.ml += fits;

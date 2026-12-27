@@ -33,7 +33,6 @@ export const PLACES: readonly PlaceKind[] = [
   { kind: "spill", what: "spilt on the bench or the floor" },
   { kind: "air", what: "the air of the room", open: "The room's air is outside the experiment: it takes in gas and steam, and gives dissolved air." },
   { kind: "opening", what: "there before this record began", open: "What the vessels held when the record was started." },
-  { kind: "surplus", what: "counted twice by the engine", open: "Glass poured empty keeps a film of 0.05 cm³. The engine counts that film with the liquid that was poured, and again on the glass." },
   { kind: "unexplained", what: "made or lost by the engine, with nothing to account for it", open: "Nothing should ever be here. If something is, it is a fault in the engine." },
 ];
 
@@ -116,7 +115,8 @@ function gasOver(v: Pick<VesselView, "openGas" | "headGas">): Amounts {
   for (const part of [v.openGas, v.headGas]) for (const s in part) if (part[s]) out[s] = (out[s] ?? 0) + part[s];
   return out;
 }
-const film = (v: Pick<VesselView, "unrinsed">): Amounts => v.unrinsed ?? {};
+/** The film on unrinsed glass: its substances, its water, and any indicator. */
+const film = (v: Pick<VesselView, "unrinsed" | "film">): Amounts => inside({ volumeMl: v.film?.ml ?? 0, species: v.unrinsed ?? {}, indicatorDrops: v.film?.drops ?? {} });
 /** a + times × b. */
 function plus(a: Readonly<Amounts>, b: Readonly<Amounts>, times = 1): Amounts {
   const out = { ...a };
@@ -272,12 +272,14 @@ export class BenchMaterials implements BridgeWatcher {
         m.add(inside(a.before), `vessel:${a.id}`, about.to!, "from");
         m.add(own, `vessel:${a.id}`, about.to!);
         m.add(film(a.before), `film:${a.id}`, about.to!, "from");
+        m.add(this.ledger.kept(`film:${a.id}`), `film:${a.id}`, about.to!);
         m.add(gasOver(a.before), `headspace:${a.id}`, "air:room", "from");
         return this.ledger.post({ cause: "emptied and washed", kind: "act", moves: m.list });
       }
       case "forgetFilm": {
         const m = new Moves();
         m.add(film(a.before), `film:${a.id}`, about.to!, "from");
+        m.add(this.ledger.kept(`film:${a.id}`), `film:${a.id}`, about.to!);
         return this.ledger.post({ cause: "rinsed away", kind: "act", moves: m.list });
       }
       case "unseal": {
@@ -309,47 +311,54 @@ export class BenchMaterials implements BridgeWatcher {
     m.add(real, at, "unexplained:engine", "from");
   }
 
-  /**
-   * The film on unrinsed glass has joined what was put in. Its substances have no volume of their own in the engine, so an
-   * organic liquid among them seems to take the place of water: the ledger keeps that water. What the film made of the difference is returned.
-   */
-  private rinseIn(m: Moves, changes: Change[], id: VesselId, before: Pick<VesselView, "unrinsed">, after: Pick<VesselView, "unrinsed">): Amounts {
+  /** The film on unrinsed glass has joined what was put in, water that reactions made in it included. What it added is returned. */
+  private rinseIn(m: Moves, id: VesselId, before: VesselView, after: VesselView): Amounts {
     const joined = plus(film(before), film(after), -1);
     m.add(joined, `film:${id}`, `vessel:${id}`, "both");
-    const seems = waterIn(0, joined);
-    if (!seems) return joined;
-    changes.push({ at: `vessel:${id}`, by: "law.volume-rounding", takes: {}, makes: {}, own: { [WATER]: -seems } });
-    return { ...joined, [WATER]: seems };
+    if (Object.keys(joined).length) m.add(this.ledger.kept(`film:${id}`), `film:${id}`, `vessel:${id}`);
+    return joined;
+  }
+  /** A vessel has been emptied, and a film of what it held stays on the glass. What stayed is returned: it did not go with the rest. */
+  private filmLeft(m: Moves, id: VesselId, before: VesselView, after: VesselView): Amounts {
+    const stayed = plus(film(after), film(before), -1);
+    m.add(stayed, `vessel:${id}`, `film:${id}`, "both");
+    const [own, w] = [this.ledger.kept(`vessel:${id}`)[WATER] ?? 0, inside(before)[WATER] ?? 0];
+    if (own && stayed[WATER] && w > 0) m.add({ [WATER]: own * clip(stayed[WATER] / w) }, `vessel:${id}`, `film:${id}`);
+    return stayed;
+  }
+  /** The part of the water that reactions made which stayed in the film. */
+  private filmShare(before: VesselView, stayed: Amounts): number {
+    const w = inside(before)[WATER] ?? 0;
+    return w > 0 ? clip((stayed[WATER] ?? 0) / w) : 0;
   }
 
   private added(id: VesselId, before: VesselView, after: VesselView, { item, ml, from }: WatchDetail) {
     const m = new Moves();
-    const changes: Change[] = [];
-    const flushed = this.rinseIn(m, changes, id, before, after);
+    const flushed = this.rinseIn(m, id, before, after);
     const gained = plus(plus(inside(after), inside(before), -1), flushed, -1);
     const source = from ?? `stock:${item!.id}`;
     m.add(gained, source, `vessel:${id}`, from ? "both" : "to");
     if (from) this.takeFrom(from, ml ?? item!.dispense.volumeMl);
-    this.ledger.post({ cause: `${item!.id} added`, kind: "act", moves: m.list, changes });
+    this.ledger.post({ cause: `${item!.id} added`, kind: "act", moves: m.list });
   }
 
   private poured(op: string, a: { id: VesselId; before: VesselView; after: VesselView }, b: { id: VesselId; before: VesselView; after: VesselView }, about: WatchDetail) {
     const m = new Moves();
     const [from, into] = [`vessel:${a.id}`, `vessel:${b.id}`];
-    const changes: Change[] = [];
-    const flushed = this.rinseIn(m, changes, b.id, b.before, b.after);
+    const flushed = this.rinseIn(m, b.id, b.before, b.after);
     const landed = plus(plus(inside(b.after), inside(b.before), -1), flushed, -1);
     const had = inside(a.before);
-    const rest = plus(plus(had, inside(a.after), -1), landed, -1);
+    const stayed = this.filmLeft(m, a.id, a.before, a.after);
+    const rest = plus(plus(plus(had, inside(a.after), -1), landed, -1), stayed, -1);
     m.add(landed, from, into, "both");
-    m.add(plus(film(a.after), film(a.before), -1), "surplus:film", `film:${a.id}`, "to");
 
     let share: Amounts = {}; // of `rest`: what ran over or splashed
     let paper: PlaceId | null = null;
     if (op === "filter") {
       const through = b.after.volumeMl - b.before.volumeMl;
-      const left = a.before.volumeMl - through;
-      const over = Math.max(0, a.before.volumeMl - sepData.filterPaperRetainsMl) - through;
+      const clung = (a.after.film?.ml ?? 0) - (a.before.film?.ml ?? 0);
+      const left = a.before.volumeMl - clung - through;
+      const over = Math.max(0, a.before.volumeMl - clung - sepData.filterPaperRetainsMl) - through;
       if (over > 1e-9) for (const id in rest) if (!id.endsWith("(s)")) share[id] = rest[id] * (over / left);
       paper = this.newPaper(a.id);
       m.add(plus(rest, share, -1), from, paper, "from");
@@ -363,32 +372,32 @@ export class BenchMaterials implements BridgeWatcher {
     if (own) {
       const w = had[WATER] ?? 0;
       const f = (part: number | undefined, ml: number) => clip(w > 1e-9 ? (part ?? 0) / w : ml / a.before.volumeMl);
-      const goes = f(landed[WATER], b.after.volumeMl - b.before.volumeMl);
+      const goes = f(landed[WATER], b.after.volumeMl - b.before.volumeMl - (b.before.film?.ml ?? 0));
       const spilt = spill ? Math.min(1 - goes, f(share[WATER], 0)) : 0;
       m.add({ [WATER]: own * goes }, from, into);
       if (spill) m.add({ [WATER]: own * spilt }, from, spill);
-      const stays = 1 - goes - spilt;
+      const stays = 1 - goes - spilt - this.filmShare(a.before, stayed);
       if (paper) m.add({ [WATER]: own * stays }, from, paper);
       else if (!(a.after.volumeMl > 0) && stays > 0) m.add({ [WATER]: own * stays }, from, into);
     }
-    this.ledger.post({ cause: { pour: "poured", decant: "decanted", drainLower: "lower layer run off", distil: "distilled", filter: "filtered" }[op]!, kind: "act", moves: m.list, changes });
+    this.ledger.post({ cause: { pour: "poured", decant: "decanted", drainLower: "lower layer run off", distil: "distilled", filter: "filtered" }[op]!, kind: "act", moves: m.list });
   }
 
   private pouredAway(a: { id: VesselId; before: VesselView; after: VesselView }, { to, value }: WatchDetail) {
     const m = new Moves();
     const from = `vessel:${a.id}`;
     const had = inside(a.before);
-    const gone = plus(had, inside(a.after), -1);
+    const stayed = this.filmLeft(m, a.id, a.before, a.after);
+    const gone = plus(plus(had, inside(a.after), -1), stayed, -1);
     const { leftMl, landedMl } = value as Poured;
     const lost = clip((leftMl - landedMl) / a.before.volumeMl);
     const splashed = lost > 1e-12 ? scaled(had, lost) : {};
     m.add(plus(gone, splashed, -1), from, to!, "from");
-    m.add(plus(film(a.after), film(a.before), -1), "surplus:film", `film:${a.id}`, "to");
     const spill = lost > 1e-12 ? this.spillAt(to!.slice(6)) : null;
     if (spill) m.add(splashed, from, spill, "from");
     const own = this.ledger.kept(from)[WATER] ?? 0;
     if (own) {
-      const all = a.after.volumeMl > 0 ? clip(leftMl / a.before.volumeMl) : 1;
+      const all = a.after.volumeMl > 0 ? clip(leftMl / a.before.volumeMl) : 1 - this.filmShare(a.before, stayed);
       if (spill) m.add({ [WATER]: own * lost }, from, spill);
       m.add({ [WATER]: own * (all - lost) }, from, to!);
     }
@@ -401,7 +410,6 @@ export class BenchMaterials implements BridgeWatcher {
     const got = inside(value as Vessel);
     m.add(got, `vessel:${a.id}`, to!, "both");
     this.leftOver(m, plus(plus(had, inside(a.after), -1), got, -1), `vessel:${a.id}`, had);
-    m.add(plus(film(a.after), film(a.before), -1), "surplus:film", `film:${a.id}`, "to");
     const own = this.ledger.kept(`vessel:${a.id}`)[WATER] ?? 0;
     if (own) m.add({ [WATER]: own * (a.after.volumeMl > 0 ? clip((got[WATER] ?? 0) / (had[WATER] ?? 0)) : 1) }, `vessel:${a.id}`, to!);
     this.ledger.post({ cause: "drawn up", kind: "act", moves: m.list });
@@ -582,8 +590,7 @@ export class BenchMaterials implements BridgeWatcher {
     if (!r.ok) return r;
     const after = this.registry.contents[into];
     const m = new Moves();
-    const changes: Change[] = [];
-    const flushed = this.rinseIn(m, changes, into, before, after);
+    const flushed = this.rinseIn(m, into, before, after as VesselView);
     const landed = plus(plus(inside(after), inside(before), -1), flushed, -1);
     m.add(landed, place, `vessel:${into}`, "both");
     const f = r.value.landedMl / r.value.leftMl;
@@ -594,7 +601,7 @@ export class BenchMaterials implements BridgeWatcher {
       m.add({ [WATER]: own * (1 - f) }, place, spill);
     } else this.leftOver(m, plus(had, landed, -1), place, had);
     this.loads.delete(tool);
-    this.ledger.post({ cause: `${tool} run in`, kind: "act", moves: m.list, changes });
+    this.ledger.post({ cause: `${tool} run in`, kind: "act", moves: m.list });
     this.write("runIn", tool, into);
     return r;
   }

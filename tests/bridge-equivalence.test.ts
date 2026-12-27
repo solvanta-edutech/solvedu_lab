@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import itemsJson from "../src/data/items.json";
 import dataJson from "../src/data/reactions.json";
 import { ChemistryBridge, type FaultCode, type Outcome, type Poured } from "../src/engine/bridge";
-import { addItem, addVolume, createVessel, gasTest, note, seal, splintTest, step, unseal, type AddOptions } from "../src/engine/chemistry";
+import { addItem, addVolume, createVessel, filmMl, gasTest, note, seal, splintTest, step, unseal, type AddOptions } from "../src/engine/chemistry";
 import { judgeDisposal, tipOutSolids } from "../src/engine/disposal";
 import { instrumentSpecs } from "../src/engine/instruments";
 import { resetRoom, setRoom } from "../src/engine/room";
@@ -214,7 +214,7 @@ class Labs {
     let poured = 0;
     for (let i = 0; i < frames; i++) {
       const v = this.old.of(id);
-      const fits = Math.min(mlEach, Math.max(0, v.capacityMl - v.volumeMl - 1e-6));
+      const fits = Math.min(mlEach, Math.max(0, v.capacityMl - v.volumeMl - filmMl(v) - 1e-6));
       expect(Math.min(mlEach, Math.max(0, this.bridge.roomMl(id) - 1e-6))).toBe(fits);
       const opts = poured > 0 ? { quiet: true } : { rinse };
       if (fits > 0) {
@@ -239,7 +239,7 @@ class Labs {
     const landedMl = transfer(a, this.old.of(into), ml, this.t, rate);
     const r = this.bridge.pour(from, into, ml, rate);
     if (!r.ok) expect([r.code, before > 0, landedMl]).toEqual(["empty", false, 0]);
-    this.both<Poured>(`pouring ${ml} from ${from} into ${into} at ${rate}`, { landedMl, leftMl: Math.max(0, before - a.volumeMl) }, r, (x) => x);
+    this.both<Poured>(`pouring ${ml} from ${from} into ${into} at ${rate}`, { landedMl, leftMl: Math.max(0, before - a.volumeMl - filmMl(a)) }, r, (x) => x);
   }
   /** A glass tilted in the hand over another, a sink or the waste container (onVesselPour, onTipOut and its end). */
   handPour(from: BuiltInVesselId, to: BuiltInVesselId | "sink" | "waste", rate: number, frames: number) {
@@ -259,7 +259,7 @@ class Labs {
       const v = this.old.of(from);
       const before = v.volumeMl;
       transfer(v, drain ? Object.assign(this.old.drain, createVessel(1e6)) : this.old.of(to), rate * FRAME, this.t, rate);
-      const out = Math.max(0, before - v.volumeMl);
+      const out = Math.max(0, before - v.volumeMl - filmMl(v));
       v.observations.splice(fromStart, v.observations.length - fromStart, ...collapse(v.observations.slice(fromStart)));
       const r = drain ? this.bridge.pourAway(from, rate * FRAME, rate) : this.bridge.pour(from, to, rate * FRAME, rate);
       this.bridge.tidyNotes(from, fromStart, collapse);
@@ -281,7 +281,10 @@ class Labs {
       expect(this.bridge.tipOutSolids(from)).toMatchObject({ ok: true, value: any });
     }
     const traces = Object.values(v.unrinsed ?? {}).reduce((x, y) => x + y, 0);
-    if (!(v.volumeMl > 0.05) && traces < 1e-6) v.unrinsed = {};
+    if (!(v.volumeMl > 0.05) && traces < 1e-6) {
+      v.unrinsed = {};
+      delete v.film;
+    }
     this.bridge.forgetFilm(from);
     this.compare(`emptying ${from} into the ${to}`);
   }

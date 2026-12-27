@@ -70,9 +70,10 @@ function stoppered(a: TransferAttempt, lab: LabFacts): Refused | null {
 }
 
 /** How much of a measured volume goes in, cm³. What does not fit runs over. A volume that fits is left exactly as it is. */
-export function fitting(v: Pick<VesselView, "capacityMl" | "volumeMl">, ml: number): number {
-  if (v.volumeMl + ml <= v.capacityMl) return ml; // as the engine asks it
-  return Math.max(0, v.capacityMl - v.volumeMl - 1e-6);
+export function fitting(v: Pick<VesselView, "capacityMl" | "volumeMl" | "film">, ml: number): number {
+  const film = v.film?.ml ?? 0; // the film on unrinsed glass takes up room too
+  if (v.volumeMl + ml + film <= v.capacityMl) return ml; // as the engine asks it
+  return Math.max(0, v.capacityMl - v.volumeMl - film - 1e-6);
 }
 
 export function checkTransfer(a: TransferAttempt, lab: LabFacts): Permission {

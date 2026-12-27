@@ -60,7 +60,7 @@ describe("filtration", () => {
     expect(res.species["Cu(OH)2(s)"]).toBeGreaterThan(0);
     expect(flask.species["Cu(OH)2(s)"] ?? 0).toBe(0);
     expect(readings(flask, data).solids.precipitate).toBe(0);
-    expect(flask.volumeMl).toBeCloseTo(40 - sepData.filterPaperRetainsMl, 6);
+    expect(flask.volumeMl).toBeCloseTo(40 - sepData.filterPaperRetainsMl - 0.05, 6); // and a film stays on the glass
     expect(v.volumeMl).toBe(0);
   });
 });
