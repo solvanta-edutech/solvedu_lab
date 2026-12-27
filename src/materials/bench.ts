@@ -608,11 +608,17 @@ export class BenchMaterials implements BridgeWatcher {
     this.write("launch", tool);
     return id;
   }
+  /** Straight from a bottle, by a piece that nobody has picked up. */
+  send(item: Item, ml: number): PlaceId {
+    const id = this.newFlight(item, ml, `stock:${item.id}`);
+    this.write("send", item, ml);
+    return id;
+  }
   private newFlight(item: Item, ml: number, from: PlaceId, post = true): PlaceId {
     const id = `stream:${++this.counts.flight}`;
     this.flights.set(id, { item, ml, from });
     const m = new Moves();
-    m.add(contentsOf(item, ml), from, id, "both");
+    m.add(contentsOf(item, ml), from, id, from.startsWith("stock:") ? "to" : "both");
     if (post) this.ledger.post({ cause: "let go", kind: "act", moves: m.list });
     return id;
   }
@@ -940,7 +946,7 @@ export class BenchMaterials implements BridgeWatcher {
 
 type Equipment = Pick<MaterialsState, "loads" | "flights" | "papers" | "spills"> & { burette: { itemId: string | null; scale: number } };
 export type MaterialsPoint = Equipment & { mark: number };
-const AGAIN = new Set(["fill", "draw", "runIn", "launch", "turnBack", "read", "loseFlight", "discard", "buretteRan", "buretteBack", "spill", "wipe", "put", "breakGlass", "replaceBroken"]);
+const AGAIN = new Set(["fill", "draw", "runIn", "launch", "send", "turnBack", "read", "loseFlight", "discard", "buretteRan", "buretteBack", "spill", "wipe", "put", "breakGlass", "replaceBroken"]);
 
 const split = (p: PlaceId): [string, string] => [p.slice(0, p.indexOf(":")), p.slice(p.indexOf(":") + 1)];
 /** Where a tool's load is, in the ledger. */

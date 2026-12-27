@@ -61,15 +61,19 @@ def t02_titration_tools(L):
 
 def t03_heat_room_and_waiting(L):
     L.kit("beaker250", "hotplate")
-    L.fill(50)  # written straight into the vessel by the test, past the bridge: the replay must notice
-    check(L.js("__edu.replayDifferences().length") > 0, "a change behind the bridge went unnoticed")
+    L.js("()=>{const w=[...__lab.itemInfo.values()].find(x=>x.id==='water');__edu.bridge.addMeasured('beaker',w,50)}")
     L.js("()=>document.getElementById('reset').click()")
     L.js("()=>{__edu.setLabPlace('nairobi');const w=[...__lab.itemInfo.values()].find(x=>x.id==='water');__edu.bridge.addMeasured('beaker',w,60)}")
     L.js("""()=>{document.querySelector('.place-row [data-place=hotplate]').click();const s=document.getElementById('hp-level');s.value='high';s.dispatchEvent(new Event('change',{bubbles:true}))}""")
     ok = L.poll(lambda: L.js("__edu.vessels.beaker.tempC") > 27, 60)
     c = L.js("__edu.vessels.beaker.tempC")
     need(ok, f"it was not heated: {c}")
-    return f"washed, moved to Nairobi, heated to {c:.1f} °C: {same(L, 'heating')} entries"
+    n = same(L, 'heating')
+    # Last, because the ledger does not forget it: water from nowhere is still from nowhere after the beaker is washed.
+    L.fill(50)  # written straight into the vessel by the test, past the bridge: the replay must notice
+    check(L.js("__edu.replayDifferences().length") > 0, "a change behind the bridge went unnoticed")
+    check(not L.js("__edu.audit().ok"), "the ledger did not notice water from nowhere")
+    return f"washed, moved to Nairobi, heated to {c:.1f} °C: {n} entries"
 
 
 def t04_seed_and_log(L):

@@ -220,6 +220,18 @@ describe("equipment keeps what it holds", () => {
     expect(s.materials.volumeOf(s.materials.spills[0].id)).toBeCloseTo(24.93 - room, 6);
     sound(s);
   });
+  it("a measured volume sent straight from a bottle, and one that is washed away before it lands", () => {
+    const s = lab();
+    const [a, b] = [s.materials.send(item("hcl"), 10), s.materials.send(item("hcl"), 5)];
+    sound(s, "on their way");
+    s.bridge.addMeasured("beaker", item("hcl"), 10, { from: a });
+    s.materials.loseFlight(b);
+    s.materials.loseFlight(b);
+    expect(s.materials.ledger.places("stream")).toEqual([]);
+    sound(s);
+    const r = json(s.record());
+    expect(differences(replay(r, data).snapshot(), r.end)).toEqual([]);
+  });
   it("a pipette filled from a vessel takes the mixture out of it", () => {
     const s = lab();
     s.bridge.addMeasured("volflask", item("water"), 100);

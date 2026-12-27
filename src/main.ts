@@ -1509,7 +1509,7 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
   if (!may(activeId)) return false;
   snapshot();
   if (tool && !materials.load(tool)) materials.fill(tool, item, { ml: trueCm3, recorded: shown ?? "" }); // by the panel: filled and run in at once
-  const flight = materials.launch(tool);
+  const flight = tool ? materials.launch(tool) : materials.send(item, trueCm3);
   renderToolContents();
   const into = activeId;
   const target = vessels[into];
@@ -1525,7 +1525,7 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
     }
     const { r, landedMl, spiltMl } = putIn(into, item, trueCm3, { shown, from: flight });
     const ok = r.ok;
-    if (!ok) materials.turnBack(flight, tool);
+    if (!ok) tool ? materials.turnBack(flight, tool) : materials.loseFlight(flight);
     sayNotAdded(into, r);
     recorder.log(t, ok ? "transfer" : "warning", {
       item: item.id,
