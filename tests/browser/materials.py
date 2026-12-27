@@ -313,8 +313,39 @@ def m11_undo_of_clothing_heaters_and_places(L):
     return f"{len(was) - 1} changes, each undone by itself"
 
 
+def m12_an_indicator_colours_by_how_much_there_is(L):
+    """Pink alkali poured into the flask; new alkali in the same beaker is not pink. Undo and carrying on keep it so."""
+    seen = """() => { const l = __lab, c = l.liquid.material.color, r = document.body.innerText; return { rgb: [c.r, c.g, c.b],
+        drops: ['beaker', 'flask'].map((id) => (__edu.vessels[id].indicatorDrops.phenolphthalein ?? 0) + (__edu.vessels[id].film?.drops?.phenolphthalein ?? 0)), ml: __edu.vessels.beaker.volumeMl }; }"""
+    def look():
+        L.settle(); time.sleep(3)  # the colour on the screen fades over
+        return L.js(seen)
+    red = lambda s: s["rgb"][0] - s["rgb"][1]  # how far from grey towards pink
+    L.ppe(); L.kit("beaker250", "conical")
+    L.pour("naoh", "enter"); L.pour("phth", "enter"); L.put_down()
+    pink = look(); check(red(pink) > 0.3 and pink["drops"][0] == 3, f"the first is not pink: {pink}")
+    L.js("() => { const s = __edu.session, p = __edu.bridge.pour('beaker', 'flask', 1000); if (!p.ok) throw new Error(p.message); }")
+    check(abs(sum(L.js(seen)["drops"]) - 3) < 1e-9, "drops were lost in the pour")
+    L.pour("naoh", "enter"); L.put_down()
+    new = look()
+    check(new["ml"] > 1 and red(new) < 0.05, f"new alkali in used glass is coloured {new}")
+    check(0 < new["drops"][0] < 0.02 and abs(sum(new["drops"]) - 3) < 1e-9, f"drops {new['drops']}")
+    L.js("() => document.getElementById('undo').click()"); L.settle()
+    check(L.js(seen)["ml"] == 0 and abs(sum(L.js(seen)["drops"]) - 3) < 1e-9, "undo did not leave the film")
+    L.pour("naoh", "enter"); L.put_down(); before = look()
+    L.js("() => window.dispatchEvent(new Event('pagehide'))")
+    L.p.reload(wait_until="load"); again(L)
+    with L.p.expect_navigation(wait_until="load"):
+        L.p.click("#hud-card >> text=It is mine: carry on")
+    again(L)
+    after = look()
+    check(after["drops"] == before["drops"] and abs(red(after) - red(before)) < 0.01, f"carried on: {before} became {after}")
+    check(L.js("() => __edu.replayDifferences()") == [], "it plays back otherwise")
+    return f"pink {red(pink):.2f}, then {red(new):.3f} from {new['drops'][0]:.4f} of a drop"
+
+
 TESTS = [m01_cylinder_keeps_its_contents, m02_undo_fills_and_empties, m03_pipette_from_the_volumetric_flask, m04_emptied_into_the_waste_and_the_sink, m05_filter_paper_stays,
-         m06_a_spill_stays_until_it_is_wiped, m07_burette, m08_a_dropped_beaker_and_reset, m09_carry_on_after_closing, m10_two_learners_one_computer, m11_undo_of_clothing_heaters_and_places]
+         m06_a_spill_stays_until_it_is_wiped, m07_burette, m08_a_dropped_beaker_and_reset, m09_carry_on_after_closing, m10_two_learners_one_computer, m11_undo_of_clothing_heaters_and_places, m12_an_indicator_colours_by_how_much_there_is]
 
 
 def main():

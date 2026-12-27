@@ -96,7 +96,6 @@ function moveFraction(from: Vessel, to: Vessel, f: number, pick: (s: string) => 
     const m = drops * f;
     from.indicatorDrops[id] = drops - m;
     to.indicatorDrops[id] = (to.indicatorDrops[id] ?? 0) + m;
-    if (from.indicators.includes(id) && !to.indicators.includes(id)) to.indicators.push(id); // a trace from a film is not seen
   }
   const before = to.volumeMl;
   to.volumeMl += volumeMl;
@@ -224,7 +223,6 @@ export function filter(from: Vessel, into: Vessel, t: number): Residue {
   for (const s of Object.keys(from.species)) from.species[s] = 0;
   from.forms = {}; // the solids left with the paper: no particle forms remain in the flask
   from.volumeMl = 0;
-  from.indicators = [];
   from.indicatorDrops = {};
   from.centrifuged = false;
   from.settled = {}; // nothing left in the vessel to settle
@@ -364,10 +362,8 @@ export function drainLowerLayer(from: Vessel, into: Vessel, t: number): Layer | 
   if (low.aqueous) {
     for (const [id, drops] of Object.entries(from.indicatorDrops)) {
       into.indicatorDrops[id] = (into.indicatorDrops[id] ?? 0) + drops;
-      if (from.indicators.includes(id) && !into.indicators.includes(id)) into.indicators.push(id);
     }
     from.indicatorDrops = {};
-    from.indicators = [];
   }
   const before = into.volumeMl;
   into.volumeMl += low.volumeMl;

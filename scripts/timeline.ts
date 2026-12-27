@@ -84,7 +84,7 @@ function makeVessel(s: FixRun["setup"]): Vessel {
   v.volumeMl = s.volumeMl ?? 0;
   v.tempC = s.tempC ?? 25;
   for (const [sp, n] of Object.entries(s.species ?? {})) v.species[sp] = n;
-  if (s.indicators) v.indicators.push(...s.indicators);
+  for (const i of s.indicators ?? []) v.indicatorDrops[i] = 3; // a usual dose
   for (const [sp, by] of Object.entries(s.forms ?? {})) (v.forms ??= {})[sp] = { ...by };
   v.sealed = s.sealed ?? false;
   return v;

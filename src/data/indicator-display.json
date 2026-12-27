@@ -1,0 +1,8 @@
+{
+  "status": "assumption",
+  "note": "How strongly a dissolved indicator colours the liquid on the screen. The colour is taken to be in proportion to how much indicator there is in a volume, as Beer's law has it, up to the strength at which the lab shows its full colour. The two figures are choices for the display. They are not measured, no source is recorded for them, and they are the same for every indicator, though real dyes differ.",
+  "fullDropsPerDm3": 10,
+  "fullWhy": "One drop in 100 cm3. Every titration the lab guides uses more than this, so its colours are the ones it always had.",
+  "namedDropsPerDm3": 1,
+  "namedWhy": "Below a tenth of the full strength the tint is still drawn, but the liquid is not called by the indicator's colour."
+}

@@ -4,6 +4,7 @@
  *
  * Sources and display choices are in src/data/instruments.json ("meters").
  */
+import { indicatorsSeen } from "./indicators";
 import specJson from "../data/instruments.json";
 import { readings } from "./chemistry";
 import { roundTo, seededRandom } from "./instruments";
@@ -144,7 +145,7 @@ export function absorbance(v: Vessel, data: ReactionData, nm: number): { A: numb
   const turb = v.species[spec.turbidity.species] ?? 0;
   A += spec.turbidity.perMolPerL * (turb / L) * spec.pathCm;
   // Indicators are coloured too, but have no sourced ε yet: say so rather than read 0.
-  if (v.indicators.length && !/colourless/i.test(readings(v, data).colourLabel)) {
+  if (indicatorsSeen(v).length && !/colourless/i.test(readings(v, data).colourLabel)) {
     return { A: null, reason: "Indicator colour: no ε data" };
   }
   return { A };

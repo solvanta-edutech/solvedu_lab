@@ -161,7 +161,6 @@ export interface Vessel {
   volumeMl: number;
   tempC: number;
   species: Record<Species, number>; // moles
-  indicators: string[];
   gasRate: Record<Species, number>; // mol/s produced in the last step
   lastGasAt: Record<Species, number>; // time a gas was last produced
   activeSince: Record<string, number>; // reaction id -> time it last started (for observation messages)
@@ -183,7 +182,7 @@ export interface Vessel {
    */
   forms?: Record<Species, Partial<Record<ParticleForm, number>>>;
   observations: Observation[];
-  /** Indicator drops added, per indicator id (one drop = 0.05 mL). */
+  /** Drops of each indicator in the liquid (one drop = 0.05 mL): the only record that it is there. Its colour is worked out (indicators.ts). */
   indicatorDrops: Record<string, number>;
   /** pH from the equilibrium solver when a weak acid/base system is present. */
   eqPH?: number;

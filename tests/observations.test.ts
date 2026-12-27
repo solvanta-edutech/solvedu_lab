@@ -38,7 +38,7 @@ function atPH(p: number, indicators?: string[]) {
   v.volumeMl = 50;
   if (p < 7) v.species["H+"] = Math.pow(10, -p) * 0.05;
   else if (p > 7) v.species["OH-"] = Math.pow(10, p - 14) * 0.05;
-  if (indicators) v.indicators.push(...indicators);
+  for (const i of indicators ?? []) v.indicatorDrops[i] = 3; // a usual dose
   return v;
 }
 
@@ -244,7 +244,7 @@ function run(r: FixRun) {
   v.volumeMl = r.setup.volumeMl ?? 0;
   v.tempC = r.setup.tempC ?? 25;
   for (const [s, n] of Object.entries(r.setup.species ?? {})) v.species[s] = n;
-  if (r.setup.indicators) v.indicators.push(...r.setup.indicators);
+  for (const i of r.setup.indicators ?? []) v.indicatorDrops[i] = 3; // a usual dose
   v.stirred = r.setup.stirred ?? false;
   fastForward(v, data, r.ticks * 0.05, 0);
   if (r.decant) decant(v, createVessel(250), 0);

@@ -339,7 +339,7 @@ function run(r: FixRun) {
   v.volumeMl = r.setup.volumeMl ?? 0;
   v.tempC = r.setup.tempC ?? 25;
   for (const [s, n] of Object.entries(r.setup.species ?? {})) v.species[s] = n;
-  if (r.setup.indicators) v.indicators.push(...r.setup.indicators);
+  for (const i of r.setup.indicators ?? []) v.indicatorDrops[i] = 3; // a usual dose
   for (const [s, by] of Object.entries(r.setup.forms ?? {})) (v.forms ??= {})[s] = { ...by };
   v.sealed = r.setup.sealed ?? false;
   let recv: Vessel | null = null;

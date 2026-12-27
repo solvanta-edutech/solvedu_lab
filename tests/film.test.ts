@@ -198,9 +198,6 @@ describe("what takes the film up", () => {
     expect(drops()).toBeCloseTo(had, 12);
     fill("beaker", 20, "water");
     expect(drops()).toBeCloseTo(had, 12);
-    s.bridge.filter("flask", "tube0"); // filtering clears the list of indicators that can be seen
-    fill("flask", 5, "water");
-    expect(v("flask").indicators).toEqual([]);
     agree();
   });
   it("a vessel with a film has that much less room, so it never holds more than it can", () => {

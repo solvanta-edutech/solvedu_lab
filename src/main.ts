@@ -1,3 +1,4 @@
+import { indicatorsSeen } from "./engine/indicators";
 import "./style.css";
 import "./lab-shell.css";
 import itemsJson from "./data/items.json";
@@ -767,11 +768,11 @@ function tickTask() {
   const f = task.flags;
   if (r.bubbleRate > 0) f.bubbles = true;
   if (/pink/.test(r.colourLabel)) f.pink = true;
-  if (f.pink && vessel().indicators.includes("phenolphthalein") && r.hasLiquid && /^colourless/.test(r.colourLabel)) f.neutral = true;
+  if (f.pink && indicatorsSeen(vessel()).includes("phenolphthalein") && r.hasLiquid && /^colourless/.test(r.colourLabel)) f.neutral = true;
   if (r.tempC >= 27) f.warm = true;
   if (r.solids.precipitate > 1e-5) f.precip = true;
   if (r.solids.cu > 1e-4) f.copper = true;
-  if (vessel().indicators.includes("methyl-orange") && r.hasLiquid && /^(orange|red)/.test(r.colourLabel)) f.moEnd = true;
+  if (indicatorsSeen(vessel()).includes("methyl-orange") && r.hasLiquid && /^(orange|red)/.test(r.colourLabel)) f.moEnd = true;
   if (task.id === "tit" && titrationExperiment) f.titrationComplete = titrationExperiment.complete;
   // Titrations happen in the conical flask, whichever vessel is active.
   const fl = vessels.flask;
@@ -780,8 +781,8 @@ function tickTask() {
   const mn = fl.species["MnO4-"] ?? 0;
   if (rf.tempC >= 60 && ox > 1e-6) f.hot = true;
   if (f.hot && mn > 5e-8 && ox < 2e-6 && rf.hasLiquid) f.mnEnd = true;
-  if (fl.indicators.includes("phenolphthalein") && /pink/.test(rf.colourLabel)) f.fPink = true;
-  if (f.fPink && fl.indicators.includes("phenolphthalein") && rf.hasLiquid && /^colourless/.test(rf.colourLabel)) f.fNeutral = true;
+  if (indicatorsSeen(fl).includes("phenolphthalein") && /pink/.test(rf.colourLabel)) f.fPink = true;
+  if (f.fPink && indicatorsSeen(fl).includes("phenolphthalein") && rf.hasLiquid && /^colourless/.test(rf.colourLabel)) f.fNeutral = true;
   renderTask();
 }
 
@@ -3799,7 +3800,7 @@ function loop(now: number) {
   const rf = activeId === "flask" ? r : readings(vessels.flask, data);
   document.body.classList.toggle("holding", scene.holdingVessel);
   // Sodium's trails take the colour the beaker's indicator turns in alkali (pink, violet…).
-  const ind = vessels.beaker.indicators?.[0];
+  const ind = indicatorsSeen(vessels.beaker)[0];
   const ranges = ind ? (data.indicators as Record<string, { color: string }[]>)[ind] : undefined;
   scene.naTrailColor = ranges?.length ? ranges[ranges.length - 1].color : null;
   livePlace();
