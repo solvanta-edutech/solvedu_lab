@@ -52,7 +52,10 @@ class Rules(H.Hands):
 
 def filled_to_20(L):
     """At least 20 cm³ in the cylinder. It rises by more than 1 cm³ between looks, so the reading may never be 20 itself."""
-    return L.poll(lambda: (L.js("()=>__edu.materials.load('cyl50')?.ml ?? 0")) >= 20, 20, 0.05)
+    def shown():
+        m = re.search(r"cylinder: ([\d.]+) cm³", L.hand())
+        return float(m[1]) if m else 0
+    return L.poll(lambda: shown() >= 20, 20, 0.05)
 
 
 def t01_glass_with_no_goggles(L):
