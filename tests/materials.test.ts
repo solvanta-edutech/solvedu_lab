@@ -505,3 +505,26 @@ it("undo of a step puts back what it moved, and leaves another vessel's own time
   expect(s.materials.spills).toEqual([]);
   sound(s);
 });
+
+describe("the nine practicals", () => {
+  /** Each at the engine, as docs/STAGE2_MATERIALS.md says: what is put in, how long it stands, what is heated and tested. */
+  const run = (name: string, work: (s: LabSession, b: LabSession["bridge"], wait: (n: number) => void, set: LabSession["instruments"]) => void) =>
+    it(`${name}: every atom is accounted for, all the way through, and it plays back the same`, () => {
+      const s = lab(2026);
+      work(s, s.bridge, (n) => (wait(s, n), sound(s, `${name} at ${s.clock.t.toFixed(0)} s`)), s.instruments);
+      sound(s, name);
+      const r = json(s.record());
+      expect(differences(replay(r, data).snapshot(), r.end)).toEqual([]);
+      expect(s.materials.ledger.places("surplus"), "counted twice by the engine").toEqual([]);
+    });
+  const I = item;
+  run("tit", (s, b, w, set) => { b.addMeasured("flask", I("hcl01"), set.pipettes[0].trueVolumeCm3); b.add("flask", I("phth")); for (let k = 0; k < 24; k++) { b.addMeasured("flask", I("naoh01"), 1, { quiet: true }); w(2); } for (let k = 0; k < 30; k++) { b.addMeasured("flask", I("naoh01"), 0.05, { quiet: true }); w(1); } w(30); });
+  run("hotox", (s, b, w, set) => { b.addMeasured("flask", I("oxa"), set.pipettes[0].trueVolumeCm3); b.addMeasured("flask", I("h2so4b"), 10); b.setHeat("flask", "hotplate", 100); w(80); b.setHeat("flask", "hotplate", 40); for (let k = 0; k < 26; k++) { b.addMeasured("flask", I("kmno4"), 1, { quiet: true }); w(8); } });
+  run("std", (s, b, w) => { b.add("volflask", { ...I("oxs"), dispense: { volumeMl: 0, adds: { "H2C2O4·2H2O(s)": 0.025 } } }); for (let k = 0; k < 25; k++) { b.addMeasured("volflask", I("water"), 10, { quiet: true }); w(1); } w(20); b.pour("volflask", "flask", 25); w(5); });
+  run("carb", (s, b, w) => { b.add("beaker", I("na2co3")); b.add("beaker", I("water")); b.add("beaker", I("phth")); w(5); for (let k = 0; k < 6; k++) { b.add("beaker", I("hcl01")); w(5); if (k === 2) b.add("beaker", I("mo")); } w(10); });
+  run("h2", (s, b, w) => { b.add("beaker", I("hcl")); b.add("beaker", I("mg")); w(20); b.splint("beaker", "lit", 0); b.gasTest("beaker", "splint"); w(40); });
+  run("co2", (s, b, w) => { b.add("beaker", I("hcl")); b.add("beaker", I("caco3")); w(30); b.gasTest("beaker", "limewater"); w(60); });
+  run("neut", (s, b, w) => { b.add("beaker", I("naoh")); b.add("beaker", I("phth")); w(5); for (let k = 0; k < 3; k++) { b.add("beaker", I("hcl")); w(5); } });
+  run("ppt", (s, b, w) => { b.add("beaker", I("cuso4")); b.add("beaker", I("naoh")); w(120); });
+  run("disp", (s, b, w) => { b.add("beaker", I("cuso4")); b.add("beaker", I("mg")); w(120); });
+});

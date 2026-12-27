@@ -283,6 +283,15 @@ Stage 6 of the features taken from the reference recording.
 - **Sodium goes where it is put (Stage 1).** A narrow neck, less than 50 cm³ of water, or water poured onto dry sodium is a warning and a safety slip, and the reaction follows. The 50 cm³ has no source yet. In a liquid that holds no water it stays sodium, and the lab says that no result is modelled.
 - The stoichiometry property test now lets a reaction use up water as well as make it (sodium does), as long as the difference is whole H₂O units. The web and Flutter tests that list the stockroom bottles now run to CHEM-0042.
 
+## Stage 2: where all the material is
+
+Everything in the lab is somewhere, down to the atom, and the lab knows where. See `docs/STAGE2_MATERIALS.md`.
+
+- **Instruments keep what they hold.** A measuring cylinder or pipette that is put down stays full and can be picked up again. Tap the sink or the waste container to empty it.
+- **A pipette filled from the volumetric flask takes the solution out of it** when it is filled, and not when it is run in.
+- **Filter papers stay**, with their residue, until they are thrown away. **Spills stay** where they fell until they are tapped and wiped up.
+- **Undo** covers all of it. **The lab is kept in this browser**, and the next visit offers to carry on.
+
 ## v0.25: hot, cold and dropped glass
 
 Stage 5 of the features taken from the reference recording. It is all in the bench layer (`main.ts` and the scene), so the engine and the fixtures it shares with the Flutter app are unchanged.
