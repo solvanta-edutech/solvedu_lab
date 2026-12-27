@@ -2,6 +2,7 @@
 // Pure TypeScript, no rendering: the 3D scene only reads its results.
 // Laws are written once as data (reactions.json) and applied to whatever is in the vessel.
 
+import { indicatorsSeen, indicatorStrength } from "./indicators";
 import { headspaceMix, headspaceMixAt, openGasStep, releaseToOpen } from "./headspace";
 import type { EventMeta, Item, Observation, ParticleForm, Reaction, ReactionData, Readings, Species, Vessel } from "./types";
 import { classifyPair } from "./rules";
@@ -25,7 +26,6 @@ export function createVessel(capacityMl = 250): Vessel {
     volumeMl: 0,
     tempC: roomTempC(),
     species: {},
-    indicators: [],
     gasRate: {},
     lastGasAt: {},
     activeSince: {},
@@ -133,7 +133,6 @@ export function addItem(v: Vessel, item: Item, data: ReactionData, t: number, op
     }
   }
   if (item.indicator) {
-    if (!v.indicators.includes(item.indicator)) v.indicators.push(item.indicator);
     const prevDrops = v.indicatorDrops[item.indicator] ?? 0;
     const after = prevDrops + Math.max(1, Math.round(addVol / DROP_ML));
     v.indicatorDrops[item.indicator] = after;
@@ -267,8 +266,8 @@ export function leaveFilm(v: Vessel, stays: (s: Species) => number = () => 0) {
 
 /**
  * The film on unrinsed glass joins the liquid that is going in: its substances, its own liquid and its indicator.
- * It brings no heat: empty glass takes the temperature of what goes in (`tempC`). A trace of indicator is kept
- * count of, but is too little to colour anything, so it is not listed among the indicators you can see.
+ * It brings no heat: empty glass takes the temperature of what goes in (`tempC`). What colour a trace of
+ * indicator gives is worked out from its amount, like any other (indicators.ts).
  */
 export function flushUnrinsed(v: Vessel, t: number, tempC: number, rinse = false) {
   const r = v.unrinsed;
@@ -697,9 +696,11 @@ export function readings(v: Vessel, data: ReactionData): Readings {
     alpha = Math.max(alpha, 0.45 + 0.35 * w);
     label = c.dilute && m < c.dilute.belowM ? c.dilute.label : c.label;
   }
-  for (const id of v.indicators) {
+  const seen = indicatorsSeen(v);
+  for (const id of Object.keys(v.indicatorDrops)) {
     const ranges = data.indicators[id];
-    if (!ranges?.length || Number.isNaN(p)) continue;
+    const strength = indicatorStrength(v, id);
+    if (!ranges?.length || Number.isNaN(p) || !(strength > 0)) continue;
     let idx = ranges.findIndex((r) => p <= r.maxPH);
     if (idx === -1) idx = ranges.length - 1;
     const sel = ranges[idx];
@@ -722,10 +723,10 @@ export function readings(v: Vessel, data: ReactionData): Readings {
     }
     if (a > 0) {
       const maxA = Math.max(...ranges.map((r) => r.alpha));
-      color = mix(color, tint, (0.85 * a) / Math.max(maxA, 1e-9));
-      alpha = Math.max(alpha, a);
+      color = mix(color, tint, ((0.85 * a) / Math.max(maxA, 1e-9)) * strength);
+      alpha = Math.max(alpha, strength < 1 ? 0.35 + (a - 0.35) * strength : a);
     }
-    if (sel.alpha > 0) label = sel.label;
+    if (sel.alpha > 0 && seen.includes(id)) label = sel.label;
   }
   // Precipitates: the largest one sets the cloudiness colour and label. Only what is
   // still SUSPENDED clouds the liquid; once it has sunk to the bottom the label says so.

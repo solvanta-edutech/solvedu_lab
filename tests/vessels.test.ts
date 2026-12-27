@@ -151,7 +151,7 @@ describe("vessels added while the lab is running", () => {
     const a = r.engineVessel("a");
     a.volumeMl = 100;
     a.species["Cu2+"] = 0.01;
-    a.indicators.push("litmus");
+    a.indicatorDrops.litmus = 1;
     a.headGas["H2(g)"] = 1;
     expect(r.contents.b).toStrictEqual({ ...createVessel(400), neck: "wide" });
     expect(r.fresh("a")).toStrictEqual({ ...createVessel(400), neck: "wide" });

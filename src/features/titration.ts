@@ -13,6 +13,7 @@
  *   H+ + OH-  -> H2O
  */
 
+import { indicatorsSeen } from "../engine/indicators";
 import type { Item, ReactionData, Vessel } from "../engine/types";
 import type { InstrumentSet, TitrationRow } from "../engine/instruments";
 import { summariseTitration, titreOf } from "../engine/instruments";
@@ -625,7 +626,7 @@ export class TitrationExperiment {
     const v = this.deps.vessel();
     if (!this.acidAdded || this.indicatorDrops < 1 || v.volumeMl <= 0) return;
     const r = readings(v, this.deps.data);
-    const hasIndicator = v.indicators.includes(this.config.indicator.indicator ?? "");
+    const hasIndicator = indicatorsSeen(v).includes(this.config.indicator.indicator ?? "");
     if (!hasIndicator) return;
 
     // The rig swirls automatically after every burette delivery; count that as the
