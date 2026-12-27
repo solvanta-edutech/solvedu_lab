@@ -449,7 +449,7 @@ def t07_wheel_zoom(L):
 
 def burette(L):
     L.kit("beaker250", "burette", "conical")
-    ok = L.js("__edu.instruments.fillWith({id:'naoh01',kind:'liquid',name:'Sodium hydroxide 0.1 M'})")
+    ok = L.js("__edu.instruments.fillWith([...__lab.itemInfo.values()].find(x=>x.id==='naoh01'))")
     need(ok, "burette not filled")
     # Making the flask the working vessel moves the camera to it (deliberate, not a gesture): get that over first.
     L.js("__edu.setActive('flask')")
