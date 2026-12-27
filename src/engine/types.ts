@@ -223,6 +223,8 @@ export interface Vessel {
    * and joins the contents the next time liquid goes in — contamination you can see in the readings.
    */
   unrinsed: Record<Species, number>;
+  /** What it keeps when it is emptied, cm³, if that is established for its kind (residual.ts). */
+  residualMl?: number;
   /** The liquid of that film, cm³, and the drops of indicator in it. Absent on dry glass. */
   film?: { ml: number; drops: Record<string, number> };
 }

@@ -82,9 +82,12 @@ These were there before. Only the last can be met on the 2D bench, which has non
 - **Rinsing with water.** The web can say "Rinsing". The phone always gives the warning about traces.
 - **Reactions without water.** The web stops them. The phone does not.
 
-As on the web, glass poured empty still lists its indicator, so the next contents show its full colour. That is for another change.
+- **The indicator's colour.** The web now works it out from the drops there are (`INDICATOR_COLOUR.md`). The phone's 2D bench keeps its list of indicators. It has one vessel and never pours, so the fault cannot be met there.
+
 
 ## Not run
+
+**The 458 phone tests are not Flutter tests.** They check the engine alone, with a stand-in for the Flutter test tool. No Flutter build and no device has been tested.
 
 - The Flutter SDK is not on this machine. `flutter analyze`, `flutter test`, `app_smoke_test.dart` and an app build were not run.
 - The other Dart tests ran with the Dart SDK and a small stand-in for `flutter_test`.

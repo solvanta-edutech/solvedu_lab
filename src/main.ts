@@ -1,4 +1,5 @@
-import { indicatorsSeen } from "./engine/indicators";
+import { indicatorDisplay, indicatorsSeen } from "./engine/indicators";
+import { PROVISIONAL_RESIDUAL } from "./engine/residual";
 import "./style.css";
 import "./lab-shell.css";
 import itemsJson from "./data/items.json";
@@ -3718,6 +3719,14 @@ function askCode() {
   );
   $("lab-name").focus();
 }
+/** The figures that are choices and not measurements, said where a learner can see them. Read from the data, so that they cannot differ from it. */
+$("assumed").innerHTML = [
+  `<b>Liquid left on emptied glass (provisional):</b> ${[...new Map(registry.ids("bench").map((id) => [registry.type(id).id, registry.type(id)])).values()]
+    .map((d) => (d.residual && d.residual.basis !== "assumption" ? `${esc(d.name)} ${d.residual.cm3} cm³, ${d.residual.basis}: ${esc(d.residual.source)}` : `${esc(d.name)} ${(d.residual ?? PROVISIONAL_RESIDUAL).cm3} cm³, assumed`))
+    .join("; ")}. Real glass keeps different amounts, by its shape, the liquid and how long it drains.`,
+  `<b>How strong an indicator looks:</b> the full colour from ${indicatorDisplay.fullDropsPerDm3} drops in 1 dm³, and fainter below that. This is a choice for the screen. It has not been checked against real liquids.`,
+  "<b>The reactions</b> are waiting for a chemistry teacher's review.",
+].map((x) => `<li>${x}</li>`).join("");
 $("lab-keep").addEventListener("click", askName);
 $("lab-open").addEventListener("click", () => (testState.on ? ui.toast("Hand in your test first.", "warning") : askCode()));
 $("lab-next").addEventListener("click", () => {

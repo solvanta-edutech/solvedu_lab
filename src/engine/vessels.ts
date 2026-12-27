@@ -5,7 +5,9 @@
 // (`Vessel` in types.ts); how it looks is the scene's. To add a kind of vessel, add its data here,
 // or call `defineType` and `add` while the lab is running.
 
+import residualJson from "../data/residual-volumes.json";
 import { createVessel } from "./chemistry";
+import { PROVISIONAL_RESIDUAL, residualProblems, type ResidualVolume } from "./residual";
 import { sepData } from "./separation";
 import type { Vessel } from "./types";
 
@@ -29,6 +31,8 @@ export interface VesselType {
   stopper: boolean;
   /** It fits the centrifuge. */
   centrifuge: boolean;
+  /** What stays on its glass when it is emptied, if that has been established for this kind. Without it: the lab's provisional figure. */
+  residual?: ResidualVolume;
 }
 
 /** The names are kept from before B3: saved logs, practicals and the scene use them. */
@@ -37,7 +41,7 @@ export type BuiltInVesselId = "beaker" | "flask" | TubeId;
 /** Any registered vessel. Always check one that comes from outside with `registry.has`. */
 export type VesselId = BuiltInVesselId | (string & {});
 
-export const VESSEL_TYPES: readonly VesselType[] = [
+const TYPES: readonly VesselType[] = [
   { id: "beaker250", name: "beaker", kitId: "beaker250", capacityMl: 250, neck: "wide", glassJPerK: 85, glass: "borosilicate glass", heat: ["hotplate", "tripod", "bath"], stopper: false, centrifuge: false },
   // It stays clamped under the burette, so it does not go on the tripod.
   { id: "conical250", name: "conical flask", kitId: "conical", capacityMl: 250, neck: "narrow", glassJPerK: 110, glass: "borosilicate glass", heat: ["hotplate", "bath"], stopper: true, centrifuge: false },
@@ -46,6 +50,11 @@ export const VESSEL_TYPES: readonly VesselType[] = [
   // narrow in life, but the lab has always treated it as wide, and B3 changes no behaviour.
   { id: "volumetric250", name: "volumetric flask", kitId: "volflask", capacityMl: 300, neck: "wide", glassJPerK: 110, glass: "borosilicate glass", heat: [], stopper: true, centrifuge: false },
 ];
+
+const ESTABLISHED = residualJson.vessels as Record<string, ResidualVolume>;
+/** With whatever has been established about each (data/residual-volumes.json). */
+export const withResiduals = (types: readonly VesselType[], known: Readonly<Record<string, ResidualVolume>>): VesselType[] => types.map((d) => (known[d.id] ? { ...d, residual: known[d.id] } : d));
+export const VESSEL_TYPES: readonly VesselType[] = withResiduals(TYPES, ESTABLISHED);
 
 export interface VesselEntry {
   readonly id: VesselId;
@@ -96,6 +105,7 @@ export function typeProblems(d: VesselType): string[] {
   if (d.glass !== "borosilicate glass" && d.glass !== "soda glass") out.push("its glass must be borosilicate or soda glass");
   if (!Array.isArray(d.heat) || [...d.heat].some((h) => !HEAT_PLACES.includes(h)) || new Set(d.heat).size !== d.heat.length) out.push("the places it can be heated must be from: hotplate, tripod, bath");
   if (typeof d.stopper !== "boolean" || typeof d.centrifuge !== "boolean") out.push("it must say whether it takes a stopper and fits the centrifuge");
+  if (d.residual !== undefined) out.push(...residualProblems(d.residual, d.capacityMl));
   return out;
 }
 
@@ -120,7 +130,7 @@ export class VesselRegistry {
     const wrong = typeProblems(d);
     if (wrong.length) throw new VesselError(`Vessel type "${String(d.id)}" was not accepted: ${wrong.join("; ")}.`);
     if (this.types.has(d.id)) throw new VesselError(`There is already a vessel type "${d.id}".`);
-    const type = Object.freeze({ ...d, heat: Object.freeze(d.heat) });
+    const type = Object.freeze({ ...d, heat: Object.freeze(d.heat), ...(d.residual ? { residual: Object.freeze({ ...d.residual }) } : {}) });
     this.types.set(type.id, type);
     return type;
   }
@@ -161,6 +171,10 @@ export class VesselRegistry {
   name(id: VesselId): string {
     return this.entry(id).name;
   }
+  /** What stays on its glass when it is emptied, and how well that is known. */
+  residual(id: VesselId): ResidualVolume {
+    return this.type(id).residual ?? PROVISIONAL_RESIDUAL;
+  }
   /** Ids in the order they were added: the general glassware, unless asked for all of them. */
   ids(use: "bench" | "station" | "all" = "bench"): VesselId[] {
     return [...this.entries.values()].filter((e) => use === "all" || e.use === use).map((e) => e.id);
@@ -176,6 +190,7 @@ export class VesselRegistry {
     const type = this.type(id);
     const v = createVessel(type.capacityMl);
     v.neck = type.neck;
+    if (type.residual) v.residualMl = type.residual.cm3;
     return v;
   }
 

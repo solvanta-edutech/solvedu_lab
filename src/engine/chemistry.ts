@@ -233,6 +233,8 @@ function warnIfUnsupported(v: Vessel, item: Item, before: Species[], data: React
 
 /* ---------- Stage 4: consequences — contamination carry-over and stoppered pressure ---------- */
 
+/** What this vessel will keep when it is emptied, cm³: its own figure if one has been established, or the provisional one. */
+export const residualMl = (v: Pick<Vessel, "residualMl">): number => v.residualMl ?? FILM_ML;
 /** The liquid clinging to unrinsed glass, cm³. */
 export const filmMl = (v: Pick<Vessel, "film">): number => v.film?.ml ?? 0;
 
@@ -244,7 +246,7 @@ export const filmMl = (v: Pick<Vessel, "film">): number => v.film?.ml ?? 0;
  */
 export function leaveFilm(v: Vessel, stays: (s: Species) => number = () => 0) {
   if (!(v.volumeMl > 0)) return;
-  const ml = Math.min(FILM_ML, v.volumeMl);
+  const ml = Math.min(residualMl(v), v.volumeMl);
   const f = ml / v.volumeMl;
   for (const [s, n] of Object.entries(v.species)) {
     const m = Math.max(0, n - stays(s)) * f;

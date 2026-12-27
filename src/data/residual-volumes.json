@@ -1,0 +1,5 @@
+{
+  "note": "What stays on the glass of each kind of vessel when it is emptied without rinsing, once somebody has established it. A kind that is not listed uses the lab's one provisional figure (instruments.json, apparatus.film), which is an assumption. Add an entry only for a measurement or a published figure for that vessel. An estimate worked out from theory is not data and does not go here. How to weigh it: docs/FILM_VOLUME_SOURCE.md. The key is the id of the vessel type in src/engine/vessels.ts.",
+  "example": { "cm3": 0.2, "basis": "measured", "source": "Who measured it, where and when", "readings": 10, "spreadCm3": 0.03, "drainedS": 5, "liquid": "water", "tempC": 27 },
+  "vessels": {}
+}

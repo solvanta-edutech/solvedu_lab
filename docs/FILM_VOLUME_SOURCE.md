@@ -141,7 +141,20 @@ A 0.01 g balance reads to about 0.01 cm³. That is a fifth of the present value,
 - `src/data/instruments.json`, `apparatus.film`: `residualCm3`, a `status` of "provisional simulation assumption", and a `_basis`. This is the one place that holds the number for the web lab. It is copied into the phone app's data by the generator.
 - `src/engine/chemistry.ts`: `FILM_ML` for the film, separate from `DROP_ML` for a drop.
 - `src/engine/events.ts`: the learner is told that the figure is an assumption.
-- **Not yet done:** the phone app's engine still uses its own `_dropMl` for both, and its text (`app/lib/engine/events.dart`, the "contamination" case) still gives 0.05 cm³ as fact.
+- `app/lib/engine/chem_engine.dart` and `events.dart`: the phone app's engine has the same two names, and says the same to the learner.
+- Help and settings, "What this lab assumes": the figure for each kind of vessel, and whether it is assumed or measured.
+
+## Putting a measurement in
+
+The project owner decided on 27 December 2026 to keep 0.05 cm³ as a provisional assumption until vessels have been weighed. The estimates above are not to be used as data.
+
+A measurement is one entry in `src/data/residual-volumes.json`, under the id of the vessel type. It must say its basis (`measured` or `published`) and its source. A measurement needs at least 3 readings and their spread. An entry that is not sound is refused when the lab starts.
+
+Nothing else changes. The engine takes that much out of what leaves, and the material ledger follows what the engine did. Vessel types without an entry keep the provisional figure.
+
+A session keeps the figures that it began with. So a new measurement never alters a lab that was saved, or how an old one plays back.
+
+The phone app's 2D bench has one figure for every vessel. It never pours, so it does not need more.
 
 ## Source list
 

@@ -9,7 +9,7 @@
 // is named in `faults`; Stage B4 corrected the causes that were known, so none is expected.
 
 import { degassedOnWarming, seedDissolvedAir } from "../live/air";
-import { addItem, addVolume, createVessel, FILM_ML, filmMl, gasTest, note as engineNote, seal, splintTest, step, unseal, type AddOptions, type SplintResult } from "./chemistry";
+import { addItem, addVolume, createVessel, filmMl, gasTest, note as engineNote, residualMl, seal, splintTest, step, unseal, type AddOptions, type SplintResult } from "./chemistry";
 import { tipOutSolids, type Drain } from "./disposal";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Layer, type Residue } from "./separation";
 import { roomIn } from "./transfer";
@@ -257,7 +257,7 @@ export class ChemistryBridge {
     const no = this.unknown(from) ?? this.pourable(ml);
     if (no) return no;
     if (!(this.vessels.contents[from].volumeMl >= ml - EPS)) return refuse("empty", `There is not that much liquid in the ${this.vessels.name(from)}.`);
-    if (this.vessels.contents[from].volumeMl - ml < FILM_ML) return refuse("empty", `The last drop in the ${this.vessels.name(from)} clings to the glass, and cannot be drawn up.`);
+    if (this.vessels.contents[from].volumeMl - ml < residualMl(this.vessels.contents[from])) return refuse("empty", `The last drop in the ${this.vessels.name(from)} clings to the glass, and cannot be drawn up.`);
     const portion = createVessel(ml + 1);
     return this.told(this.run([from], (a) => (transfer(a, portion, ml, this.now()), portion)), "drawOff", { ml, to });
   }
@@ -432,9 +432,11 @@ export class ChemistryBridge {
     if (no) return no;
     const type = this.vessels.type(id);
     const like = this.vessels.fresh(id); // every part a vessel always has must be there, and of the same kind
-    const same = !!copy && (Object.keys(like) as (keyof Vessel)[]).every((k) => typeof copy[k] === typeof like[k] && Array.isArray(copy[k]) === Array.isArray(like[k]));
+    const same = !!copy && (Object.keys(like) as (keyof Vessel)[]).every((k) => k === "residualMl" || typeof copy[k] === typeof like[k] && Array.isArray(copy[k]) === Array.isArray(like[k]));
     if (!same || copy.capacityMl !== type.capacityMl || copy.neck !== type.neck || unsound(copy as Vessel)) return refuse("bad-item", `That is not a copy of the ${this.vessels.name(id)}.`);
     const v = structuredClone(copy) as Vessel; // the copy stays a copy
+    if (like.residualMl === undefined) delete v.residualMl; // it belongs to the kind of vessel, not to what is in it
+    else v.residualMl = like.residualMl;
     const air = this.airSeen.get(copy as Vessel);
     if (air) this.airSeen.set(v, { ...air });
     const before = this.vessels.contents[id];
@@ -458,7 +460,7 @@ export class ChemistryBridge {
     if (!this.vessels.has(id)) return;
     const v = this.vessels.engineVessel(id);
     const traces = Object.values(v.unrinsed ?? {}).reduce((a, b) => a + b, 0);
-    if (!(v.volumeMl > 0.05) && traces < 1e-6 && (v.film || Object.keys(v.unrinsed ?? {}).length)) {
+    if (!(v.volumeMl > residualMl(v)) && traces < 1e-6 && (v.film || Object.keys(v.unrinsed ?? {}).length)) {
       const before = { ...v } as VesselView;
       v.unrinsed = {};
       delete v.film;

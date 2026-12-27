@@ -76,7 +76,7 @@ String explain(LabObservation o) {
     case 'overflow':
       return 'The receiving vessel was already full, so the excess had nowhere to go and ran down the outside onto the bench.';
     case 'contamination':
-      return 'An emptied vessel keeps about one drop (0.05 cm³) of the old solution on its walls. Rinse it before the next use, or those traces join the new contents.';
+      return 'An emptied vessel keeps a little of the old solution on its walls. How much depends on the glass and the liquid; this lab takes it as 0.05 cm³ every time, which is an assumption, not a measurement. Rinse it before the next use, or those traces join the new contents.';
     case 'pressure':
       return 'A stoppered vessel traps any gas given off in the headspace. Above ${_num(_apparatus('pressure', 'burstAtm', 1.5))} atm the stopper is pushed out first, which is safer than the glass bursting (instruments.json).';
     case 'sealed':

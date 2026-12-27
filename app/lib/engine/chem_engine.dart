@@ -17,6 +17,12 @@ const _kw = 1e-14;
 /// One drop, cm³: also what clings to glass that is emptied without rinsing.
 /// Mirrors DROP_ML in the TS engine.
 const dropMl = 0.05;
+
+/// What clings to any glass emptied without rinsing, cm³.
+/// PROVISIONAL SIMULATION ASSUMPTION: not measured, and not an apparatus
+/// specification. The same as FILM_ML on the web (docs/FILM_VOLUME_SOURCE.md),
+/// and not the same thing as a drop, though the number is.
+const filmLeftMl = 0.05;
 const _maxSensibleDrops = 10;
 
 int _drops(double ml) => math.max(1, (ml / dropMl).round());
@@ -386,7 +392,7 @@ String _fmt(double x) =>
 /// The liquid clinging to unrinsed glass, cm³.
 double filmMl(Vessel v) => v.film?.ml ?? 0;
 
-/// A vessel is about to be emptied without rinsing: one drop ([dropMl]) of what it
+/// A vessel is about to be emptied without rinsing: a film ([filmLeftMl]) of what it
 /// holds stays on the glass, or all of it if there is no more. It is taken out of the
 /// contents, so what leaves is the rest, and nothing is counted twice. [stays] is how
 /// much of a solid lies at the bottom: that is no part of the film. The film joins the
@@ -394,7 +400,7 @@ double filmMl(Vessel v) => v.film?.ml ?? 0;
 /// in it afterwards. Mirrors leaveFilm() in the TS engine.
 void leaveFilm(Vessel v, [double Function(String)? stays]) {
   if (!(v.volumeMl > 0)) return;
-  final ml = math.min(dropMl, v.volumeMl);
+  final ml = math.min(filmLeftMl, v.volumeMl);
   final f = ml / v.volumeMl;
   for (final e in v.species.entries.toList()) {
     final s = e.key, n = e.value;

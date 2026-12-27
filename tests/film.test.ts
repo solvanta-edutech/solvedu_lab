@@ -5,6 +5,9 @@ import dataJson from "../src/data/reactions.json";
 import { FILM_ML } from "../src/engine/chemistry";
 import { resetRoom } from "../src/engine/room";
 import { differences, LabSession, replay, TICK_S } from "../src/engine/session";
+import { PROVISIONAL_RESIDUAL, residualProblems, type ResidualVolume } from "../src/engine/residual";
+import { VesselRegistry, VESSEL_TYPES, withResiduals } from "../src/engine/vessels";
+import residualJson from "../src/data/residual-volumes.json";
 import type { Item, ReactionData } from "../src/engine/types";
 
 const items = itemsJson as Item[];
@@ -265,5 +268,40 @@ describe("undo, replay and a saved session", () => {
     const again = replay(r, data);
     expect(differences(again.snapshot(), r.end)).toEqual([]);
     agree(again);
+  });
+});
+
+describe("what stays on the glass, by kind of vessel", () => {
+  const weighed: ResidualVolume = { cm3: 0.3, basis: "measured", source: "a test, not a real measurement", readings: 10, spreadCm3: 0.04 };
+  it("nothing is established yet, so every vessel says that its figure is an assumption", () => {
+    expect(residualJson.vessels).toEqual({});
+    for (const id of s.registry.ids("all")) expect(s.registry.residual(id)).toBe(PROVISIONAL_RESIDUAL);
+    expect(PROVISIONAL_RESIDUAL).toMatchObject({ cm3: 0.05, basis: "assumption", source: expect.stringMatching(/PROVISIONAL/) });
+  });
+  it("a measurement changes that kind alone, and the ledger follows without being told", () => {
+    const start = s.snapshot();
+    const own = new LabSession(data, 1, { ...start, types: withResiduals(start.types, { beaker250: weighed }) });
+    s = own;
+    fill("beaker", 40);
+    const had = inGlass(CU);
+    s.bridge.pour("beaker", "flask", 1000);
+    expect([film("beaker").ml, v("flask").volumeMl]).toEqual([0.3, 39.7]);
+    s.bridge.pour("flask", "beaker", 1000);
+    expect(film("flask").ml).toBe(0.05);
+    expect(inGlass(CU)).toBeCloseTo(had, 15);
+    expect(mlInGlass()).toBeCloseTo(40, 12);
+    expect(s.registry.residual("beaker")).toEqual(weighed);
+    agree();
+    // The session keeps the figure it began with, washed or saved or played back.
+    s.bridge.renew("beaker");
+    expect(v("beaker").residualMl).toBe(0.3);
+    const again = replay(json(s.record()), data);
+    expect(differences(again.snapshot(), s.snapshot(), 0)).toEqual([]);
+    expect(again.registry.residual("beaker")).toEqual(weighed);
+  });
+  it("one that is not sound, or does not say where it came from, is refused", () => {
+    expect(residualProblems(weighed, 250)).toEqual([]);
+    for (const bad of [{ cm3: -1 }, { cm3: NaN }, { cm3: 13 }, { basis: "guess" }, { source: " " }, { readings: 1 }, { spreadCm3: undefined }]) expect(residualProblems({ ...weighed, ...bad } as ResidualVolume, 250), JSON.stringify(bad)).toHaveLength(1);
+    expect(() => new VesselRegistry(withResiduals(VESSEL_TYPES, { beaker250: { ...weighed, source: "" } }))).toThrow(/name its source/);
   });
 });
