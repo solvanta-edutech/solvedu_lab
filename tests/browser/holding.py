@@ -280,19 +280,26 @@ def t10_brim(L):
 
 
 def t11_no_goggles(L):
+    """Stage 1: with no goggles it pours, with a warning and one slip, and the bottle stays in the hand."""
     L.js("__edu.takeApparatus('beaker250')")
     L.frames(3)
     L.settle_cam()
     L.open("hcl")
-    L.click(L.find("b:hcl"))
-    if L.thing():
-        q = L.over()
-        L.slide(q, 130)
-        time.sleep(1)
-        L.up()
-        L.frames(10)
-    check(L.vol() == 0, f"{L.vol()} cm³ of acid poured with no goggles")
-    return "stopped: nothing left the bottle"
+    L.take("b:hcl")
+    q = L.over()
+    L.slide(q, 130)
+    ok = L.poll(lambda: L.vol() > 3, 20)
+    L.up()
+    L.frames(10)
+    check(ok, "it did not pour")
+    a = L.vol()
+    time.sleep(1.5)
+    check(L.vol() == a, "it went on pouring after the release")
+    h = [e for e in L.log("hazard") if e["hazard"] == "ppe"]
+    check(len(h) == 1 and h[0]["slip"] and sorted(h[0]["missing"]) == ["coat", "gloves", "goggles"], str(h))
+    check(L.js("()=>__edu.recorder.context().safetySlips") == 1, "not one slip")
+    check(L.thing(), "the warning took the bottle out of the hand")
+    return f"{a:.1f} cm³ poured, one warning, one slip"
 
 
 def t12_not_heated_in_the_hand(L):
