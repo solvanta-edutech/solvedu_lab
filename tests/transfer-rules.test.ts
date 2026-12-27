@@ -47,6 +47,7 @@ const ROUTES: Record<Route, TransferAttempt> = {
   boat: { route: "boat", item: item("oxs"), to: "volflask" },
   glass: { route: "glass", from: "beaker", to: "tube0" },
   drain: { route: "drain", from: "beaker" },
+  "tool-drain": { route: "tool-drain", item: item("hcl") },
   "panel-pour": { route: "panel-pour", from: "beaker", to: "tube0" },
   "panel-separate": { route: "panel-separate", from: "beaker", to: "tube0" },
   "guided-acid": { route: "guided-acid", item: item("hcl01"), to: "flask", doseMl: 25 },
@@ -390,14 +391,15 @@ describe("the rules as a whole", () => {
   /* Types cannot say "ask first", so this counts. A new way of moving material has to be added here, with its rule check. */
   const main = readFileSync("src/main.ts", "utf8");
   it("every place that moves material is known, and each route asks", () => {
-    expect(main.match(/bridge\.(add|addMeasured|pour|pourAway|filter|decant|drainLower|distil)\(/g)).toHaveLength(13); // 9 that pour or add, and 4 that separate
+    expect(main.match(/bridge\.(add|addMeasured|pour|pourAway|filter|decant|drainLower|distil)\(/g)).toHaveLength(11); // 7 that pour or add, and 4 that separate
+    expect(main.match(/materials\.(draw|runIn)\(/g)).toHaveLength(2); // Stage 2: what is drawn up is in the pipette, and not in the flask still
     const asked = new Set([...main.matchAll(/mayTransfer\(([^;]*?)\)(?:\.ok|;)/gs)].flatMap(([, a]) => [...a.matchAll(/"([a-z-]+)"/g)].map((m) => m[1])).filter((x) => x in ROUTES));
     if (/const attempt: TransferAttempt = drain \? \{ route: "drain", from \} : \{ route: "glass", from, to \}/.test(main)) asked.add("glass"); // asked as \`attempt\`
     expect([...asked].sort()).toEqual(all.map(([r]) => r).sort());
   });
   it("no route keeps a rule of its own", () => {
     expect(main).not.toMatch(/canHandle\(|missingPpe\(|canAccept\(|guardChemical\(/);
-    expect(main.match(/safetySlips\+\+/g)).toHaveLength(2); // dropped glass, and a wrong drain
+    expect(main.match(/safetySlips\+\+/g)).toHaveLength(3); // dropped glass, and a wrong drain: for glassware, and for a pipette or cylinder
     expect(main.match(/safetySlips \+= slips\.length/g)).toHaveLength(1); // every hazard
   });
   it("the module has no 3D, no page and no state in it", () => {

@@ -259,6 +259,10 @@ export class ChemistryBridge {
     const portion = createVessel(ml + 1);
     return this.told(this.run([from], (a) => (transfer(a, portion, ml, this.now()), portion)), "drawOff", { ml, to });
   }
+  /** Contents that are in no vessel, to ask the rules about: a pipette's, before it is emptied. */
+  looseContents(volumeMl: number, species: Record<string, number>, unmodelled: string[] = []): VesselView {
+    return { ...createVessel(Math.max(1, volumeMl)), volumeMl, species: { ...species }, unmodelled: [...unmodelled] };
+  }
   /** Run a drawn portion into a vessel. What does not fit runs over, and the portion is empty afterwards. */
   runIn(portion: Vessel, into: VesselId, from: string): Outcome<Poured> {
     const no = this.unknown(into);

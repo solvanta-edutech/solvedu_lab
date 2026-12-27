@@ -85,7 +85,9 @@ export type BenchTarget =
   | { kind: "waterTap"; id: string }
   | { kind: "burner" }
   | { kind: "kit"; tool: ToolKey; name: string }
-  | { kind: "station"; id: "balance" | "volflask" };
+  | { kind: "station"; id: "balance" | "volflask" }
+  /** The sink or the waste container, while the hand holds an instrument with something in it. */
+  | { kind: "drain"; to: Drain };
 
 /** Fixed bench stations (bench units): the top-pan balance and the 250 cm³ volumetric flask. */
 const STATION_POS: Record<"balance" | "volflask", [number, number, number]> = {
@@ -4780,6 +4782,10 @@ export class LabScene {
     if (this.kept) return this.claimHolding(this.kept, p);
     if (this.hand.thing) return this.claimReagent(p);
     const hit = this.pick(p);
+    const drain = this.toolDrain(hit, p);
+    if (drain) return { owner: "operate", tap: () => void this.benchTap({ kind: "drain", to: drain }) };
+    const spill = hit ? null : this.spillUnder(p);
+    if (spill) return { owner: "camera", tap: () => this.onSpillTap(spill) };
     // Turning the view leaves behind whatever the mouse was over, so E does not act on it unseen.
     const start = () => void (this.hoverFocus = null);
     if (!hit) return { owner: "camera", start };
@@ -4864,8 +4870,15 @@ export class LabScene {
     if (this.reagent) return this.followReagent(this.reagent, p);
     if (this.bottleDrag?.tool && this.hand.thing) return this.toolGesture?.drag?.(p);
     const hit = this.pick(p);
-    this.hoverFocus = hit && p.kind === "mouse" ? this.benchFocus(hit) : null;
-    el.style.cursor = hit ? "pointer" : "grab";
+    const drain = this.toolDrain(hit, p);
+    const spill = hit ? null : this.spillUnder(p);
+    this.hoverFocus =
+      p.kind !== "mouse" ? null
+      : drain ? { id: `empty-${drain}`, obj: drain === "waste" ? this.wasteCan : this.targetObject("sink"), key: "Click", name: this.targetName(drain), verb: "Empty it in here", run: () => void this.benchTap({ kind: "drain", to: drain }) }
+      : spill ? { id: spill, obj: this.spills.get(spill)!, key: "Click", name: "Spill", verb: "Wipe it up", run: () => this.onSpillTap(spill) }
+      : hit ? this.benchFocus(hit)
+      : null;
+    el.style.cursor = hit || drain || spill ? "pointer" : "grab";
   }
 
   private bindInput() {
@@ -5738,6 +5751,33 @@ export class LabScene {
   }
 
   /** Move a piece of equipment to a spot on a workstation and record it there. */
+  /** Where the glassware and the heaters stand, and putting them back there in a lab that is carried on. */
+  arrangement(): { id: string; ws: string; x: number; z: number }[] {
+    return ["beaker", "rig", "rack", "hotplate", "burner", "bath"].flatMap((id) => {
+      const o = this.benches.occupant(id);
+      return o ? [{ id, ws: o.ws, x: o.x, z: o.z }] : [];
+    });
+  }
+  arrange(list: readonly { id: string; ws: string; x: number; z: number }[]) {
+    for (const o of list) if (this.benches.has(o.ws) && this.unitShown(o.id)) this.moveUnitTo(o.id, o.ws, { x: o.x, z: o.z }, true);
+    this.syncUnits();
+  }
+  /** Lay a vessel on the floor where it was left. */
+  leaveOnFloor(id: VesselId, at: { ws: string; x: number; z: number }) {
+    if (!this.inScene(id)) return;
+    const p = this.rootOf({ x: at.x, z: at.z }, 0, this.benches.has(at.ws) ? at.ws : this.benches.active);
+    p.y = this.root.worldToLocal(new THREE.Vector3(0, 0, 0)).y + 0.04;
+    this.layOnFloor(id, p);
+    this.setVesselGone(id, true);
+  }
+  /** Where a vessel on the floor lies. */
+  liesAt(id: VesselId): { ws: string; x: number; z: number } | null {
+    const g = this.fallen.get(id);
+    if (!g) return null;
+    const l = this.local(g.position);
+    return { ws: this.benches.active, x: Math.round(l.x * 20) / 20, z: Math.round(l.z * 20) / 20 };
+  }
+
   private moveUnitTo(u: string, ws: string, at: P2, instant: boolean) {
     const p = this.rootOf(at, 0, ws);
     // Its front (label, display, the side you work at) turned towards the learner at this bench.
@@ -6310,6 +6350,102 @@ export class LabScene {
       mat.color.set(color);
       mat.opacity = Math.max(0.35, Math.min(0.85, alpha + 0.3));
     }
+  }
+
+  /** Is there something in the instrument in the hand, that could be emptied? */
+  heldToolFull: () => boolean = () => false;
+  private toolDrain(hit: THREE.Object3D | null, p: Point): Drain | null {
+    if (!this.heldTool || !this.heldToolFull()) return null;
+    if (hit) return hit.userData.info === "waste" ? "waste" : null;
+    const ground = this.groundPoint(p, new THREE.Plane(), new THREE.Vector3());
+    if (!ground) return null;
+    const l = this.local(ground);
+    const { exclusions, layout } = this.benches.activeDef;
+    // An island's sink is a part of the worktop nothing may stand on; the wall bench's is beside it.
+    const inSink = exclusions.length ? exclusions.some((x) => l.x > x.minX && l.x < x.maxX && l.z > x.minZ && l.z < x.maxZ) : Math.abs(l.x - layout.sink.x) < 0.42 && Math.abs(l.z - layout.sink.z) < 0.42;
+    return inSink ? "sink" : null;
+  }
+
+  /** What is in a pipette or a cylinder, in the hand or standing on the bench; null when it is empty. */
+  setToolLiquid(id: string, of: { ml: number; color: string } | null) {
+    const g = this.toolRest.get(id);
+    if (!g) return;
+    const key = of ? `${of.ml.toFixed(2)}|${of.color}` : "";
+    if (g.userData.liquid === key) return;
+    g.userData.liquid = key;
+    const model = g.children[0];
+    const body = id.startsWith("pipette") ? model.children[0] : model; // the glass itself, without its rest
+    const old = body.getObjectByName("contents") as THREE.Mesh | undefined;
+    if (old) {
+      old.removeFromParent();
+      old.geometry.dispose();
+      (old.material as THREE.Material).dispose();
+    }
+    if (!of) return;
+    let shape: Parameters<typeof liquidGeometry>[0];
+    if (id.startsWith("pipette")) {
+      // Filled to the mark: the stem, the bulb, and the stem above it.
+      const half = (y: number) => (y < 0.07 ? 0.0021 : y < 0.12 ? 0.0021 + ((y - 0.07) / 0.05) * 0.0081 : y < 0.2 ? 0.0104 : y < 0.25 ? 0.0104 - ((y - 0.2) / 0.05) * 0.0083 : 0.0021);
+      shape = { r: half, y0: 0.002, y1: 0.36, climb: 0.0004, edge: 0.0015 };
+    } else {
+      const size = Number(id.slice(3));
+      const height = (model.userData.height as number) ?? 0.19;
+      const r = ({ 10: 0.007, 25: 0.01, 50: 0.012, 100: 0.016 } as Record<number, number>)[size] ?? 0.012;
+      shape = { r: () => r * 0.93, y0: 0.013, y1: 0.014 + (height - 0.029) * Math.min(1, of.ml / size), climb: 0.0008, edge: 0.003 };
+    }
+    const m = pane(new THREE.Mesh(liquidGeometry(shape), liquidMaterial(of.color, 0.55)), body, LIQUID);
+    m.name = "contents";
+    m.raycast = () => {}; // the tool's own hit box is what is tapped
+    body.add(m);
+  }
+
+  /** Where a vessel stands, on the bench it is nearest: worktop units, to the centimetre. */
+  standsAt(id: VesselId): { ws: string; x: number; z: number } | null {
+    const o = id === "volflask" ? this.stations.get("volflask") : this.inScene(id) ? this.liftObject(id) : null;
+    if (!o) return null;
+    const p = this.root.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+    const ws = this.benches.wsNearRoot(p, 0.6) ?? this.benches.active;
+    const l = this.local(p, ws);
+    return { ws, x: Math.round(l.x * 20) / 20, z: Math.round(l.z * 20) / 20 };
+  }
+
+  /* ---------- spills: a puddle where it fell, until it is wiped up. Its size says only that it is there. ---------- */
+
+  onSpillTap: (id: string) => void = () => {};
+  private readonly spills = new Map<string, THREE.Mesh>();
+  private static puddle: THREE.BufferGeometry | null = null;
+
+  setSpills(list: { id: string; on: "bench" | "floor"; ws?: string; x?: number; z?: number; color: string }[]) {
+    const want = new Set(list.map((s) => s.id));
+    for (const [id, m] of this.spills)
+      if (!want.has(id)) {
+        this.root.remove(m);
+        (m.material as THREE.Material).dispose();
+        this.spills.delete(id);
+      }
+    for (const s of list) {
+      if (this.spills.has(s.id) || s.x === undefined || s.z === undefined) continue;
+      LabScene.puddle ??= new THREE.ShapeGeometry(
+        new THREE.Shape(Array.from({ length: 48 }, (_, i) => {
+          const a = (i / 48) * Math.PI * 2;
+          const r = 0.3 * (1 + 0.1 * Math.sin(3 * a + 1) + 0.06 * Math.sin(5 * a));
+          return new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r * 0.8);
+        })),
+      ).rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(LabScene.puddle, new THREE.MeshStandardMaterial({ color: s.color, transparent: true, opacity: 0.72, roughness: 0.08, metalness: 0, depthWrite: false }));
+      const ws = s.ws && this.benches.has(s.ws) ? s.ws : this.benches.active;
+      const at = s.on === "floor" ? { x: s.x, z: s.z } : this.benches.clampToSurface(ws, { x: s.x - 0.5, z: s.z + 0.3 }, 0.26);
+      m.position.copy(this.rootOf(at, 0.012, ws));
+      if (s.on === "floor") m.position.y = this.root.worldToLocal(new THREE.Vector3(0, 0, 0)).y + 0.01;
+      m.name = s.id;
+      this.root.add(m);
+      this.spills.set(s.id, m);
+    }
+  }
+  private spillUnder(p: Point): string | null {
+    if (!this.spills.size) return null;
+    this.ray(p);
+    return this.raycaster.intersectObjects([...this.spills.values()], false)[0]?.object.name ?? null;
   }
 
   /** Lift the tool you are holding off the bench (null = put it back). */

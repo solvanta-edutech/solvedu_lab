@@ -6,7 +6,9 @@ import dataJson from "./data/reactions.json";
 import type { Outcome } from "./engine/bridge";
 import { readings } from "./engine/chemistry";
 import { boilingPointC, getRoom, pressureAtAltitude } from "./engine/room";
-import { differences, LabSession, replay, TICK_S } from "./engine/session";
+import { differences, LabSession, replay, TICK_S, type Checkpoint } from "./engine/session";
+import { askToCarryOn, forget, keep, kept, NOT_SAVED, somethingDone, wasAsked } from "./features/saved-lab";
+import { toolPlace, type EquipmentWhere, type Load } from "./materials/bench";
 import { judgeDisposal, type DisposalVerdict, type Drain } from "./engine/disposal";
 import { WaterAdvice } from "./features/water";
 import { EventLog } from "./engine/events";
@@ -51,10 +53,11 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 /** Stage B3: every vessel in the lab, and the one way to change what is in one (engine/bridge.ts). */
 const DEBUG = new URLSearchParams(location.search);
 /** Everything left to chance follows from this one number, which is in the session log. (?debug&seed=N repeats a session.) */
-const SEED = DEBUG.has("debug") && DEBUG.has("seed") ? Number(DEBUG.get("seed")) >>> 0 : (Date.now() >>> 0) % 1_000_000;
+const resumed = wasAsked(sessionStorage) ? kept<BenchSaved>(localStorage) : null;
+const SEED = resumed ? resumed.session.seed : DEBUG.has("debug") && DEBUG.has("seed") ? Number(DEBUG.get("seed")) >>> 0 : (Date.now() >>> 0) % 1_000_000;
 /** The clock, the vessels, the one way into the engine, and the journal of what was done. */
-const session = new LabSession(data, SEED);
-const { registry, bridge } = session;
+const session = new LabSession(data, SEED, resumed?.session);
+const { registry, bridge, materials } = session;
 /** What is in each vessel now, by id: only to read. Undo and washing put a new object in, so keep a vessel's id, not its object. */
 const vessels = registry.contents;
 const vesselName = (id: VesselId) => registry.name(id);
@@ -71,7 +74,7 @@ function eventLog(id: VesselId): EventLog {
   return log;
 }
 let selected: string | null = null;
-let t = 0;
+let t = session.clock.t;
 /** Guided HCl/NaOH practical; created once the bench and panels exist. */
 let titrationExperiment: TitrationExperiment | null = null;
 let titrationPanel: TitrationPanel | null = null;
@@ -93,18 +96,19 @@ interface BenchState {
   measuring: MeasuringState;
   titration: ReturnType<TitrationExperiment["saveState"]> | null;
   volFlask: { mixed: boolean; spoiled: boolean };
-  boat: { item: Item | null; massG: number };
 }
 const benchState = (): BenchState => ({
   measuring: instruments.saveState(),
   titration: titrationExperiment?.saveState() ?? null,
   volFlask: { mixed: volMixed, spoiled: volSpoiled },
-  boat: { ...boat },
 });
 interface UndoStep extends BenchState {
   id: VesselId;
   green: GreenTally;
-  vessels: { id: VesselId; vessel: VesselView }[];
+  /** Every vessel, and all the material outside them, as they were (session.ts); and the vessels this step is about. */
+  point: Checkpoint;
+  ids: VesselId[];
+  glassC: Map<VesselId, number>;
   /** Which run of a practical the readings belong to. */
   epoch: number;
   /** Set where the step also clears the practical's checklist. */
@@ -118,16 +122,20 @@ const hasSolids = (v: VesselView) => Object.keys(v.species).some((k) => k.endsWi
 
 /**
  * Save the bench before a step, so that Undo can bring all of it back: the working vessel and any others the
- * step will change, the volumetric flask, the burette and its readings, and the weighing boat. Everything
- * saved here must be saved again before each step that changes it, or undoing an older step would take a
- * newer change with it.
+ * step will change, the volumetric flask, and everything outside the vessels: measuring instruments and what they hold,
+ * the weighing boat, filter papers, spills, and the ledger. Everything saved here must be saved again before each
+ * step that changes it, or undoing an older step would take a newer change with it.
+ * `only`: a step that touches no vessel but these.
  */
-function snapshot(also: (VesselId | null | undefined)[] = [], withTask = false) {
-  const ids = [...new Set<VesselId | null | undefined>([activeId, "volflask", ...also])].filter((id): id is VesselId => !!id);
+function snapshot(also: (VesselId | null | undefined)[] = [], withTask = false, only = false) {
+  whereabouts();
+  const ids = [...new Set<VesselId | null | undefined>([...(only ? [] : [activeId, "volflask"]), ...also])].filter((id): id is VesselId => !!id);
   undoStack.push({
     id: activeId,
     green: { ...green },
-    vessels: ids.map((id) => ({ id, vessel: bridge.copy(id) })),
+    point: session.checkpoint(),
+    ids,
+    glassC: new Map(glassC),
     ...benchState(),
     epoch,
     ...(withTask ? { task: { flags: { ...task.flags }, complete: task.complete, startIdx: task.startIdx } } : {}),
@@ -174,7 +182,7 @@ function undo() {
   topUp?.stop();
   topUp = null;
   const u = undoStack.pop()!;
-  const failed = u.vessels.map((o) => bridge.restore(o.id, o.vessel)).find((r) => !r.ok);
+  for (const id of session.rollback(u.point, u.ids)) glassC.set(id, u.glassC.get(id) ?? roomC());
   if (u.id !== activeId) setActive(u.id);
   Object.assign(green, u.green);
   const readings = u.epoch === epoch;
@@ -183,13 +191,10 @@ function undo() {
   if (readings && u.task) Object.assign(task, u.task);
   volMixed = u.volFlask.mixed;
   volSpoiled = u.volFlask.spoiled;
-  Object.assign(boat, u.boat);
-  // What was taken from the boat or the volumetric flask is back where it was, so it is not in the hand too.
-  if (held?.kind === "boat") held = null;
-  else if (held?.kind === "pipette" && held.fromVol) Object.assign(held, { load: null, fromVol: false });
+  // A boat that is empty again is back on the balance, not in the hand.
+  if (held?.kind === "boat" && !materials.load("boat")) held = null;
   panel.resetObs();
-  if (failed && !failed.ok) note(failed.message, "warning");
-  else note("Last step undone. Practice mode: mistakes are how you learn.");
+  note("Last step undone. Practice mode: mistakes are how you learn.");
   recorder.log(t, "undo");
   renderUndo();
   renderGreen();
@@ -198,6 +203,8 @@ function undo() {
   renderTask();
   renderTubes();
   renderHand();
+  renderPapers();
+  renderSpills();
   titrationPanel?.render();
 }
 
@@ -253,6 +260,14 @@ function resetExperiment() {
   if (held) putDown();
 
   let disposedMl = 0;
+  // The measuring glassware is emptied too, the filter papers are thrown away, and spills are wiped up.
+  for (const tool of materials.loaded) {
+    if (tool === "boat") continue; // a weighed solid stays on the balance, as it always has
+    disposedMl += materials.load(tool)!.ml;
+    materials.discard(toolPlace(tool), "waste");
+  }
+  for (const p of [...materials.papers]) materials.discard(p.id, "waste");
+  for (const x of [...materials.spills]) materials.wipe(x.id);
   let disposedSolids = 0;
   for (const id of registry.ids()) {
     const v = vessels[id];
@@ -271,7 +286,9 @@ function resetExperiment() {
 
   undoStack.length = 0;
   tapRun = null;
+  const inBurette = materials.buretteBefore();
   instruments.resetExperiment();
+  materials.buretteEmptied(inBurette);
   titrationExperiment?.reset();
   $<HTMLInputElement>("tit-avg").value = "";
   $<HTMLInputElement>("tit-hcl").value = "";
@@ -288,6 +305,9 @@ function resetExperiment() {
   renderHeating();
   renderSeparation();
   renderTubes();
+  renderPapers();
+  renderSpills();
+  renderToolContents();
   recorder.log(t, "reset", {
     scope: "experiment",
     keptApparatus: true,
@@ -575,6 +595,7 @@ function watchHazards() {
   watch.settle(labFacts, t, scene.busy || onTheWay > 0);
   const a = streaming();
   if (a) tellHazards(hazardsOf(a, labFacts), a);
+  whereabouts();
   if (burnerOn) tellHazards(standingHazards(registry.ids("all").filter((id) => vessels[id].volumeMl > 0), labFacts));
 }
 
@@ -596,6 +617,8 @@ function putIn(into: VesselId, item: Item, ml: number, opts: Parameters<typeof b
   const spiltMl = ml - fits;
   if (spiltMl > 0) {
     green.wasteMl += spiltMl;
+    materials.spill(item, spiltMl, into, rest.from);
+    showSpills(into);
     if (!sayNothing) {
       ranOver(into, item.name, spiltMl);
       recorder.log(t, "warning", { item: item.id, into, volumeMl: ml, spiltMl, accepted: true, reason: "overflow", volumeAfter: vessels[into].volumeMl });
@@ -854,7 +877,17 @@ function wipeLabel(id: VesselId) {
 }
 
 function returnApparatus(id: string) {
-  if (!collected.delete(id)) return;
+  if (!collected.has(id)) return;
+  const inIt = TOOL_INDEX[id] !== undefined ? materials.load(id) : null;
+  if (inIt) {
+    // Nothing goes back to the store full, and nothing disappears on the way.
+    if (runningIn.has(id)) return;
+    materials.discard(toolPlace(id), "waste");
+    green.wasteMl += inIt.ml;
+    renderGreen();
+    note(`The ${holding(inIt)} in the ${toolName(id)} went into the waste container, and the ${id.startsWith("pipette") ? "pipette" : "cylinder"} was rinsed before it went back.`);
+  }
+  collected.delete(id);
   // A piece on the floor is picked up first: it cannot go back into the store and stay on the floor.
   for (const v of registry.ids()) if (registry.type(v).kitId === id) pickUpFallen(v);
   for (const v of registry.ids()) if (registry.type(v).kitId === id) wipeLabel(v);
@@ -1083,6 +1116,31 @@ function renderTubes() {
   document.querySelectorAll<HTMLButtonElement>("#tube-row [data-tube]").forEach((b) => (b.onclick = () => setActive(b.dataset.tube as VesselId)));
 }
 
+/** The filter papers that are still about, and what is on them. They stay until they are thrown away. */
+function renderPapers() {
+  const box = $("sep-papers");
+  box.hidden = !materials.papers.length;
+  if (!materials.papers.length && $("sep-residue").textContent) $("sep-residue").textContent = "";
+  box.innerHTML = materials.papers
+    .map((p, i) => {
+      const on = Object.keys(materials.ledger.at(p.id)).filter((s) => s.endsWith("(s)") && materials.ledger.at(p.id)[s] > 1e-9);
+      return `<li>${p.where === "funnel" ? "In the funnel" : "Laid aside"}: filter paper ${i + 1}, ${on.length ? `with ${on.map(solidLabel).map(esc).join(", ")}` : "no residue"}, wet with ${materials.volumeOf(p.id).toFixed(1)} cm³. <button data-paper="${p.id}">Throw it away</button></li>`;
+    })
+    .join("");
+  box.querySelectorAll<HTMLButtonElement>("[data-paper]").forEach((b) => {
+    b.onclick = () => {
+      snapshot([], false, true);
+      const ml = materials.volumeOf(b.dataset.paper!);
+      materials.discard(b.dataset.paper!, "waste");
+      green.wasteMl += ml;
+      renderGreen();
+      renderPapers();
+      recorder.log(t, "dispose", { what: "filter paper", to: "waste", ml: Math.round(ml * 100) / 100, ok: true });
+      ui.toast("Filter paper and residue put in the waste container.");
+    };
+  });
+}
+
 const receiver = (): VesselId | null => ($<HTMLSelectElement>("sep-into").value as VesselId) || null;
 
 function sepDone(what: string, into: VesselId | null, detail: Record<string, unknown> = {}) {
@@ -1103,6 +1161,7 @@ $("tube-pour").onclick = () => {
   if (!r.ok && r.code === "engine-error") return refused(r);
   if (!r.ok) dropUndo();
   const moved = r.ok ? r.value.landedMl : 0;
+  if (r.ok && r.value.leftMl > moved) showSpills(to);
   note(moved > 0 ? `${moved.toFixed(1)} cm³ poured into ${vesselName(to)}.` : `${vesselName(to)} is full.`, moved > 0 ? "info" : "warning");
   sepDone("pour", to, { ml: moved });
 };
@@ -1129,6 +1188,8 @@ $("sep-filter").onclick = () => {
   const solids = Object.keys(lastResidue.species).filter((s) => lastResidue!.species[s] > 1e-9);
   $("sep-residue").textContent = solids.length ? `Residue on the filter paper: ${solids.map(solidLabel).join(", ")}. The filtrate is in the ${vesselName(into)}.` : `No residue. The filtrate is in the ${vesselName(into)}.`;
   note(`Filtered through a fluted filter paper in the funnel. Filtrate in the ${vesselName(into)}. The wet paper keeps about ${sepData.filterPaperRetainsMl} cm³.`);
+  renderPapers();
+  showSpills(into);
   sepDone("filter", into, { residue: solids });
 };
 $("sep-centrifuge").onclick = () => {
@@ -1366,7 +1427,7 @@ function showSelectedContext() {
 
 /* ---------- measuring instruments ---------- */
 /** Deliver a measured volume (pipette, cylinder or burette) into the right vessel. */
-function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder" | "burette", shown?: string): boolean {
+function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder" | "burette", shown?: string, tool = ""): boolean {
   const may = (to: VesselId) => mayTransfer({ route: how === "burette" ? "burette" : "tool", item, to, doseMl: trueCm3 }).ok;
   if (how === "burette") {
     if (!scene.flaskUnderBurette) {
@@ -1384,6 +1445,7 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
     const airCm3 = task.id === "tit" ? titrationExperiment?.takeBubble(trueCm3) ?? 0 : 0;
     const chemicalCm3 = Math.max(0, trueCm3 - airCm3);
     const target = vessels.flask;
+    const flight = materials.buretteRan(chemicalCm3, airCm3);
     const falling = trueCm3 < 0.2; // a drop, which lands later
     const run = falling ? null : tapRun;
     const land = (): boolean => {
@@ -1392,8 +1454,9 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
       // All air: the level in the burette falls, and nothing reaches the flask.
       const lands = vessels.flask === target && chemicalCm3 > 0;
       // A held tap runs over for as long as it is open: that is said and logged once, when it closes.
-      const { r, landedMl, spiltMl } = lands ? putIn("flask", item, chemicalCm3, { quiet: true, sayNothing: !!run }) : { r: { ok: true }, landedMl: chemicalCm3, spiltMl: 0 };
+      const { r, landedMl, spiltMl } = lands ? putIn("flask", item, chemicalCm3, { quiet: true, sayNothing: !!run, from: flight ?? undefined }) : { r: { ok: true }, landedMl: chemicalCm3, spiltMl: 0 };
       const ok = r.ok;
+      if (!lands && flight) materials.loseFlight(flight); // washed away; or undone, and then there is nothing left to lose
       if (ok) {
         if (run && spiltMl > 0) {
           if (!run.spiltMl) ui.toast("The conical flask is full: the solution is running over the brim. Close the tap.", "warning");
@@ -1413,6 +1476,7 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
         });
       } else {
         if (falling) set.burette.refund(trueCm3); // the panel, which puts a refused run back, is long gone
+        if (flight) materials.buretteBack(flight, airCm3);
         note("The conical flask refused the liquid. The burette volume was put back; nothing was lost.", "warning");
         recorder.log(t, "warning", {
           item: item.id,
@@ -1444,6 +1508,9 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
   }
   if (!may(activeId)) return false;
   snapshot();
+  if (tool && !materials.load(tool)) materials.fill(tool, item, { ml: trueCm3, recorded: shown ?? "" }); // by the panel: filled and run in at once
+  const flight = materials.launch(tool);
+  renderToolContents();
   const into = activeId;
   const target = vessels[into];
   const volumeBefore = vessel().volumeMl;
@@ -1451,12 +1518,14 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
   void scene.deliverWith(how, into, item.color).then(() => {
     onTheWay--;
     if (vessels[into] !== target) {
-      // Undone, washed or broken while it ran in: the liquid is gone with what was there.
+      // Undone while it ran in: it is back where it was. Washed: the liquid is gone with what was there.
+      materials.loseFlight(flight);
       recorder.log(t, "transfer", { item: item.id, how, volumeMl: trueCm3, volumeBefore, volumeAfter: volumeBefore + trueCm3, accepted: true });
       return;
     }
-    const { r, landedMl, spiltMl } = putIn(into, item, trueCm3, { shown });
+    const { r, landedMl, spiltMl } = putIn(into, item, trueCm3, { shown, from: flight });
     const ok = r.ok;
+    if (!ok) materials.turnBack(flight, tool);
     sayNotAdded(into, r);
     recorder.log(t, ok ? "transfer" : "warning", {
       item: item.id,
@@ -1475,7 +1544,10 @@ function deliverMeasured(item: Item, trueCm3: number, how: "pipette" | "cylinder
 
 const instruments = new InstrumentPanel(items, {
   selectedItem: () => items.find((i) => i.id === selected),
-  deliver: (item, trueCm3, how, shown) => deliverMeasured(item, trueCm3, how, shown),
+  deliver: (item, trueCm3, how, shown, tool) => deliverMeasured(item, trueCm3, how, shown, tool),
+  toolHolds: (tool) => (materials.load(tool) ? `The ${toolName(tool)} still holds ${holding(materials.load(tool)!)}. Run it in or empty it first.` : null),
+  buretteBefore: () => materials.buretteBefore(),
+  buretteFilled: (before, item) => materials.buretteFilled(before, item),
   say: (text) => ui.toast(text),
   log: (type, detail) => recorder.log(t, type, detail),
   note,
@@ -1492,7 +1564,7 @@ const instruments = new InstrumentPanel(items, {
     note(`${cm3.toFixed(1)} cm³ of ${item?.name ?? "solution"} left in the burette was run to waste, and the burette was rinsed with the new solution.`);
   },
   eyeLevel: () => scene.atEyeLevel,
-}, SEED);
+}, session.instruments);
 const set = instruments.set;
 phMeter = new PhMeter(set.seed);
 recorder.log(0, "instruments", { seed: set.seed });
@@ -1659,7 +1731,7 @@ function endPourSession() {
     // Advice only: the verdict above is the same with the water on or off.
     if (p.to === "sink" && p.verdict!.ok) ui.toast(water.emptied(scene.sinkTap));
     // Emptied after a rinse: what is left on the walls is a negligible film, so the glass counts as clean.
-    bridge.forgetFilm(p.from);
+    bridge.forgetFilm(p.from, p.to as Drain);
   } else recorder.log(t, "separate", { what: "pour", from: p.from, into: p.to, ml, peakMlS: Math.round(p.peak * 10) / 10, by: "hand" });
   updateLayers();
   renderTubes();
@@ -1744,6 +1816,10 @@ scene.onReagentPour = (id, into, ml) => {
     else if (r.code !== "full") p.refused = r.message;
   }
   p.spilt += ml - fits;
+  if (ml > fits) {
+    materials.spill(item, ml - fits, into);
+    showSpills(into);
+  }
   // The same remark is made once in a pour, not every few drops.
   const said = new Set<string>();
   bridge.tidyNotes(into, p.start, (made) => made.filter((o) => {
@@ -1896,7 +1972,7 @@ scene.onVesselPour = (from, to, ml, rate) => {
   const attempt: TransferAttempt = drain ? { route: "drain", from } : { route: "glass", from, to };
   if (!(pourSession?.from === from && pourSession.to === to) && !mayTransfer(attempt).ok) return STOPPED;
   const p = pourSessionFor(from, to);
-  const r = drain ? bridge.pourAway(from, ml, rate) : bridge.pour(from, to, ml, rate);
+  const r = drain ? bridge.pourAway(from, ml, rate, to as Drain) : bridge.pour(from, to, ml, rate);
   if (!r.ok) {
     if (!(p.total > 0 || p.solids)) {
       pourSession = null; // nothing has been poured, so there is nothing to undo
@@ -1906,6 +1982,7 @@ scene.onVesselPour = (from, to, ml, rate) => {
     return 0;
   }
   const out = r.value.leftMl;
+  if (out > r.value.landedMl) showSpills(drain ? from : (to as VesselId));
   p.total += out;
   p.peak = Math.max(p.peak, rate);
   bridge.tidyNotes(from, p.fromStart, collapsePourNotes);
@@ -1916,7 +1993,7 @@ scene.onVesselPour = (from, to, ml, rate) => {
 scene.onTipOut = (from, to) => {
   if (!(pourSession?.from === from && pourSession.to === to) && !mayTransfer({ route: "drain", from }).ok) return;
   const p = pourSessionFor(from, to);
-  const r = bridge.tipOutSolids(from);
+  const r = bridge.tipOutSolids(from, to as Drain);
   if (r.ok && r.value) {
     p.solids = true;
     bridge.note(from, `The solids slid out ${to === "sink" ? "into the sink" : "into the waste container"}.`, "info", { type: "disposed", ruleId: "disposal.tip-out" });
@@ -2451,11 +2528,13 @@ void ANALYSERS;
  * Tap the burette tap for one drop; press and hold it to let it run.
  * Tap the burette tube to read it at eye level and record the reading there.
  */
-type Held =
-  | { kind: "pipette"; tool: string; idx: number; load: Item | null; fromVol?: boolean }
-  | { kind: "boat"; tool: "boat"; item: Item; massG: number; recorded: string }
-  | { kind: "cylinder"; tool: string; idx: number; load: Item | null; m: { trueCm3: number; recorded: number } | null };
+/** Which piece is in the hand. What is in it is not kept here: it stays in the piece, in the hand or out of it (materials.load). */
+type Held = { kind: "pipette"; tool: string; idx: number } | { kind: "boat"; tool: "boat" } | { kind: "cylinder"; tool: string; idx: number };
 let held: Held | null = null;
+/** Being run into a vessel at this moment: neither filled nor emptied again until it has. */
+const runningIn = new Set<string>();
+/** What a piece holds, as it is said: "25.0 cm³ of dilute hydrochloric acid". */
+const holding = (l: Load) => (l.species ? `${l.recorded} of ${l.item!.name}` : `${l.recorded} cm³ of ${l.item ? l.item.name : "your standard solution"}`);
 const toolName = (id: string) => (id.startsWith("pipette") ? `${id.slice(7)} cm³ pipette` : `${id.slice(3)} cm³ measuring cylinder`);
 const itemOf = (id: string | null) => (id ? items.find((i) => i.id === id) : undefined);
 let cylFill: { item: Item; ml: number; stop: () => void } | null = null;
@@ -2464,6 +2543,9 @@ let closeTap: () => void = () => {};
 
 function putDown() {
   if (held) {
+    const load = held.kind !== "boat" ? materials.load(held.tool) : null;
+    if (load) ui.toast(`${toolName(held.tool)} put down. It still holds ${holding(load)}.`);
+    materials.put(held.tool, toolStands());
     held = null;
     scene.setHeldTool(null);
   } else if (selected) {
@@ -2480,9 +2562,9 @@ function holdTool(id: string) {
     scene.setSelected(null);
     panel.setSelected(null);
   }
-  held = id.startsWith("pipette")
-    ? { kind: "pipette", tool: id, idx: TOOL_INDEX[id], load: null }
-    : { kind: "cylinder", tool: id, idx: TOOL_INDEX[id], load: null, m: null };
+  if (held && held.tool !== id) putDown();
+  held = { kind: id.startsWith("pipette") ? "pipette" : "cylinder", tool: id, idx: TOOL_INDEX[id] };
+  materials.put(id, { at: "hand" });
   scene.setHeldTool(id);
   recorder.log(t, "pick-up-tool", { tool: id });
   renderHand();
@@ -2493,32 +2575,107 @@ function renderHand() {
   const el = $("hand");
   const item = itemOf(selected);
   let html = "";
+  const load = held ? materials.load(held.tool) : null;
   if (held?.kind === "pipette") {
-    const p = set.pipettes[held.idx];
-    html = held.load
-      ? `🧪 <b>${toolName(held.tool)}</b>: ${p.spec.recordAs} cm³ of ${held.fromVol ? "your standard solution" : esc(held.load.name)}. <span>Tap the flask or beaker to run it in.</span>`
+    html = load
+      ? `🧪 <b>${toolName(held.tool)}</b>: ${esc(holding(load))}. <span>Tap the flask or beaker to run it in, or the sink or waste to empty it.</span>`
       : `🧪 <b>${toolName(held.tool)}</b> (empty). <span>Tap a bottle of solution to fill it to the line.</span>`;
   } else if (held?.kind === "boat") {
-    html = `⚖️ <b>Weighing boat</b>: ${esc(held.item.name)}, ${held.recorded}. <span>Tap a beaker, flask or the volumetric flask to tip it in.</span>`;
+    html = `⚖️ <b>Weighing boat</b>: ${load ? esc(`${load.item!.name}, ${load.recorded}`) : "empty"}. <span>Tap a beaker, flask or the volumetric flask to tip it in.</span>`;
   } else if (topUp) {
     html = `💧 <b>Topping up the volumetric flask</b>: ${volMarkText()} <span>Let go when the bottom of the meniscus sits on the mark.</span>`;
   } else if (held?.kind === "cylinder") {
     html = cylFill
       ? `📏 <b>${toolName(held.tool)}</b>: <b class="big">${cylFill.ml.toFixed(1)} cm³</b> <span>Let go at the volume you need.</span>`
-      : held.load && held.m
-        ? `📏 <b>${toolName(held.tool)}</b>: ${held.m.recorded} cm³ of ${esc(held.load.name)}. <span>Tap a beaker or flask to pour it in.</span>`
+      : load
+        ? `📏 <b>${toolName(held.tool)}</b>: ${esc(holding(load))}. <span>Tap a beaker or flask to pour it in, or the sink or waste to empty it.</span>`
         : `📏 <b>${toolName(held.tool)}</b> (empty). <span>Press and hold a bottle to pour into it.</span>`;
   } else if (item) {
     html = `🧴 <b>${esc(item.name)}</b> in your hand. <span>Tap glassware to pour${item.kind === "liquid" ? ", or the burette to fill it" : ""}.</span>`;
   }
   el.hidden = !html;
   if (html) $("hand-text").innerHTML = html;
+  renderToolContents();
 }
 $("hand-x").onclick = () => putDown();
 
+/** What stands on the bench shows what is in it. */
+function renderToolContents() {
+  for (const id of Object.keys(TOOL_INDEX)) {
+    const l = materials.load(id);
+    scene.setToolLiquid(id, l && l.ml > 0 ? { ml: l.ml, color: l.item?.color ?? readings(l.portion!, data).liquidColor } : null);
+  }
+}
+/** Where a measuring instrument is when it is not in the hand. */
+const toolStands = (): EquipmentWhere => ({ at: "bench", ws: scene.benches.kitLaidOutAt, x: 0, z: 0 });
+/** Tell the ledger where each vessel is, so that a spill lies where it fell. Moving one moves nothing that is in it. */
+function whereabouts() {
+  for (const id of registry.ids("all")) {
+    const at = scene.standsAt(id);
+    if (fallen.has(id)) materials.put(id, { at: "floor", ...(scene.liesAt(id) ?? { ws: scene.benches.active, x: 0, z: 0 }) });
+    else if (scene.inHand(id)) materials.put(id, { at: "hand" });
+    else if (!haveVessel(id) && id !== "volflask") materials.put(id, { at: "store" });
+    else if (at) materials.put(id, { at: "bench", ...at });
+  }
+}
+
+/** Empty a measuring instrument into the sink or the waste container. */
+function emptyTool(to: Drain): boolean {
+  if (!held || held.kind === "boat") return false;
+  const { tool } = held;
+  const load = materials.load(tool);
+  if (!load || runningIn.has(tool)) return !!load;
+  const verdict = judgeDisposal(materials.asVessel(tool), to);
+  if (!mayTransfer({ route: "tool-drain", item: load.item ?? undefined }).ok) return true;
+  snapshot([], false, true);
+  const { ml } = load;
+  materials.discard(toolPlace(tool), to);
+  if (to === "waste") {
+    green.wasteMl += ml;
+    renderGreen();
+  }
+  if (!verdict.ok) safetySlips++;
+  recorder.log(t, "dispose", { tool, to, ml: Math.round(ml * 100) / 100, solids: false, ok: verdict.ok, reasons: verdict.reasons.join(",") });
+  note(verdict.text, verdict.ok ? "info" : "warning");
+  ui.toast(verdict.text, verdict.ok ? "info" : "warning");
+  renderPPE();
+  renderHand();
+  return true;
+}
+
+/* ---------- spills: they stay where they fell until they are wiped up ---------- */
+/** The colour each was when it was spilt: only for the picture. */
+const spillColor = new Map<string, string>();
+function showSpills(beside: VesselId) {
+  for (const x of materials.spills) if (x.beside === beside && !spillColor.has(x.id)) spillColor.set(x.id, readings(vessels[beside], data).liquidColor);
+  renderSpills();
+}
+function renderSpills() {
+  scene.setSpills(materials.spills.filter((x) => materials.volumeOf(x.id) > 0.05).map((x) => ({ id: x.id, on: x.on, ws: x.ws, x: x.x, z: x.z, color: spillColor.get(x.id) ?? "#dff1ff" })));
+}
+scene.heldToolFull = () => !!held && held.kind !== "boat" && !!materials.load(held.tool) && !runningIn.has(held.tool);
+scene.onSpillTap = (id) => {
+  if (!materials.spills.some((x) => x.id === id)) return;
+  snapshot([], false, true);
+  const ml = materials.volumeOf(id);
+  const { beside } = materials.spills.find((x) => x.id === id)!;
+  materials.wipe(id);
+  recorder.log(t, "cleanup", { what: "spill", beside, ml: Math.round(ml * 100) / 100 });
+  note(`${ml.toFixed(1)} cm³ wiped up with a damp cloth, which goes into the waste container.`);
+  renderSpills();
+};
+
 /* ---------- balance (tare, weigh by spatula) and volumetric flask (make up to the mark) ---------- */
 const BOAT_G = 1.85; // mass of the empty weighing boat
-const boat: { item: Item | null; massG: number } = { item: null, massG: 0 };
+/** The weighing boat, to read: what is in it is kept with the rest of the material. */
+const boat = {
+  get item(): Item | null {
+    return materials.load("boat")?.item ?? null;
+  },
+  get massG(): number {
+    return materials.load("boat")?.g ?? 0;
+  },
+};
 let volMixed = false;
 let volSpoiled = false;
 let topUp: { stop: () => void; water: Item; spiltMl: number } | null = null;
@@ -2545,18 +2702,15 @@ function volMarkText(): string {
 }
 /** Tip a weighed solid into a vessel (all of it: the boat is rinsed in with distilled water). */
 function tipSolid(into: VesselId): boolean {
-  if (held?.kind !== "boat") return false;
-  if (!mayTransfer({ route: "boat", item: held.item, to: into }).ok) return false;
-  const sp = Object.keys(held.item.dispense.adds)[0];
-  const M = molarMass(held.item);
-  const n = M > 0 ? held.massG / M : 0;
-  const r = bridge.add(into, { ...held.item, dispense: { volumeMl: 0, adds: { [sp]: n } } }, { shown: `${held.recorded} weighed on the balance` });
+  const load = held?.kind === "boat" ? materials.load("boat") : null;
+  if (!load?.item) return false;
+  const { item, recorded, g = 0 } = load;
+  if (!mayTransfer({ route: "boat", item, to: into }).ok) return false;
+  const r = bridge.add(into, { ...item, dispense: { volumeMl: 0, adds: { [load.species!]: load.mol! } } }, { shown: `${recorded} weighed on the balance`, from: toolPlace("boat") });
   sayNotAdded(into, r);
   if (r.ok) {
-    recorder.log(t, "transfer-solid", { item: held.item.id, massG: +held.massG.toFixed(4), recorded: held.recorded, into: vesselName(into) });
-    ui.toast(`${held.item.name} tipped into the ${vesselName(into)}; boat rinsed in with distilled water.`);
-    boat.item = null;
-    boat.massG = 0;
+    recorder.log(t, "transfer-solid", { item: item.id, massG: +g.toFixed(4), recorded, into: vesselName(into) });
+    ui.toast(`${item.name} tipped into the ${vesselName(into)}; boat rinsed in with distilled water.`);
     held = null;
     renderBalance();
     renderHand();
@@ -2567,19 +2721,21 @@ function tipSolid(into: VesselId): boolean {
 scene.describeBench = (bt) => {
   const item = itemOf(selected);
   switch (bt.kind) {
-    case "handTool":
-      return { name: toolName(bt.id), verb: held?.tool === bt.id ? "Put it down" : "Pick up" };
+    case "handTool": {
+      const l = materials.load(bt.id);
+      return { name: l ? `${toolName(bt.id)} (${l.recorded} cm³ in it)` : toolName(bt.id), verb: held?.tool === bt.id ? "Put it down" : "Pick up" };
+    }
     case "item": {
       const it = itemOf(bt.id);
       const name = it?.name ?? bt.id;
-      if (held?.kind === "pipette") return { name, verb: held.load ? "Empty the pipette first" : it?.kind === "liquid" ? "Fill the pipette to the line" : "Not a solution" };
-      if (held?.kind === "cylinder") return { name, verb: held.load ? "Empty the cylinder first" : "Hold to pour into the cylinder" };
+      if (held?.kind === "pipette") return { name, verb: materials.load(held.tool) ? "Empty the pipette first" : it?.kind === "liquid" ? "Fill the pipette to the line" : "Not a solution" };
+      if (held?.kind === "cylinder") return { name, verb: materials.load(held.tool) ? "Empty the cylinder first" : "Hold to pour into the cylinder" };
       return { name, verb: selected === bt.id && !mouseHands() ? "Put it down" : "Pick up" };
     }
     case "vessel": {
       const name = vesselName(bt.id);
-      if (held?.kind === "pipette" && held.load) return { name, verb: "Run the pipette in" };
-      if (held?.kind === "cylinder" && held.load && held.m) return { name, verb: `Pour in the ${held.m.recorded} cm³` };
+      if (held?.kind === "pipette" && materials.load(held.tool)) return { name, verb: "Run the pipette in" };
+      if (held?.kind === "cylinder" && materials.load(held.tool)) return { name, verb: `Pour in the ${materials.load(held.tool)!.recorded} cm³` };
       if (item) return { name, verb: `Pour ${item.name} in` };
       if (tapPicksUp({ keepHolding: scene.keepHolding, handsEmpty: scene.handsEmpty() })) return { name, verb: "Pick up" };
       return { name, verb: activeId === bt.id ? "Working here" : "Work in this" };
@@ -2604,14 +2760,15 @@ scene.describeBench = (bt) => {
       } else {
         const name = `Volumetric flask, 250 cm³${vessels.volflask.volumeMl > 0 ? ` (${volMixed ? "mixed" : "not mixed"})` : ""}`;
         if (held?.kind === "boat") return { name, verb: "Tip the solid in" };
-        if (held?.kind === "pipette") return { name, verb: held.load ? (held.fromVol ? "Not back in here" : "Run the pipette in") : volMixed ? "Fill the pipette from it" : "Mix it before pipetting" };
-        if (held?.kind === "cylinder") return { name, verb: held.load ? `Pour in the ${held.m?.recorded} cm³` : "–" };
+        if (held?.kind === "pipette") return { name, verb: materials.load(held.tool) ? (!materials.load(held.tool)!.item ? "Not back in here" : "Run the pipette in") : volMixed ? "Fill the pipette from it" : "Mix it before pipetting" };
+        if (held?.kind === "cylinder") return { name, verb: materials.load(held.tool) ? `Pour in the ${materials.load(held.tool)!.recorded} cm³` : "–" };
         if (item && /water/.test(item.id)) return { name, verb: "Hold: top up with water to the mark" };
         if (item?.kind === "liquid") return { name, verb: `Pour ${item.name} in` };
         if (volSpoiled) return { name, verb: "Wash it out and start again" };
         return { name, verb: vessels.volflask.volumeMl > 0 && !volMixed ? "Stopper and invert to mix" : "Volumetric flask" };
       }
     case "waterTap":
+    case "drain":
     case "info":
       return null;
   }
@@ -2627,11 +2784,13 @@ scene.benchTap = (bt) => {
       const it = itemOf(bt.id);
       if (!it) return false;
       if (held?.kind === "pipette") {
-        if (held.load) ui.toast("Run the pipette into a flask before filling it again.", "warning");
+        if (materials.load(held.tool) || runningIn.has(held.tool)) ui.toast("Run the pipette into a flask, or empty it, before filling it again.", "warning");
         else if (it.kind !== "liquid") ui.toast(`${it.name} is not a solution: it cannot be pipetted.`, "warning");
         else if (it.shelf === "stock" && !onTray(it.id)) ui.toast("Carry this bottle to your bench tray first.", "warning");
         else if (mayTransfer({ route: "fill-tool", item: it }).ok) {
-          held.load = it;
+          const p = set.pipettes[held.idx];
+          snapshot([], false, true);
+          materials.fill(held.tool, it, { ml: p.trueVolumeCm3, recorded: p.spec.recordAs });
           recorder.log(t, "pipette-fill", { item: it.id, tool: held.tool });
           ui.toast(`Pipette filled with ${it.name} using the filler; bottom of the meniscus on the line.`);
           renderHand();
@@ -2639,7 +2798,7 @@ scene.benchTap = (bt) => {
         return true;
       }
       if (held?.kind === "cylinder") {
-        ui.toast(held.load ? "Pour the cylinder into a beaker or flask first." : "Press and hold on the bottle to pour into the cylinder; let go at the volume you need.");
+        ui.toast(materials.load(held.tool) ? "Pour the cylinder into a beaker or flask, or empty it, first." : "Press and hold on the bottle to pour into the cylinder; let go at the volume you need.");
         return true;
       }
       if (selected === bt.id) {
@@ -2666,48 +2825,46 @@ scene.benchTap = (bt) => {
         if (!tipSolid(bt.id)) dropUndo();
         return true;
       }
-      if (held?.kind === "pipette" && held.fromVol && held.load) {
+      if (held?.kind === "pipette" || held?.kind === "cylinder") {
+        const { tool, kind, idx } = held;
+        const load = materials.load(tool);
+        if (runningIn.has(tool)) return true;
+        if (!load) return ui.toast(kind === "pipette" ? "The pipette is empty: tap a bottle of solution to fill it." : "The cylinder is empty: press and hold a bottle to pour into it.", "warning"), true;
         if (activeId !== bt.id) setActive(bt.id);
-        const p = set.pipettes[held.idx];
         const into = bt.id;
-        if (!mayTransfer({ route: "tool", from: "volflask", to: into }).ok) return true; // still in the pipette
-        snapshot();
-        const target = vessels[into];
-        onTheWay++;
-        void scene.deliverWith("pipette", into, readings(vessels.volflask, data).liquidColor).then(() => {
-          onTheWay--;
-          // Undone or washed while it ran in: it left the volumetric flask, and is gone.
-          const gone = vessels[into] !== target;
-          const r = gone ? bridge.pourAway("volflask", p.trueVolumeCm3) : bridge.pour("volflask", into, p.trueVolumeCm3);
-          if (!r.ok) return gone ? undefined : refused(r);
-          note(`${p.spec.recordAs} cm³ of your standard solution added by pipette.`);
-          renderVolFlask();
-        });
-        recorder.log(t, "pipette", { item: "volflask", nominal: p.spec.capacityCm3, how: "hands" });
-        held.load = null;
-        held.fromVol = false;
-        renderHand();
-        return true;
-      }
-      if (held?.kind === "pipette") {
-        if (!held.load) return ui.toast("The pipette is empty: tap a bottle of solution to fill it.", "warning"), true;
-        if (activeId !== bt.id) setActive(bt.id);
-        const p = set.pipettes[held.idx];
-        if (deliverMeasured(held.load, p.trueVolumeCm3, "pipette", `${p.spec.recordAs} cm³ by pipette`)) {
-          recorder.log(t, "pipette", { item: held.load.id, nominal: p.spec.capacityCm3, how: "hands" });
-          held.load = null;
-          renderHand();
+        if (load.portion) {
+          // Drawn from the volumetric flask.
+          if (!mayTransfer({ route: "tool", from: "volflask", to: into }).ok) return true; // still in the pipette
+          snapshot();
+          const target = vessels[into];
+          const { portion } = load;
+          onTheWay++;
+          runningIn.add(tool);
+          void scene.deliverWith("pipette", into, readings(portion, data).liquidColor).then(() => {
+            onTheWay--;
+            runningIn.delete(tool);
+            if (materials.load(tool)?.portion !== portion) return; // undone while it ran in: it is back where it was
+            if (vessels[into] !== target) return materials.discard(toolPlace(tool), "waste"), renderHand(); // washed away with what was there
+            const r = materials.runIn(tool, into);
+            if (!r.ok) return refused(r);
+            const over = r.value.leftMl - r.value.landedMl;
+            if (over > 1e-9) {
+              green.wasteMl += over;
+              ranOver(into, "your standard solution", over);
+              showSpills(into);
+              renderGreen();
+            }
+            note(`${load.recorded} cm³ of your standard solution added by pipette.`);
+            renderHand();
+          });
+          recorder.log(t, "pipette", { item: "volflask", nominal: set.pipettes[idx].spec.capacityCm3, how: "hands" });
+          return true;
         }
-        return true;
-      }
-      if (held?.kind === "cylinder") {
-        if (!held.load || !held.m) return ui.toast("The cylinder is empty: press and hold a bottle to pour into it.", "warning"), true;
-        if (activeId !== bt.id) setActive(bt.id);
-        const c = set.cylinders[held.idx];
-        if (deliverMeasured(held.load, held.m.trueCm3, "cylinder", `${held.m.recorded} cm³ by ${c.spec.capacityCm3} cm³ measuring cylinder`)) {
-          recorder.log(t, "cylinder", { item: held.load.id, recorded: held.m.recorded, size: c.spec.capacityCm3, how: "hands" });
-          held.load = null;
-          held.m = null;
+        const item = load.item!;
+        const { ml, recorded } = load;
+        const size = kind === "pipette" ? set.pipettes[idx].spec.capacityCm3 : set.cylinders[idx].spec.capacityCm3;
+        if (deliverMeasured(item, ml, kind, kind === "pipette" ? `${recorded} cm³ by pipette` : `${recorded} cm³ by ${size} cm³ measuring cylinder`, tool)) {
+          recorder.log(t, kind, kind === "pipette" ? { item: item.id, nominal: size, how: "hands" } : { item: item.id, recorded: Number(recorded), size, how: "hands" });
           renderHand();
         }
         return true;
@@ -2728,6 +2885,8 @@ scene.benchTap = (bt) => {
       }
       return false; // default: eye-level reading
     }
+    case "drain":
+      return emptyTool(bt.to);
     default:
       return false;
   }
@@ -2753,8 +2912,9 @@ function stationTap(id: "balance" | "volflask"): boolean {
       snapshot();
       const portion = portionMassG(item) ?? 0.3;
       const m = portion * (0.75 + 0.5 * session.chance.next()); // one spatula is never exactly the same
-      boat.item = item;
-      boat.massG += m;
+      const species = Object.keys(item.dispense.adds)[0];
+      const M = molarMass(item);
+      materials.fill("boat", item, { ml: 0, recorded: "", g: m, species, mol: M > 0 ? m / M : 0 });
       recorder.log(t, "weigh", { item: item.id, addedG: +m.toFixed(4), reading: balanceText() });
       renderBalance();
       ui.toast(`Spatula of ${item.name} added. Balance: ${balanceText()}`);
@@ -2762,7 +2922,8 @@ function stationTap(id: "balance" | "volflask"): boolean {
     }
     if (held) return ui.toast("Put down what you are holding first.", "warning"), true;
     if (boat.massG > 0 && boat.item) {
-      held = { kind: "boat", tool: "boat", item: boat.item, massG: boat.massG, recorded: balanceText() };
+      held = { kind: "boat", tool: "boat" };
+      materials.read("boat", balanceText());
       recorder.log(t, "pick-up-tool", { tool: "boat", reading: balanceText() });
       renderHand();
       return true;
@@ -2783,36 +2944,36 @@ function stationTap(id: "balance" | "volflask"): boolean {
   }
   if (held?.kind === "pipette") {
     const p = set.pipettes[held.idx];
-    if (!held.load) {
+    const load = materials.load(held.tool);
+    if (runningIn.has(held.tool)) return true;
+    if (!load) {
       if (!volMixed || volSpoiled) return ui.toast(volSpoiled ? "This solution went past the mark: make it again." : "Stopper the flask and invert it to mix before you pipette from it.", "warning"), true;
       if (vessels.volflask.volumeMl < p.trueVolumeCm3) return ui.toast("Not enough solution left in the flask.", "warning"), true;
       if (!mayTransfer({ route: "fill-tool", from: "volflask" }).ok) return true;
-      held.load = items.find((i) => i.kind === "liquid")!; // placeholder item; the liquid comes from the flask
-      held.fromVol = true;
+      snapshot(["volflask"], false, true);
+      const drawn = materials.draw(held.tool, "volflask", p.trueVolumeCm3, p.spec.recordAs);
+      if (!drawn.ok) return refused(drawn), true;
+      renderVolFlask();
       recorder.log(t, "pipette-fill", { item: "volflask", tool: held.tool });
       ui.toast("Pipette rinsed with the solution, then filled to the line from the volumetric flask.");
       renderHand();
       return true;
     }
-    if (held.fromVol) return ui.toast("Run the pipette into a conical flask, not back into the volumetric flask.", "warning"), true;
-    const { load } = held;
-    if (!mayTransfer({ route: "tool", item: load, to: "volflask", doseMl: p.trueVolumeCm3 }).ok) return true; // still in the hand
-    if (!addToVolFlask(load, p.trueVolumeCm3, { shown: `${p.spec.recordAs} cm³ by pipette` })) return true; // still in the hand
-    recorder.log(t, "volflask-add", { item: held.load.id, how: "pipette" });
-    held.load = null;
+    if (!load.item) return ui.toast("Run the pipette into a conical flask, not back into the volumetric flask.", "warning"), true;
+    if (!mayTransfer({ route: "tool", item: load.item, to: "volflask", doseMl: load.ml }).ok) return true; // still in the pipette
+    if (!addToVolFlask(load.item, load.ml, { shown: `${load.recorded} cm³ by pipette`, from: toolPlace(held.tool) })) return true; // still in the pipette
+    recorder.log(t, "volflask-add", { item: load.item.id, how: "pipette" });
     volMixed = false;
     renderVolFlask();
     renderHand();
     return true;
   }
   if (held?.kind === "cylinder") {
-    if (!held.load || !held.m) return true;
-    const { load, m } = held;
-    if (!mayTransfer({ route: "tool", item: load, to: "volflask", doseMl: m.trueCm3 }).ok) return true; // still in the hand
-    if (!addToVolFlask(load, m.trueCm3, { shown: `${m.recorded} cm³ by cylinder` })) return true; // still in the hand
-    recorder.log(t, "volflask-add", { item: held.load.id, how: "cylinder" });
-    held.load = null;
-    held.m = null;
+    const load = materials.load(held.tool);
+    if (!load?.item || runningIn.has(held.tool)) return true;
+    if (!mayTransfer({ route: "tool", item: load.item, to: "volflask", doseMl: load.ml }).ok) return true; // still in the cylinder
+    if (!addToVolFlask(load.item, load.ml, { shown: `${load.recorded} cm³ by cylinder`, from: toolPlace(held.tool) })) return true; // still in the cylinder
+    recorder.log(t, "volflask-add", { item: load.item.id, how: "cylinder" });
     volMixed = false;
     renderVolFlask();
     renderHand();
@@ -2852,7 +3013,7 @@ function stationTap(id: "balance" | "volflask"): boolean {
 
 scene.canHold = (bt) =>
   (bt.kind === "station" && bt.id === "volflask" && !held && /water/.test(selected ?? "") && !volSpoiled) ||
-  (bt.kind === "buretteTap" && instruments.buretteFilled) || (bt.kind === "item" && held?.kind === "cylinder" && !held.load && itemOf(bt.id)?.kind === "liquid");
+  (bt.kind === "buretteTap" && instruments.buretteFilled) || (bt.kind === "item" && held?.kind === "cylinder" && !materials.load(held.tool) && !runningIn.has(held.tool) && itemOf(bt.id)?.kind === "liquid");
 
 scene.benchHold = (bt, down) => {
   if (bt.kind === "station" && bt.id === "volflask") {
@@ -2928,10 +3089,11 @@ scene.benchHold = (bt, down) => {
       if (err) {
         ui.toast(ml <= 0 ? "Hold a little longer to pour some in." : err, "warning");
       } else {
-        held.load = it;
-        held.m = c.measure(ml);
-        recorder.log(t, "cylinder-fill", { item: it.id, recorded: held.m.recorded, size: c.spec.capacityCm3 });
-        ui.toast(`${held.m.recorded} cm³ of ${it.name} in the cylinder (read at the bottom of the meniscus).`);
+        snapshot([], false, true);
+        const m = c.measure(ml);
+        materials.fill(held.tool, it, { ml: m.trueCm3, recorded: String(m.recorded) });
+        recorder.log(t, "cylinder-fill", { item: it.id, recorded: m.recorded, size: c.spec.capacityCm3 });
+        ui.toast(`${m.recorded} cm³ of ${it.name} in the cylinder (read at the bottom of the meniscus).`);
       }
       renderHand();
     }
@@ -3019,7 +3181,7 @@ scene.onPlace = (room, mode) => {
 renderTray();
 // Test hook (headless checks only): ?debug exposes the scene.
 if (DEBUG.has("debug"))
-  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, get volVessel() { return vessels.volflask; }, set, recorder, green, glassC, fallen, setLabPlace, stepAircon, lab, getRoom, placeOf, registry, bridge, session,
+  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, get volVessel() { return vessels.volflask; }, set, recorder, green, glassC, fallen, materials, audit: () => materials.ledger.audit(), setLabPlace, stepAircon, lab, getRoom, placeOf, registry, bridge, session,
     /** Save the session as JSON, play it back, and say what is different from the lab as it stands. */
     replayDifferences: () => {
       const saved = JSON.parse(JSON.stringify(session.record())) as ReturnType<typeof session.record>;
@@ -3296,6 +3458,121 @@ renderPPE();
 renderGreen();
 renderTask();
 renderUndo();
+
+/* ---------- the lab as it was left: kept in this browser, and carried on from if the learner wants ---------- */
+/** How the bench stands: everything the session itself does not hold. */
+interface BenchSaved {
+  collected: string[];
+  stock: string[];
+  arrangement: ReturnType<typeof scene.arrangement>;
+  placeOf: Record<string, Place>;
+  fallen: VesselId[];
+  activeId: VesselId;
+  hotplateLevel: "off" | "low" | "medium" | "high";
+  bathSetC: number;
+  burnerOn: boolean;
+  lab: { place: string; acSetC: number | null };
+  ppe: Record<PPEKey, boolean>;
+  safetySlips: number;
+  green: GreenTally;
+  task: { id: string; flags: TaskFlags; complete: boolean; startIdx: number };
+  measuring: MeasuringState;
+  titration: Record<string, unknown> | null;
+  volFlask: { mixed: boolean; spoiled: boolean };
+  glassC: [VesselId, number][];
+  labels: [VesselId, string][];
+  spillColor: [string, string][];
+  events: typeof recorder.events;
+}
+const benchSaved = (): BenchSaved => ({
+  collected: [...collected], stock: [...benchStock], arrangement: scene.arrangement(), placeOf: { ...placeOf }, fallen: [...fallen], activeId, hotplateLevel, bathSetC, burnerOn,
+  lab: { ...lab }, ppe: { ...ppe }, safetySlips, green: { ...green }, task: { id: task.id, flags: { ...task.flags }, complete: task.complete, startIdx: task.startIdx },
+  measuring: instruments.saveState(), titration: titrationExperiment?.saveAll() ?? null, volFlask: { mixed: volMixed, spoiled: volSpoiled },
+  glassC: [...glassC], labels: [...glassLabels], spillColor: [...spillColor], events: recorder.events,
+});
+let savedTick = -1;
+let sayUnsaved = true;
+/** Save now, if anything has been done. A test is not kept: it is timed, and is not to be taken up again. */
+function saveLab() {
+  if (testState.on || session.clock.tick === savedTick || scene.busy) return;
+  whereabouts();
+  const now = session.snapshot();
+  if (!somethingDone(now)) return;
+  savedTick = session.clock.tick;
+  if (!keep(localStorage, now, benchSaved(), Date.now()) && sayUnsaved) {
+    sayUnsaved = false;
+    ui.toast("This browser has no room to keep your lab: it will not be here after you close the page.", "warning");
+  }
+}
+const SAVE_EVERY_S = 10;
+window.setInterval(saveLab, SAVE_EVERY_S * 1000);
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && saveLab());
+window.addEventListener("pagehide", saveLab);
+
+/** Put the bench back round a session that has been carried on. The vessels and all the material are in it already. */
+function carryOn(b: BenchSaved) {
+  recorder.events.length = 0;
+  for (const id of b.collected) takeApparatus(id);
+  for (const id of b.stock) takeStock(id);
+  scene.arrange(b.arrangement);
+  lab.acSetC = b.lab.acSetC;
+  lab.place = b.lab.place as LabPlaceId;
+  $<HTMLSelectElement>("set-place").value = b.lab.place;
+  renderRoom();
+  Object.assign(ppe, b.ppe);
+  Object.assign(green, b.green);
+  if (b.task.id) {
+    if (!PRACTICALS[b.task.id]) b.task.id = "";
+    else chooseTask(b.task.id);
+  }
+  setActive(b.activeId);
+  for (const [id, place] of Object.entries(b.placeOf)) if (place !== "bench") placeVessel(id, place);
+  hotplateLevel = b.hotplateLevel;
+  $<HTMLSelectElement>("hp-level").value = hotplateLevel;
+  bathSetC = b.bathSetC;
+  $<HTMLInputElement>("bath-set").value = String(bathSetC);
+  if (b.burnerOn) setBurner(true);
+  instruments.loadState(b.measuring, true);
+  if (b.titration) titrationExperiment?.loadAll(b.titration);
+  volMixed = b.volFlask.mixed;
+  volSpoiled = b.volFlask.spoiled;
+  for (const [id, c] of b.glassC) glassC.set(id, c);
+  for (const [id, text] of b.labels) {
+    glassLabels.set(id, text);
+    scene.setVesselLabel(id, text);
+  }
+  for (const [id, c] of b.spillColor) spillColor.set(id, c);
+  for (const id of b.fallen) {
+    const at = materials.where(id);
+    fallen.add(id);
+    scene.leaveOnFloor(id, at?.at === "floor" ? at : { ws: scene.benches.active, x: 0, z: 2 });
+  }
+  safetySlips = b.safetySlips;
+  // What was just done to set the bench out again is not something the learner did.
+  recorder.events.length = 0;
+  recorder.events.push(...b.events);
+  Object.assign(task, { flags: b.task.flags, complete: b.task.complete, startIdx: b.task.startIdx });
+  undoStack.length = 0;
+  for (const draw of [renderPPE, renderGreen, renderTask, renderUndo, renderHeating, renderBalance, renderVolFlask, renderTubes, renderSeparation, renderPapers, renderSpills, renderHand]) draw();
+  titrationPanel?.render();
+  note(`You are carrying on from where you left the lab. Not brought back: ${NOT_SAVED.join("; ")}.`);
+}
+if (resumed) carryOn(resumed.bench);
+else {
+  const before = kept<BenchSaved>(localStorage);
+  if (before) {
+    const when = new Date(before.savedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    const holds = before.session.vessels.filter((v) => before.session.contents[v.id].volumeMl > 0.05).length;
+    hud.showCard(
+      "Carry on where you left off?",
+      `<p>Your lab from ${esc(when)} is still here${holds ? `, with ${holds} vessel${holds > 1 ? "s" : ""} in use` : ""}. Time in the lab stopped when you left.</p>`,
+      [
+        { label: "Carry on", primary: true, run: () => (askToCarryOn(sessionStorage), location.reload()) },
+        { label: "Start afresh", run: () => (forget(localStorage), hud.hideCard()) },
+      ],
+    );
+  }
+}
 
 /* ---------- main loop: fixed-step simulation, decoupled from frame rate ---------- */
 let acc = 0;

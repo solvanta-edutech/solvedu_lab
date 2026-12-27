@@ -549,6 +549,15 @@ export class TitrationExperiment {
     Object.assign(this, rest);
   }
 
+  /** Everything about the practical, setting-up and marks lost included: to carry on after the page has been closed. */
+  saveAll(): Record<string, unknown> {
+    const { config, deps, ...all } = this as unknown as Record<string, unknown>;
+    return structuredClone(all);
+  }
+  loadAll(s: Record<string, unknown>) {
+    for (const [k, v] of Object.entries(structuredClone(s))) if (k in this && k !== "config" && k !== "deps") (this as unknown as Record<string, unknown>)[k] = v;
+  }
+
   /** Called when the conical flask is disposed and replaced between trials. */
   onFlaskReset() {
     this.acidAdded = false;

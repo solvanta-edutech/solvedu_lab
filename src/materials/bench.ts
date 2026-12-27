@@ -522,6 +522,21 @@ export class BenchMaterials implements BridgeWatcher {
     return [...this.loads.keys()];
   }
 
+  /** What a careful learner reads on it now. */
+  read(tool: string, recorded: string) {
+    const load = this.loads.get(tool);
+    if (!load || load.recorded === recorded) return;
+    load.recorded = recorded;
+    this.write("read", tool, recorded);
+  }
+  /** An instrument's contents in the shape of a vessel's, for the rules on what may go down a sink. */
+  asVessel(tool: string): VesselView {
+    const load = this.loads.get(tool);
+    if (load?.portion) return load.portion;
+    const { [WATER]: _, ...species } = load ? this.ofLoad(load) : {};
+    return this.bridge.looseContents(load?.ml ?? 0, species, load?.item?.modelled === false ? [load.item.name] : []);
+  }
+
   /** Is there enough in the bottle? */
   canTake(item: Item, ml: number): boolean {
     const s = this.supply(item.id);
@@ -612,6 +627,18 @@ export class BenchMaterials implements BridgeWatcher {
     this.write("loseFlight", id);
   }
 
+  /** It could not go in after all: it is still in the instrument it was let go from. */
+  turnBack(id: PlaceId, tool: string) {
+    const f = this.flights.get(id);
+    if (!f || this.loads.has(tool)) return;
+    const m = new Moves();
+    m.add(contentsOf(f.item, f.ml), id, toolPlace(tool), "both");
+    this.flights.delete(id);
+    this.loads.set(tool, { item: f.item, ml: f.ml, recorded: f.ml.toFixed(1) });
+    this.ledger.post({ cause: "still in the instrument", kind: "act", moves: m.list });
+    this.write("turnBack", id, tool);
+  }
+
   /** Some of a flight, or of a load, has gone into a vessel. */
   private takeFrom(place: PlaceId, ml: number) {
     const f = this.flights.get(place);
@@ -682,15 +709,16 @@ export class BenchMaterials implements BridgeWatcher {
     return id;
   }
   /** A drop that was not wanted after all goes back up. The burette's own scale has been put back already. */
-  buretteBack(id: PlaceId) {
+  buretteBack(id: PlaceId, airMl = 0) {
     const f = this.flights.get(id);
     if (!f) return;
     const m = new Moves();
     m.add(contentsOf(f.item, f.ml), id, "instrument:burette", "both");
+    if (airMl > 0) m.add(contentsOf(f.item, airMl), "instrument:burette-jet", "instrument:burette", "to");
     this.flights.delete(id);
     this.ledger.post({ cause: "put back in the burette", kind: "act", moves: m.list });
     this.noteBurette();
-    this.write("buretteBack", id);
+    this.write("buretteBack", id, airMl);
   }
   buretteEmptied(before: { item: Item | null; ml: number }) {
     const m = new Moves();
@@ -912,7 +940,7 @@ export class BenchMaterials implements BridgeWatcher {
 
 type Equipment = Pick<MaterialsState, "loads" | "flights" | "papers" | "spills"> & { burette: { itemId: string | null; scale: number } };
 export type MaterialsPoint = Equipment & { mark: number };
-const AGAIN = new Set(["fill", "draw", "runIn", "launch", "loseFlight", "discard", "buretteRan", "buretteBack", "spill", "wipe", "put", "breakGlass", "replaceBroken"]);
+const AGAIN = new Set(["fill", "draw", "runIn", "launch", "turnBack", "read", "loseFlight", "discard", "buretteRan", "buretteBack", "spill", "wipe", "put", "breakGlass", "replaceBroken"]);
 
 const split = (p: PlaceId): [string, string] => [p.slice(0, p.indexOf(":")), p.slice(p.indexOf(":") + 1)];
 /** Where a tool's load is, in the ledger. */

@@ -15,7 +15,12 @@ export interface InstrumentHooks {
   say?: (text: string) => void;
   selectedItem(): Item | undefined;
   /** Add a true volume of a liquid to the flask; returns false if refused (e.g. overflow). */
-  deliver(item: Item, trueCm3: number, how: "pipette" | "cylinder" | "burette", shown?: string): boolean;
+  deliver(item: Item, trueCm3: number, how: "pipette" | "cylinder" | "burette", shown?: string, tool?: string): boolean;
+  /** If this piece still has something in it, which must be seen to before it is filled: what to say. */
+  toolHolds(tool: string): string | null;
+  /** What the burette had before it is filled, for the ledger (materials/bench.ts); and that it has been. */
+  buretteBefore(): { item: Item | null; ml: number };
+  buretteFilled(before: { item: Item | null; ml: number }, item: Item): void;
   log(type: LabEvent["type"], detail: Record<string, unknown>): void;
   note(text: string, kind?: "info" | "warning"): void;
   /** Walk to the equipment store (from a "collect it first" hint). */
@@ -64,10 +69,10 @@ export class InstrumentPanel {
   private announced = false;
   private avail: Available = { burette: false, flask: false, pipettes: [], cylinders: [] };
 
-  constructor(items: Item[], hooks: InstrumentHooks, seed = (Date.now() >>> 0) % 1_000_000) {
+  constructor(items: Item[], hooks: InstrumentHooks, glassware: InstrumentSet) {
     this.items = items;
     this.hooks = hooks;
-    this.set = new InstrumentSet(seed);
+    this.set = glassware;
     this.build();
     this.drawBurette();
     this.renderTable();
@@ -155,7 +160,10 @@ export class InstrumentPanel {
     if (!item) return;
     const p = this.set.pipettes[Number($<HTMLSelectElement>("pip-size").value)];
     if (!this.allow(item, "pipette", p.trueVolumeCm3)) return;
-    const ok = this.hooks.deliver(item, p.trueVolumeCm3, "pipette", `${p.spec.recordAs} cm³ by pipette`);
+    const tool = `pipette${p.spec.capacityCm3}`;
+    const full = this.hooks.toolHolds(tool);
+    if (full) return this.msg(full);
+    const ok = this.hooks.deliver(item, p.trueVolumeCm3, "pipette", `${p.spec.recordAs} cm³ by pipette`, tool);
     if (ok) this.hooks.log("pipette", { item: item.id, nominal: p.spec.capacityCm3 });
   }
 
@@ -166,9 +174,12 @@ export class InstrumentPanel {
     const target = Number($<HTMLInputElement>("cyl-vol").value);
     const err = c.validTarget(target);
     if (err) return this.msg(err);
+    const tool = `cyl${c.spec.capacityCm3}`;
+    const full = this.hooks.toolHolds(tool);
+    if (full) return this.msg(full);
     const m = c.measure(target);
     if (!this.allow(item, "cylinder", m.trueCm3)) return;
-    const ok = this.hooks.deliver(item, m.trueCm3, "cylinder", `${m.recorded} cm³ by ${c.spec.capacityCm3} cm³ measuring cylinder`);
+    const ok = this.hooks.deliver(item, m.trueCm3, "cylinder", `${m.recorded} cm³ by ${c.spec.capacityCm3} cm³ measuring cylinder`, tool);
     if (ok) this.hooks.log("cylinder", { item: item.id, recorded: m.recorded, size: c.spec.capacityCm3 });
   }
 
@@ -186,7 +197,9 @@ export class InstrumentPanel {
   private refill(item: Item) {
     this.hooks.checkpoint?.();
     const before = this.bItem();
+    const had = this.hooks.buretteBefore();
     const wasted = this.set.burette.fill(item.id);
+    this.hooks.buretteFilled(had, item);
     if (wasted > 0) this.hooks.wasted?.(before, wasted);
     this.pendingInitial = null;
     this.announced = false;

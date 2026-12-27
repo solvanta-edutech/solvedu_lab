@@ -21,6 +21,7 @@ export type Route =
   | "boat" // R9
   | "glass" // R10 tipped into other glassware
   | "drain" // R11 the sink or the waste container
+  | "tool-drain" // R16 a pipette or cylinder, emptied into either
   | "panel-pour" // R12
   | "panel-separate" // R13 filter, decant, funnel, distil
   | "guided-acid" // R14
