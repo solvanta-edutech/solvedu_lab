@@ -203,10 +203,13 @@ void _moveFraction(Vessel from, Vessel to, double f, bool Function(String) pick,
     }
   }
   for (final e in from.indicatorDrops.entries.toList()) {
-    final m = (e.value * f).round();
+    final m = e.value * f;
     from.indicatorDrops[e.key] = e.value - m;
     to.indicatorDrops[e.key] = (to.indicatorDrops[e.key] ?? 0) + m;
-    if (!to.indicators.contains(e.key)) to.indicators.add(e.key);
+    // A trace from a film is not seen.
+    if (from.indicators.contains(e.key) && !to.indicators.contains(e.key)) {
+      to.indicators.add(e.key);
+    }
   }
   final before = to.volumeMl;
   to.volumeMl += volumeMl;
@@ -228,7 +231,7 @@ void _loseFraction(Vessel v, double f) {
     v.species[s] = math.max(0, v.amount(s) * keep);
   }
   for (final id in v.indicatorDrops.keys.toList()) {
-    v.indicatorDrops[id] = (v.indicatorDrops[id]! * keep).round();
+    v.indicatorDrops[id] = v.indicatorDrops[id]! * keep;
   }
   for (final s in v.forms.keys.toList()) {
     final by = v.forms[s]!;
@@ -245,19 +248,25 @@ void _loseFraction(Vessel v, double f) {
   v.volumeMl *= keep;
 }
 
+/// How much of each solid lies at the bottom, and so is no part of a film.
+double Function(String) _sediment(Vessel v) =>
+    (s) => _isSettled(s) ? double.infinity : (v.settled[s] ?? 0.0);
+
 /// Pour [ml] of the well-mixed liquid; suspended precipitate goes, settled solids stay.
 /// Returns the volume that landed in the receiver.
 ///
 /// Stage 4 consequences: pouring faster than the receiver takes splashes (a quarter
 /// of the pour runs onto the bench), asking for more than the room overflows onto
 /// the bench, a hot source or cold receiver is a hazard worth saying, and an
-/// unrinsed source carries its traces into the receiver. [rateMlS] is the pour rate
-/// in cm³/s (the UI's careful/steady/quick choice); without it no splash is judged.
+/// unrinsed receiver adds its film. A source that is emptied keeps a film, taken out
+/// of what is poured; [clings] is false for a pipette, which is calibrated for what it
+/// delivers. [rateMlS] is the pour rate in cm³/s (the UI's careful/steady/quick
+/// choice); without it no splash is judged.
 double transfer(Vessel from, Vessel to, double ml, double t,
-    [double? rateMlS]) {
-  final avail = from.volumeMl;
-  final room = to.capacityMl - to.volumeMl;
-  final requested = math.max(0.0, math.min(ml, avail));
+    [double? rateMlS, bool clings = true]) {
+  var avail = from.volumeMl;
+  final room = math.max(0.0, to.capacityMl - to.volumeMl - filmMl(to));
+  var requested = math.max(0.0, math.min(ml, avail));
   if (!(requested > 0)) return 0;
   _warnHot(from, t);
   if (from.tempC >= _shockFromC &&
@@ -276,20 +285,31 @@ double transfer(Vessel from, Vessel to, double ml, double t,
         });
   }
 
-  final into = math.min(requested, room);
-  final spill = requested - into; // the receiver was full: it runs down the outside
+  var into = 0.0;
+  var spill = 0.0;
   var splash = 0.0;
-  if (into > 0 &&
-      rateMlS != null &&
-      rateMlS > _splashAboveMlS(_isNarrow(to))) {
-    splash = into * _splashLossPct;
-    if (splash > avail - into) splash = math.max(0.0, avail - into);
+  void share() {
+    into = math.min(requested, room);
+    spill = requested - into; // the receiver was full: it runs down the outside
+    splash = 0;
+    if (into > 0 &&
+        rateMlS != null &&
+        rateMlS > _splashAboveMlS(_isNarrow(to))) {
+      splash = into * _splashLossPct;
+      if (splash > avail - into) splash = math.max(0.0, avail - into);
+    }
+  }
+
+  share();
+  if (clings && into + splash + spill >= avail - 1e-9) {
+    leaveFilm(from, _sediment(from)); // the vessel ends empty: a drop stays on the glass
+    avail = from.volumeMl;
+    requested = math.min(ml, avail);
+    if (!(requested > 0)) return 0; // there was only a film's worth
+    share();
   }
   final bench = splash + spill; // lost to the bench, not received by anyone
-  if (into + bench >= avail - 1e-9) {
-    recordUnrinsed(from); // the vessel ends empty: keep a drop's trace
-  }
-  flushUnrinsed(to, t); // traces in an unrinsed receiver join what you pour in
+  flushUnrinsed(to, t, from.tempC); // the film in an unrinsed receiver joins what you pour in
 
   if (bench > 0) _loseFraction(from, bench / avail);
   if (into > 0) {
@@ -325,10 +345,8 @@ double transfer(Vessel from, Vessel to, double ml, double t,
 /// Filter into a receiver; every solid stays on the paper (returned as the residue).
 Map<String, double> filter(Vessel from, Vessel into, double t) {
   _warnHot(from, t);
-  if (from.volumeMl > 0) {
-    recordUnrinsed(from); // the flask ends empty: remember a drop's trace
-  }
-  flushUnrinsed(into, t);
+  leaveFilm(from, _sediment(from)); // the flask ends empty: a drop stays on the glass
+  flushUnrinsed(into, t, from.tempC);
   final residue = <String, double>{};
   for (final e in from.species.entries.toList()) {
     if (_isSolid(e.key) && e.value > 0) {
@@ -390,10 +408,12 @@ void centrifuge(Vessel v, double t) {
 double decant(Vessel from, Vessel into, double t) {
   final liquid = from.volumeMl;
   final v = math.max(
-      0.0, math.min(liquid - decantLeavesMl, into.capacityMl - into.volumeMl));
+      0.0,
+      math.min(liquid - decantLeavesMl,
+          into.capacityMl - into.volumeMl - filmMl(into)));
   if (!(v > 0)) return 0;
   _warnHot(from, t);
-  flushUnrinsed(into, t);
+  flushUnrinsed(into, t, from.tempC);
   final keep = from.centrifuged;
   // Naturally settled sediment stays behind too, even without centrifuging.
   final settledBehind = from.species.entries.any((e) =>
@@ -485,7 +505,7 @@ Layer? drainLowerLayer(Vessel from, Vessel into, double t) {
     return null;
   }
   final low = ls.first;
-  flushUnrinsed(into, t);
+  flushUnrinsed(into, t, from.tempC);
   low.species.forEach((s, n) {
     from.species[s] = math.max(0, from.amount(s) - n);
     into.species[s] = into.amount(s) + n;
@@ -493,7 +513,9 @@ Layer? drainLowerLayer(Vessel from, Vessel into, double t) {
   if (low.aqueous) {
     from.indicatorDrops.forEach((id, drops) {
       into.indicatorDrops[id] = (into.indicatorDrops[id] ?? 0) + drops;
-      if (!into.indicators.contains(id)) into.indicators.add(id);
+      if (from.indicators.contains(id) && !into.indicators.contains(id)) {
+        into.indicators.add(id);
+      }
     });
     from.indicatorDrops.clear();
     from.indicators.clear();
@@ -527,7 +549,7 @@ class DistilResult {
 DistilResult distil(Vessel from, Vessel into, double headC, double t) {
   final fractions = <String>[];
   var collected = 0.0;
-  flushUnrinsed(into, t);
+  flushUnrinsed(into, t, into.tempC);
   final order = sepLiquids.entries
       .where((e) => from.amount(e.key) > 0 && e.value.bp <= headC)
       .toList()

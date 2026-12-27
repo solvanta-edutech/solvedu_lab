@@ -11,7 +11,7 @@ Two smaller faults of the same kind:
 - The film has solutes but no liquid. When it joins the next contents their volume does not change.
 - Sediment that stays in the vessel is written into the film too.
 
-The phone app has its own copy of the engine (`app/lib/engine/chem_engine.dart` and `separation.dart`) with the same fault. It is not changed here.
+The phone app has its own copy of the engine (`app/lib/engine/chem_engine.dart` and `separation.dart`) with the same fault. It was corrected afterwards: see `PHONE_FILM_CORRECTION.md`.
 
 ## How much, measured on 40 cm³ of copper(II) sulfate solution
 
@@ -89,7 +89,7 @@ Each was looked at by itself. None was removed or loosened to pass.
 | `materials`: "says what the engine counts twice" | that the double count is reported | replaced by `film.test.ts`: there is none |
 | `session`: the golden run | model `2026.12-s1` | only the label is new; every number is the same |
 
-The shared scenario (`contamination-after-filter` in `fixtures/scenarios/consequences.json`) is also read by the phone app's tests. The file is unchanged, and the web test states the corrected figures itself. **The web and the phone app now differ there**, until a correction of the phone app is approved.
+The shared scenario (`contamination-after-filter` in `fixtures/scenarios/consequences.json`) is also read by the phone app's tests. It was left as it was at first, and the web test stated the corrected figures itself. The phone app's engine now has the same correction, so the file holds the corrected figures and both read them. `PHONE_FILM_CORRECTION.md` compares the two engines.
 
 ## Found on the way, and not changed
 

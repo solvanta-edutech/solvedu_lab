@@ -41,7 +41,8 @@ void main() {
     final res = filter(v, flask, 0);
     expect(res['Cu(OH)2(s)']!, greaterThan(0));
     expect(flask.amount('Cu(OH)2(s)'), 0);
-    expect((flask.volumeMl - (40 - filterPaperRetainsMl)).abs(), lessThan(1e-6));
+    // The paper keeps some, and a film stays on the glass.
+    expect((flask.volumeMl - (40 - filterPaperRetainsMl - dropMl)).abs(), lessThan(1e-6));
   });
 
   test('decant after centrifuging leaves the pellet', () {
