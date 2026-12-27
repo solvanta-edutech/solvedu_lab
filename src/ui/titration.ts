@@ -30,6 +30,7 @@ export class TitrationPanel {
   private readonly hclInput = $<HTMLInputElement>("tit-hcl");
   private lastSig = "";
   private lastReport = "";
+  private lastButtons = "";
 
   constructor(model: TitrationExperiment, hooks: TitrationPanelHooks) {
     this.model = model;
@@ -78,9 +79,12 @@ export class TitrationPanel {
         .join("");
       this.hint.textContent = v.hint;
       this.hint.hidden = !v.hint;
-      this.actions.innerHTML = v.actions
+      // The readings below change many times a second. A button replaced between the press and the release never gets
+      // its click, so the buttons are replaced only when they are different ones.
+      const buttons = v.actions
         .map((a) => `<button data-tit-action="${a.id}"${a.primary ? ' class="primary"' : ""}>${a.label}</button>`)
         .join("");
+      if (buttons !== this.lastButtons) this.actions.innerHTML = this.lastButtons = buttons;
       this.status.innerHTML = v.status
         .map((s) => `<div><dt>${s.label}</dt><dd>${s.value}</dd></div>`)
         .join("");

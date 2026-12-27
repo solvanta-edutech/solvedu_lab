@@ -219,6 +219,7 @@ function disposeAndReset() {
     if (hasSolids(vessel())) green.wasteSolids++;
   }
   const hadContents = disposedMl > 0 || hasSolids(vessel());
+  pickUpFallen(activeId);
   bridge.renew(activeId); // a tube stays a tube
   if (activeId === "flask") titrationExperiment?.onFlaskReset();
   if (hadContents)
@@ -257,6 +258,7 @@ function resetExperiment() {
     const v = vessels[id];
     disposedMl += v.volumeMl;
     if (hasSolids(v)) disposedSolids++;
+    pickUpFallen(id);
     bridge.renew(id);
     wipeLabel(id);
   }
@@ -309,10 +311,11 @@ const TOOL_INDEX: Record<string, number> = { pipette25: 0, pipette20: 1, cyl10: 
  * Glass follows the temperature of the liquid in it; empty glass on a heat source keeps heating,
  * towards the source's own temperature, far past anything a liquid reaches. A sudden change could
  * crack it, and the learner is warned (interaction/hazards.ts), but it breaks nothing here: no
- * figure for when real glass cracks has been found. Dropped glass smashes.
+ * figure for when real glass cracks has been found. Dropped glass lands whole, with a warning, for
+ * the same reason.
  * Broken glass stays where it fell until it is swept up. This is bench-level behaviour, outside
  * the shared engine. */
-const broken = new Set<VesselId>();
+const fallen = new Set<VesselId>();
 const glassC = new Map<VesselId, number>();
 const dryWarned = new Set<VesselId>();
 
@@ -423,29 +426,27 @@ function glassTick(id: VesselId, v: VesselView, dt: number) {
   glassC.set(id, g);
 }
 
-/** Record a broken vessel: its contents are lost onto the bench or floor. The scene shows it. */
-function breakGlass(id: VesselId, why: string, at: { x: number; y: number } | null) {
-  const v = vessels[id];
-  const spilled = Math.round(v.volumeMl * 10) / 10;
-  const corrosive = (v.species["H+"] ?? 0) / Math.max(v.volumeMl / 1000, 1e-9) > 0.5 || (v.species["OH-"] ?? 0) / Math.max(v.volumeMl / 1000, 1e-9) > 0.5;
-  broken.add(id);
+/**
+ * A vessel was dropped. It lies on the floor with everything it held, until it is picked up. The learner is warned that
+ * real glass could break; no chance or height of breaking is made up. An impact model, once there is one, belongs here.
+ */
+function glassFell(id: VesselId) {
+  const ml = Math.round(vessels[id].volumeMl * 10) / 10;
+  fallen.add(id);
   safetySlips++;
-  recorder.log(t, "glass-broken", { vessel: id, how: "dropped", spilledMl: spilled, glassC: Math.round(glassC.get(id) ?? roomC()) });
-  const spill = spilled > 0 ? ` ${spilled} cm³ spilled on the floor${corrosive ? ": it is corrosive, so wipe it up with plenty of water and tell the teacher" : ""}.` : "";
-  note(`${why}${spill} Don't touch the pieces: tap the broken glass to sweep it up with the dustpan and brush.`, "warning");
-  ui.toast(`Crash! The ${vesselName(id)} smashed on the floor.`, "warning");
-  hud.flash("Broken glass");
-  bridge.renew(id); // what was in it is gone
-  glassC.set(id, roomC());
-  if (at) {
-    const r = $("stage").getBoundingClientRect();
-    liveFx.shatter({ x: at.x - r.left, y: at.y - r.top }, { shards: 18, radius: 70, lingering: false });
-    liveFx.flash(80);
-  }
+  recorder.log(t, "glass-dropped", { vessel: id, volumeMl: ml, broke: false, shows: "not-modelled" });
+  note(
+    `The ${vesselName(id)} was let go of past the edge of the bench and fell to the floor. Real glass could break there${ml > 0 ? ` and spill the ${ml} cm³ in it` : ""}. EduLabs does not simulate the impact, so it is whole and has lost nothing. Set glassware down on the bench, away from the edge. Tap the "Glass on floor" tag to pick it up.`,
+    "warning",
+  );
+  ui.toast(`The ${vesselName(id)} fell on the floor. Real glass could have broken.`, "warning");
+  hud.flash("Glass on the floor");
+  applyHeat();
   renderTubes();
+  renderPPE();
 }
 
-const haveVessel = (id: VesselId) => registry.has(id) && collected.has(registry.type(id).kitId) && !broken.has(id);
+const haveVessel = (id: VesselId) => registry.has(id) && collected.has(registry.type(id).kitId) && !fallen.has(id);
 
 function setActive(id: VesselId) {
   if (!haveVessel(id)) {
@@ -574,7 +575,7 @@ function watchHazards() {
   watch.settle(labFacts, t, scene.busy || onTheWay > 0);
   const a = streaming();
   if (a) tellHazards(hazardsOf(a, labFacts), a);
-  if (burnerOn) tellHazards(standingHazards(registry.ids("all").filter((id) => vessels[id].volumeMl > 0 && !broken.has(id)), labFacts));
+  if (burnerOn) tellHazards(standingHazards(registry.ids("all").filter((id) => vessels[id].volumeMl > 0), labFacts));
 }
 
 /* ---------- more than fits ---------- */
@@ -854,6 +855,8 @@ function wipeLabel(id: VesselId) {
 
 function returnApparatus(id: string) {
   if (!collected.delete(id)) return;
+  // A piece on the floor is picked up first: it cannot go back into the store and stay on the floor.
+  for (const v of registry.ids()) if (registry.type(v).kitId === id) pickUpFallen(v);
   for (const v of registry.ids()) if (registry.type(v).kitId === id) wipeLabel(v);
   scene.world.setApparatusOnBench(id, false);
   recorder.log(t, "return-apparatus", { item: id });
@@ -917,7 +920,7 @@ function applyHeat() {
   for (const id of registry.ids()) {
     if (!registry.type(id).heat.length) continue;
     // In the hand it is off the heat, whatever it stood on.
-    const p = scene.inHand(id) ? "bench" : placeFor(id);
+    const p = scene.inHand(id) || fallen.has(id) ? "bench" : placeFor(id);
     bridge.setHeat(id, p, p === "hotplate" ? HEAT.hotplateW[hotplateLevel] : p === "tripod" && burnerOn ? HEAT.bunsenW : 0, p === "bath" ? bathSetC : null);
   }
 }
@@ -2152,17 +2155,18 @@ scene.onSplintTest = (id, splint, depth) => {
   ui.toast(r.text);
   return r;
 };
-scene.onVesselBroken = (id, at) => breakGlass(id, `The ${vesselName(id)} was let go of past the edge of the bench and smashed on the floor. Always set glassware down on the bench, away from the edge.`, at);
-
-scene.onShardsTap = (id) => {
-  scene.clearShards(id);
-  broken.delete(id);
-  bridge.renew(id);
-  glassC.set(id, roomC());
-  wipeLabel(id);
+scene.onVesselFallen = glassFell;
+/** Take a vessel up off the floor, to where it stood, with what is in it. */
+function pickUpFallen(id: VesselId) {
+  if (!fallen.delete(id)) return;
+  scene.clearFallen(id);
   scene.setVesselGone(id, false);
-  recorder.log(t, "cleanup", { vessel: id });
-  note(`Broken glass swept up with the dustpan and brush into the broken-glass bin. A new ${vesselName(id)} from the store is in its place.`);
+  applyHeat();
+  recorder.log(t, "glass-picked-up", { vessel: id, volumeMl: Math.round(vessels[id].volumeMl * 10) / 10 });
+}
+scene.onFallenTap = (id) => {
+  pickUpFallen(id);
+  note(`The ${vesselName(id)} is back where it stood, with what was in it. In a real lab, check it for cracks before you use it again.`);
   renderTubes();
 };
 
@@ -3015,7 +3019,7 @@ scene.onPlace = (room, mode) => {
 renderTray();
 // Test hook (headless checks only): ?debug exposes the scene.
 if (DEBUG.has("debug"))
-  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, get volVessel() { return vessels.volflask; }, set, recorder, green, glassC, broken, setLabPlace, stepAircon, lab, getRoom, placeOf, registry, bridge, session,
+  Object.assign(window as object, { __lab: scene, __edu: { takeApparatus, takeStock, setActive, vessels, select, instruments, titration: titrationExperiment, task, get volVessel() { return vessels.volflask; }, set, recorder, green, glassC, fallen, setLabPlace, stepAircon, lab, getRoom, placeOf, registry, bridge, session,
     /** Save the session as JSON, play it back, and say what is different from the lab as it stands. */
     replayDifferences: () => {
       const saved = JSON.parse(JSON.stringify(session.record())) as ReturnType<typeof session.record>;

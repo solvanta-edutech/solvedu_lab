@@ -177,7 +177,7 @@ def t06_hot_glass(L):
     time.sleep(1.5)
     c = [e["hazard"] for e in L.log("hazard")]
     check(c == ["thermal-shock", "thermal-shock"], f"warned {c}")
-    check(not L.js("()=>__edu.broken.size") and not L.log("glass-broken") and L.slips() == n, "it broke, or cost a slip")
+    check(not L.log("glass-broken") and L.slips() == n, "it broke, or cost a slip")
     return "400 °C glass: warned by a cylinder and a bottle, never broken, no slip"
 
 

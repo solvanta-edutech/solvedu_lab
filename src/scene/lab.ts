@@ -38,7 +38,7 @@ const INFO_NAMES: Record<InfoKey, string> = {
   forceps: "Forceps",
   splints: "Wooden splints",
   marker: "Marker pen",
-  shards: "Broken glass",
+  fallen: "Glass on the floor",
   waste: "Chemical waste container",
   aircon: "Air conditioner",
   weather: "Room thermometer and barometer",
@@ -2555,48 +2555,43 @@ export class LabScene {
     this.dummy.rotation.set(0, 0, 0);
   }
 
-  /* ---------- glass that breaks when it is dropped ---------- */
+  /* ---------- glass that is dropped ---------- */
 
-  /** A vessel broke (the scene has already shown it); `at` is where, on screen. */
-  onVesselBroken: (id: VesselId, at: { x: number; y: number } | null) => void = () => {};
-  /** The learner tapped broken glass: sweep it up. */
-  onShardsTap: (id: VesselId) => void = () => {};
+  /**
+   * A vessel fell to the floor. It lands whole, with what it holds: there is no measured model of an impact here, so
+   * whether real glass would have broken is not guessed. With such a model, this is where it would be asked.
+   */
+  onVesselFallen: (id: VesselId) => void = () => {};
+  /** The learner tapped a vessel on the floor: pick it up. */
+  onFallenTap: (id: VesselId) => void = () => {};
 
-  private shards = new Map<VesselId, THREE.Group>();
+  private fallen = new Map<VesselId, THREE.Group>();
 
-  /** Take a vessel out of the scene (or put a fresh one back): off the camera's layer and the pointer's. */
+  /** Take a vessel off its place in the scene (or put it back): off the camera's layer and the pointer's. */
   setVesselGone(id: VesselId, gone: boolean) {
     if (!this.inScene(id)) return;
     this.liftObject(id).traverse((o) => (gone ? o.layers.set(31) : o.layers.set(0)));
   }
 
-  /** Pieces of broken glass, scattered round a point (bench units); tap them to sweep up. */
-  private spawnShards(id: VesselId, at: THREE.Vector3, spread: number) {
-    this.clearShards(id);
+  /** Stand a likeness of the vessel on the floor (bench units), under a tag that can be seen and tapped from the bench. */
+  private layOnFloor(id: VesselId, at: THREE.Vector3) {
+    this.clearFallen(id);
     const g = new THREE.Group();
-    // Broken glass catches the light: a bright edge-lit blue that shows on a pale floor or a dark bench.
-    const glass = new THREE.MeshStandardMaterial({ color: "#a9d8ea", emissive: "#3d7d96", emissiveIntensity: 0.35, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
-    const small = isTube(id) || (this.extra(id)?.widest ?? Infinity) < 0.012;
-    const n = small ? 10 : 18;
-    for (let i = 0; i < n; i++) {
-      const sz = (small ? 0.045 : 0.09) * (0.5 + Math.random()) * Math.max(1, spread * 0.8);
-      const tri = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(sz, 0, sz * (Math.random() - 0.5)),
-        new THREE.Vector3(sz * Math.random(), 0, sz * (0.6 + Math.random() * 0.6)),
-      ]);
-      tri.computeVertexNormals();
-      const m = new THREE.Mesh(tri, glass);
-      const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * 0.25 * spread;
-      m.position.set(Math.cos(a) * r, 0.005 + Math.random() * 0.01, Math.sin(a) * r);
-      m.rotation.set((Math.random() - 0.5) * 0.4, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.4);
-      g.add(m);
-    }
-    // A wider invisible pad, so the pieces are easy to tap.
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.3 * spread, 0.3 * spread, 0.03, 16), new THREE.MeshBasicMaterial({ visible: false }));
+    const obj = this.liftObject(id);
+    // The parts point back at the vessel in their userData, which cannot be copied; the likeness needs none of it.
+    const kept = new Map<THREE.Object3D, THREE.Object3D["userData"]>();
+    obj.traverse((o) => {
+      kept.set(o, o.userData);
+      o.userData = {};
+    });
+    const glass = obj.clone(true);
+    for (const [o, u] of kept) o.userData = u;
+    glass.position.set(0, 0, 0);
+    glass.scale.setScalar(this.rootScaleOf(obj));
+    g.add(glass);
+    // A wider invisible pad, so it is easy to tap.
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.03, 16), new THREE.MeshBasicMaterial({ visible: false }));
     g.add(pad);
-    // A small warning tag above the pieces, so nobody walks into them and they're easy to find.
     const c = document.createElement("canvas");
     c.width = 320;
     c.height = 96;
@@ -2609,42 +2604,37 @@ export class LabScene {
     x.font = "bold 40px system-ui, sans-serif";
     x.textAlign = "center";
     x.textBaseline = "middle";
-    x.fillText(at.y < -0.5 ? "⚠ Glass on floor" : "⚠ Broken glass", 160, 50);
+    x.fillText("⚠ Glass on floor", 160, 50);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-    tag.scale.set(0.5 * Math.max(1, spread * 0.8), 0.15 * Math.max(1, spread * 0.8), 1);
-    if (at.y < -0.5) {
-      // On the floor, out of the bench view: show the tag just inside the bench edge above where
-      // the glass fell, so it can be seen (and tapped) without turning the camera.
-      const c = this.benches.clampToSurface(this.benches.active, this.local(at), 0.15);
-      const over = this.rootOf(c, 0.55);
-      tag.position.copy(over.sub(at));
-    } else tag.position.y = 0.35 * Math.max(1, spread);
+    tag.scale.set(0.56, 0.168, 1);
+    // The floor is out of the bench view: the tag shows just inside the bench edge above where it fell.
+    const edge = this.benches.clampToSurface(this.benches.active, this.local(at), 0.15);
+    tag.position.copy(this.rootOf(edge, 0.55).sub(at));
     tag.renderOrder = 6;
     g.add(tag);
     g.position.copy(at);
     g.traverse((o) => {
-      o.userData.shards = id;
-      o.userData.info = "shards";
+      o.userData = { fallen: id, info: "fallen" };
     });
     this.root.add(g);
-    this.shards.set(id, g);
+    this.fallen.set(id, g);
   }
 
-  clearShards(id: VesselId) {
-    const g = this.shards.get(id);
+  clearFallen(id: VesselId) {
+    const g = this.fallen.get(id);
     if (!g) return;
     this.root.remove(g);
-    this.shards.delete(id);
+    this.fallen.delete(id);
   }
 
-  /** Broken glass under a press, if any: it lies in front of everything else for the hand. */
-  private shardsUnder(p: Point): VesselId | null {
-    if (!this.shards.size) return null;
+  /** A vessel on the floor under a press, if any: its tag lies in front of everything else for the hand. */
+  private fallenUnder(p: Point): VesselId | null {
+    if (!this.fallen.size) return null;
     this.ray(p);
-    const hit = this.raycaster.intersectObjects([...this.shards.values()], true)[0];
-    return hit ? (hit.object.userData.shards as VesselId) : null;
+    const hit = this.raycaster.intersectObjects([...this.fallen.values()], true)[0];
+    return hit ? (hit.object.userData.fallen as VesselId) : null;
   }
 
   /* ---------- picking up glassware and pouring it into another vessel ---------- */
@@ -4387,18 +4377,17 @@ export class LabScene {
       d.obj.rotation.z += f.spin.z * dt;
       const floor = this.root.worldToLocal(new THREE.Vector3(0, 0, 0)).y + 0.04;
       if (cur.y <= floor) {
-        // Smash: the vessel is gone, its pieces lie on the floor where it landed.
+        // It lands upright, whole and with what it holds, where it fell.
         const at = new THREE.Vector3(cur.x, floor, cur.z);
-        const scr = this.rootScreen(at);
         d.obj.rotation.set(0, 0, 0);
         d.obj.position.copy(d.homePos);
         this.setHeld(d.id, false);
+        this.layOnFloor(d.id, at);
         this.setVesselGone(d.id, true);
-        this.spawnShards(d.id, at, 1.4);
         this.stream.visible = false;
         const id = d.id;
         this.vesselDrag = null;
-        this.onVesselBroken(id, scr);
+        this.onVesselFallen(id);
       }
       return;
     }
@@ -4786,8 +4775,8 @@ export class LabScene {
       this.splint.visible = false;
       this.splintDrag = null;
     }
-    const shards = this.shardsUnder(p);
-    if (shards) return { owner: "operate", tap: () => this.onShardsTap(shards) };
+    const fallen = this.fallenUnder(p);
+    if (fallen) return { owner: "operate", tap: () => this.onFallenTap(fallen) };
     if (this.kept) return this.claimHolding(this.kept, p);
     if (this.hand.thing) return this.claimReagent(p);
     const hit = this.pick(p);

@@ -53,6 +53,15 @@ A reaction runs only if everything it uses is there. The engine keeps no species
 - A solvent in a pipette, cylinder or burette is judged as it moves, not while it is held. Step 2 gives those places contents.
 - What runs over is counted but has no place on the bench yet.
 - The lab still refuses to let a vessel over 50 °C be lifted by hand, or a lit burner or hot plate be moved. These are not transfers, and were not changed.
-- Dropped glass still smashes, as before. It has no threshold, and no model either.
+- Dropped glass lands whole and keeps what it holds, with a warning and a slip. There is no impact model, so breaking is not simulated.
 - The engine's own warning about hot liquid in a cold tube (60 °C into 40 °C) is a teaching value in `instruments.json`. It breaks nothing.
 - The phone app's own engine has none of this.
+
+## The 64 results that the water guard changed
+
+3,738 mixtures and separations were run through the engine before and after. 3,674 are the same to the last digit. These 64 are not:
+
+- **56: a solid put into a neat solvent** (propanone, hexane, ethyl ethanoate or kerosene), whichever went in first. It used to dissolve or react as if in water. Now it stays as it is.
+- **8: sodium in 0.1 cm³ of water**, from methyl orange, phenolphthalein, universal indicator or Brady's reagent, whichever went in first. More sodium used to react than there was water for. Now 0.00173 mol reacts, and not 0.00211.
+
+The full list, with the numbers before and after, is in `docs/STAGE1_CHANGED_RESULTS.md`.

@@ -283,7 +283,7 @@ Stage 6 of the features taken from the reference recording.
 - **Sodium goes where it is put (Stage 1).** A narrow neck, less than 50 cm³ of water, or water poured onto dry sodium is a warning and a safety slip, and the reaction follows. The 50 cm³ has no source yet. In a liquid that holds no water it stays sodium, and the lab says that no result is modelled.
 - The stoichiometry property test now lets a reaction use up water as well as make it (sodium does), as long as the difference is whole H₂O units. The web and Flutter tests that list the stockroom bottles now run to CHEM-0042.
 
-## v0.25: glass that breaks
+## v0.25: hot, cold and dropped glass
 
 Stage 5 of the features taken from the reference recording. It is all in the bench layer (`main.ts` and the scene), so the engine and the fixtures it shares with the Flutter app are unchanged.
 
@@ -291,11 +291,8 @@ Stage 5 of the features taken from the reference recording. It is all in the ben
   - A beaker heated dry gets a warning in its notes once the glass passes 100 °C.
   - Its readout shows "Dry glass 260 °C: let it cool before adding liquid".
 - **Thermal shock is a warning (Stage 1).** Glass used to crack at a jump of 150 °C, or 70 °C for test tubes. No source for either figure was found, so they are gone. The lab warns from the makers' ratings (100 °C and 30 °C) and breaks nothing.
-- **Dropped glass smashes.** Carry a vessel past the edge of the bench and the prompt warns "let go here and it falls". You can only reach an arm's length out. Let go and it tumbles to the floor and shatters.
-- **Broken glass stays until it is swept up.** Bright glass pieces lie where they fell, under a yellow "⚠ Broken glass" tag (for glass on the floor, the tag shows just inside the bench edge, so it can be seen from the bench view). Tap the pieces or the tag to sweep them into the broken-glass bin with the dustpan and brush. A fresh vessel then takes the broken one's place (its label wiped).
-- **Until then the vessel can't be used.** Each breakage is logged (`glass-broken`, with how, the spill and the glass temperature; `cleanup`) and counts as a safety slip.
+- **Dropped glass lands whole (Stage 1).** Carry a vessel past the edge of the bench and the prompt warns "let go here and it falls". Let go and it falls to the floor. It used to shatter; nothing measured says when it would, so now it keeps all it holds, the learner is warned that real glass could break, and it counts as a safety slip. It stays on the floor under a yellow "⚠ Glass on floor" tag, and cannot be used, until the tag is tapped to pick it up. Logged as `glass-dropped` and `glass-picked-up`.
 - A hot vessel still can't be picked up by hand (over 50 °C): pouring hot liquid goes through the Pour panel, as with tongs.
-- The 2D shatter effect gained `lingering: false`, so the 3D lab doesn't leave screen-fixed crack lines behind when the camera moves.
 
 ## v0.24: marker-pen labels, and emptying glassware into the sink or the waste
 

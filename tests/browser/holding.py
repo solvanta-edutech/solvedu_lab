@@ -151,7 +151,7 @@ def t04_edge_never_drops_a_clicked_glass(L):
     L.move(dict(x=p["x"], y=min(p["y"], L.h - 60)), 8)
     L.m.click(p["x"], min(p["y"], L.h - 60))
     L.frames(20)
-    check(not L.js("__t.broken()"), "the beaker fell and broke")
+    check(not L.js("__t.fallen()"), "the beaker fell")
     L.page.keyboard.press("Escape")
     L.on_bench()
     return "a click past the edge does not drop it; Esc puts it back"
@@ -393,7 +393,7 @@ def t17_touch_tap_and_set_down(L):
     check(L.thing() and dist(a, L.settled()) < G.POS_EPS, "the pinch moved or dropped the glass")
     L.js("document.querySelector('[data-hb=down]').click()")
     L.on_bench()
-    check(not L.js("__t.broken()"), "broke")
+    check(not L.js("__t.fallen()"), "fell")
     return "tap, pinch, set down"
 
 

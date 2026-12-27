@@ -67,7 +67,7 @@ JS = r"""
     },
     vol(n) { return E.vessels[n].volumeMl; },
     lost() { let s = 0; for (const v of Object.values(E.vessels)) for (const o of v.observations) if (o.type === 'splash' || o.type === 'overflow') s += Number(o.params?.lostMl ?? 0); return s; },
-    broken() { return [...E.broken]; },
+    fallen() { return [...E.fallen]; },
     walk() { const w = L.walker; return { x: w.x, z: w.z, yaw: w.yaw, pitch: w.pitch, sx: w.stick.x, sy: w.stick.y, gliding: w.gliding, mode: L.mode }; },
   };
 })()
@@ -547,7 +547,7 @@ def t12_touchcancel_past_edge(L):
     L.tcancel()
     end = time.time() + 7
     while time.time() < end:
-        b = L.js("__t.broken()")
+        b = L.js("__t.fallen()")
         check(not b, f"touchCancel dropped and broke {b}")
         time.sleep(0.2)
     pos = L.on_bench(home[1])
@@ -699,7 +699,7 @@ def t18_keys_and_mode_while_holding(L):
     a = L.settled(); L.page.mouse.move(p["x"] + 100, p["y"]); L.frames(4)
     check(dist(a, L.pos()) < 1e-3, "a later mouse move moved the beaker")
     L.up()
-    check(not L.js("__t.broken()").__len__(), "beaker broke")
+    check(not L.js("__t.fallen()").__len__(), "beaker broke")
     L.page.keyboard.press("q")  # already standing: harmless
     return f"keys waited; beaker back at rest {f(a)}"
 
@@ -716,12 +716,12 @@ def t19_release_over_header(L):
     check(L.poll(lambda: not L.held(), 5), f"still held after release over the header: {L.held()}")
     # Pointing at the header aims past the far edge of the bench, so the app may let the beaker fall there;
     # that ends the drag too. What must not happen is a beaker still held or floating.
-    broke = L.poll(lambda: L.js("__t.broken()"), 4)
+    broke = L.poll(lambda: L.js("__t.fallen()"), 4)
     pos = L.settled() if broke else L.on_bench(home[1])
     L.move(dict(x=p["x"] + 120, y=p["y"])); L.frames(4)
     check(not L.held() and dist(L.pos(), pos) < 1e-3, "beaker still follows the mouse")
     L.settle_cam(); L.cam_same(c0, "after releasing over the header")
-    return "drag ended; beaker fell past the far edge and broke" if broke else f"drag ended, beaker at {f(pos)}"
+    return "drag ended; beaker fell past the far edge" if broke else f"drag ended, beaker at {f(pos)}"
 
 
 def t20_blur_mid_pour(L):

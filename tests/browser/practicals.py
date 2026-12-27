@@ -597,6 +597,11 @@ def P_tit(L):
             L.p.click(f"#tit-actions [data-tit-action={i}]", force=HAND)  # the card redraws its buttons, which a slow machine never sees at rest
     act("read", "inspect", "clamp", "stopcock", "rinse-burette", "fill", "bubbles")
     check(L.js("() => __edu.titration.burette.filled && __edu.titration.burette.bubblesCleared"), "burette not ready")
+    # A button that has not changed must not be replaced while the readings beside it change: its click would be lost.
+    act_open()
+    same = L.js("""() => new Promise((ok) => { const b = document.querySelector('#tit-actions button'), v = __edu.vessels.flask; let n = 0;
+        const f = () => { v.tempC += 0.7; if (++n < 12) return setTimeout(f, 120); v.tempC -= 8.4; ok(!b || b.isConnected); }; f(); })""")
+    check(same, "the card replaced a button that had not changed")
     out = []
     for trial in range(3):
         if trial:
@@ -868,6 +873,7 @@ def W7(L):
 
 
 def W8(L):
+    """Dropped glass lands whole, with what it held: there is no impact model, and the learner is told so."""
     L.ppe()
     L.kit("beaker250")
     L.pour("water", "enter")
@@ -878,30 +884,34 @@ def W8(L):
           const q = __t.toScreen(__lab.root.localToWorld(__lab.rootOf({ x, z: s.maxZ + d }, 0)));
           if (q.y < 632 && __t.onCanvas(q.x, q.y)) return [q.x, q.y]; } return null; }""")
     check(edge, "no canvas pixel past the bench edge")
+    held = "() => JSON.stringify([__edu.vessels.beaker.volumeMl, __edu.vessels.beaker.species])"
+    before, slips = L.js(held), L.js("() => __edu.recorder.context().safetySlips")
     L.drag(L.at("beaker"), edge)
-    ev = L.until("() => { const e = __t.evs('glass-broken').pop(); return e && e.detail; }", "beaker smashes", 40)
-    check(ev["how"] == "dropped" and ev["spilledMl"] > 19, f"event {ev}")
-    check(L.js("() => __edu.broken.has('beaker')"), "beaker not marked broken")
+    ev = L.until("() => { const e = __t.evs('glass-dropped').pop(); return e && e.detail; }", "beaker lands", 40)
+    check(ev["broke"] is False and ev["shows"] == "not-modelled" and ev["volumeMl"] > 19, f"event {ev}")
+    check(not L.js("() => __t.evs('glass-broken').length"), "it was said to have broken")
+    check(L.js(held) == before, f"it lost something: {before} -> {L.js(held)}")
+    check(L.js("() => __edu.recorder.context().safetySlips") == slips + 1, "not one slip")
+    check(L.js("() => __edu.green.wasteMl") == 0, "a spill was counted")
+    check(L.js("() => __edu.fallen.has('beaker') && !!__lab.fallen.get('beaker')"), "it is not on the floor")
     L.settle()
-    shard = """() => { const g = __lab.shards.get('beaker'); if (!g) return null; let out = null;
-        L0: for (const m of g.children) { const c = __t.centre(m); if (!c) continue; const q = __t.toScreen(c);
-          if (q.z > 1 || !__t.onCanvas(q.x, q.y)) continue;
-          for (let dx = -4; dx <= 4; dx += 2) for (let dy = -4; dy <= 4; dy += 2) { __lab.ray({ clientX: q.x + dx, clientY: q.y + dy, x: q.x + dx, y: q.y + dy });
-            if (__lab.raycaster.intersectObjects([g], true).length) { out = [q.x + dx, q.y + dy]; break L0; } } }
-        return out; }"""
-    q, view = None, "bench"
+    tag = """() => { const g = __lab.fallen.get('beaker'); let out = null; g.updateMatrixWorld(true);
+        for (const m of g.children) { if (!m.isSprite) continue; const q = __t.toScreen(m.getWorldPosition(m.position.clone()));
+          if (q.z <= 1 && __t.onCanvas(q.x, q.y)) out = [q.x, q.y]; } return out; }"""
+    q = None
     for view in ("bench", "room", "overhead"):
         L.p.click(f"[data-cam={view}]"); L.frames(2); L.settle(); L.frames(4)
-        q = L.js(shard)
+        q = L.js(tag)
         if q:
             break
-    check(q, "no shard visible to click")
+    check(q, "no tag visible to tap")
     L.p.mouse.click(*q)
-    L.until("() => __t.evs('cleanup').length && !__edu.broken.has('beaker')", "shards swept up", 10)
+    L.until("() => __t.evs('glass-picked-up').length && !__edu.fallen.has('beaker')", "picked up", 10)
+    check(L.js(held) == before, "it lost something when it was picked up")
     L.p.click("[data-cam=bench]"); L.frames(2); L.settle()
     L.at("beaker")
     L.pour("water", "enter")
-    check(L.js("() => __edu.vessels.beaker.volumeMl") > 19, "new beaker does not hold water")
+    check(L.js("() => __edu.vessels.beaker.volumeMl") > 39, "the beaker cannot be used again")
     # put it away and collect it again through the inventory
     L.put_down()
     L.p.click("#lb-inventory"); L.p.click("[data-inv-tab=equipment]")
@@ -911,13 +921,13 @@ def W8(L):
     L.p.click(row + "[data-inv-act=collect]")
     L.until("() => __t.evs('take-apparatus').length === 2", "beaker collected again", 5)
     L.p.click("#inv-x"); L.settle(); L.at("beaker")
-    return f"smashed ({ev['spilledMl']} cm³ spilled), swept from the {view} view, replaced, collected again"
+    return f"fell whole with its {ev['volumeMl']} cm³, picked up from the {view} view, used, returned, collected again"
 
 
 TESTS = [("P1 h2", P_h2), ("P2 co2", P_co2), ("P3 neut", P_neut), ("P4 ppt", P_ppt), ("P5 disp", P_disp), ("P6 carb", P_carb),
          ("P7 std", P_std), ("P8 hotox", P_hotox), ("P9 tit", P_tit),
          ("W1 walking", W1), ("W2 carry", W2), ("W3 workstation switch", W3), ("W4 tidy bench", W4), ("W5 keyboard", W5),
-         ("W6 drawer and camera", W6), ("W7 instrument room", W7), ("W8 broken glass", W8)]
+         ("W6 drawer and camera", W6), ("W7 instrument room", W7), ("W8 dropped glass", W8)]
 
 
 def main():
