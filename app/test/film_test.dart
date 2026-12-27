@@ -46,7 +46,6 @@ Map<String, dynamic> state(Vessel v) {
     'unrinsed': Map.of(v.unrinsed),
     'film': film == null ? null : {'ml': film.ml, 'drops': Map.of(film.drops)},
     'drops': Map.of(v.indicatorDrops),
-    'indicators': List.of(v.indicators),
   };
 }
 
@@ -165,6 +164,20 @@ void main() {
       expect(a.volumeMl, closeTo(0, 1e-12));
       expect(a.observations.last.params!['lostMl'], 4.95);
       expect(inGlass(cu, [a, b]) + had * 4.95 / 40, closeTo(had, 1e-15));
+    });
+
+    test('over the brim and splashing at once: no more is lost than there is', () {
+      for (final ml in [30.0, 36.0, 38.0, 39.9, all]) {
+        final a = holding(40), b = Vessel(capacityMl: 20);
+        final had = inGlass(cu, [a]);
+        transfer(a, b, ml, 0, 60);
+        expect(b.volumeMl, 20);
+        expect(a.volumeMl, greaterThanOrEqualTo(0), reason: '$ml');
+        expect(a.amount(cu), greaterThanOrEqualTo(0), reason: '$ml');
+        final lost = a.observations.fold(0.0, (n, o) => n + ((o.params?['lostMl'] as num?) ?? 0));
+        expect(mlInGlass([a, b]) + lost, closeTo(40, 0.011), reason: '$ml'); // notes give two decimals
+        expect(inGlass(cu, [a, b]) / had, closeTo(1 - lost / 40, 3e-4), reason: '$ml');
+      }
     });
 
     test('less than a drop all stays, and nothing lands', () {

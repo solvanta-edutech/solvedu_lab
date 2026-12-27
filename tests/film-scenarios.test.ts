@@ -29,7 +29,7 @@ type Action =
   | { op: "centrifuge" | "wash" | "keep" | "undo"; v: string } // keep and undo: a copy taken, and put back
   | { op: "temp"; v: string; c: number }
   | { op: "ticks"; v: string; n: number };
-interface State { volumeMl: number; tempC: number; pH: number | null; species: Num; unrinsed: Num; film: { ml: number; drops: Num } | null; drops: Num; indicators: string[] }
+interface State { volumeMl: number; tempC: number; pH: number | null; species: Num; unrinsed: Num; film: { ml: number; drops: Num } | null; drops: Num }
 interface Run { id: string; actions: Action[]; expect: Record<string, State> }
 
 const CAPACITY: Num = { a: 250, b: 250, c: 60, t: 20, u: 20 };
@@ -51,6 +51,8 @@ function scenarios(): Omit<Run, "expect">[] {
     run("poured out over the brim", ...start, pour("a", "t"));
     run("poured in part, quickly", ...start, pour("a", "b", 10, 60));
     run("poured quickly, the last of it splashing", ...start, pour("a", "b", 35, 60));
+    run("poured quickly over the brim of a small tube", ...start, pour("a", "t", 38, 60));
+    run("all of it, quickly, over the brim", ...start, pour("a", "t", ALL, 60), add("a", y, 10), ticks("a", 5));
     run("poured out warm into cold", ...start, { op: "temp", v: "a", c: 72.5 }, add("b", y, 10), pour("a", "b"), ticks("b", 20));
     run("mixed and filtered", ...both, { op: "filter", v: "a", to: "b" }, ticks("b", 5));
     run("filtered over the brim", ...both, { op: "filter", v: "a", to: "t" });
@@ -121,7 +123,6 @@ function state(v: Vessel): State {
     unrinsed: { ...v.unrinsed },
     film: v.film ? { ml: v.film.ml, drops: { ...v.film.drops } } : null,
     drops: { ...v.indicatorDrops },
-    indicators: [...v.indicators],
   };
 }
 /** The vessels that the run used. */

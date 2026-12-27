@@ -60,19 +60,22 @@ New: `app/test/film_test.dart`, `tests/film-scenarios.test.ts` and `fixtures/sce
 
 ## Web against phone
 
-The web engine made `film.json`: 230 runs with nine reagents and their partners, and with carbonates, oils and distilling. They pour in part, pour out, run over, splash, filter, decant, run off a layer, distil, refill, rinse, wash, undo, and pour again and again. Both test suites read it.
+The web engine made `film.json`: 248 runs with nine reagents and their partners, and with carbonates, oils and distilling. They pour in part, pour out, run over, splash, filter, decant, run off a layer, distil, refill, rinse, wash, undo, and pour again and again. Both test suites read it.
 
-3,488 numbers are compared: volume, every substance, film, indicator drops, temperature and pH. The largest difference is 2.3 × 10⁻¹⁶ of the value. That is the last bit of the number. Nothing is above rounding.
+3,706 numbers are compared: volume, every substance, film, indicator drops, temperature and pH. The largest difference is 2.3 × 10⁻¹⁶ of the value. That is the last bit of the number. Nothing is above rounding.
 
 ## A saved session
 
 The phone saves the record of the work: actions, observations, the event stream, the notebook and safety. It does not save what is in the beaker, so it saves no film. Nothing in old records has to change, and what they say was said is not altered.
 
+## A second fault, corrected in its own commit
+
+A fast pour that also ran over could lose more than there was. 40 cm³, with 38 poured quickly into a 20 cm³ tube, left −0.0015 mol of copper: less than nothing. The web limits the splash to what is left after the overflow. The phone now has the same line. It is a transfer rule and not the film, so it is a commit by itself and can be refused by itself.
+
 ## Older differences from the web, found and not changed
 
-These were there before. Only the last can be met on the 2D bench, which has none of the actions in the others. The 230 runs keep away from them.
+These were there before. Only the last can be met on the 2D bench, which has none of the actions in the others. The 248 runs keep away from them.
 
-- **Running over and splashing at once.** The phone can lose more than there is. 40 cm³, with 38 poured quickly into a 20 cm³ tube, leaves −0.0015 mol of copper. The web limits the splash to what is left.
 - **Running off a lower layer.** The phone does not check for room, so the receiver can hold more than it can. The film's room is not checked there either.
 - **Filtering into a vessel that is too small.** The amounts agree. The phone does not say that some ran over.
 - **Distilling.** The web takes no more of a liquid than the vessel's volume. The phone has no such limit.

@@ -296,7 +296,8 @@ double transfer(Vessel from, Vessel to, double ml, double t,
         rateMlS != null &&
         rateMlS > _splashAboveMlS(_isNarrow(to))) {
       splash = into * _splashLossPct;
-      if (splash > avail - into) splash = math.max(0.0, avail - into);
+      // What runs over is lost too: only what is left after both can splash.
+      splash = math.min(splash, avail - requested);
     }
   }
 
