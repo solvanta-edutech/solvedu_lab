@@ -211,6 +211,8 @@ void main() {
       expect(v.volumeMl, 0);
       expect(v.unrinsed['Na+'], closeTo(0.04 * (0.05 / 40), 1e-12));
       expect(v.unrinsed['Cu(OH)2(s)'], closeTo(0.02 * (0.05 / 40), 1e-12));
+      expect(v.film!.ml, 0.05);
+      expect(v.film!.drops, isEmpty);
       expect(hasNote(v, 'not rinsed'), isFalse); // only warns when they join new contents
     });
 
@@ -218,7 +220,8 @@ void main() {
       final v = dirtyFlask();
       filter(v, Vessel(), 0);
       addVolume(v, item('water'), 10, 0);
-      expect(v.volumeMl, closeTo(10, 1e-9));
+      expect(v.volumeMl, closeTo(10.05, 1e-9)); // with the film's own liquid
+      expect(v.film, isNull);
       expect(v.species['Na+'], closeTo(0.04 * (0.05 / 40), 1e-12));
       expect(v.species['SO4^2-'], closeTo(0.02 * (0.05 / 40), 1e-12));
       expect(v.species['Cu(OH)2(s)'], closeTo(0.02 * (0.05 / 40), 1e-12));

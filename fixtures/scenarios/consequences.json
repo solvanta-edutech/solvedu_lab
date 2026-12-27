@@ -333,10 +333,10 @@
         "noNotes": [],
         "receiver": {
           "species": {
-            "Na+": 0.039,
-            "SO4^2-": 0.0195
+            "Na+": 0.03895,
+            "SO4^2-": 0.019475
           },
-          "volumeMl": 39,
+          "volumeMl": 38.95,
           "tempC": 25,
           "sealed": false,
           "pressureAtm": null,
@@ -349,7 +349,7 @@
           "SO4^2-": 0.000025,
           "Cu(OH)2(s)": 0.000025
         },
-        "volumeMl": 10,
+        "volumeMl": 10.05,
         "tempC": 25,
         "sealed": false,
         "pressureAtm": null,

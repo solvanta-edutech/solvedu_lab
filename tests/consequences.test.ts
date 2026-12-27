@@ -321,18 +321,7 @@ interface FixRun {
   expect: FixSide & { receiver?: FixSide };
 }
 
-/**
- * The phone app reads the same file, and its own engine still counts the film twice (docs/FILM_CORRECTION.md). So
- * the file keeps what the phone app gives, and what the corrected engine gives is said here. Both go when the phone
- * app is corrected: that is a change to it, which needs approval of its own.
- */
-const FILM_CORRECTED: Record<string, Partial<FixRun["expect"]>> = {
-  "contamination-after-filter": {
-    volumeMl: 10.05,
-    receiver: { species: { "Na+": (0.04 * 38.95) / 40, "SO4^2-": (0.02 * 38.95) / 40 }, volumeMl: 38.95, tempC: 25, unrinsed: {}, forms: {} },
-  },
-};
-const runs = (fixture as unknown as { runs: FixRun[] }).runs.map((r) => ({ ...r, expect: { ...r.expect, ...FILM_CORRECTED[r.id] } }));
+const runs = (fixture as unknown as { runs: FixRun[] }).runs;
 
 function run(r: FixRun) {
   const v = createVessel(r.setup.capacityMl ?? 250);
@@ -408,7 +397,7 @@ function compute(r: FixRun): FixSide & { receiver?: FixSide } {
 if (process.env.REGEN_FIXTURE) {
   writeFileSync(
     new URL("../fixtures/scenarios/consequences.json", import.meta.url),
-    `${JSON.stringify({ ...fixture, runs: runs.filter((r) => !FILM_CORRECTED[r.id]).map((r) => ({ ...r, expect: { ...r.expect, ...compute(r) } })) }, null, 2)}\n`,
+    `${JSON.stringify({ ...fixture, runs: runs.map((r) => ({ ...r, expect: { ...r.expect, ...compute(r) } })) }, null, 2)}\n`,
   );
 }
 

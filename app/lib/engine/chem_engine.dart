@@ -14,10 +14,12 @@ const _roomTempC = 25.0;
 const _waterHeatCapacity = 4.18; // J / (g K)
 const _eps = 1e-9;
 const _kw = 1e-14;
-const _dropMl = 0.05;
+/// One drop, cm³: also what clings to glass that is emptied without rinsing.
+/// Mirrors DROP_ML in the TS engine.
+const dropMl = 0.05;
 const _maxSensibleDrops = 10;
 
-int _drops(double ml) => math.max(1, (ml / _dropMl).round());
+int _drops(double ml) => math.max(1, (ml / dropMl).round());
 
 enum ObsKind { observation, warning, info, test }
 
@@ -58,6 +60,16 @@ class LabObservation {
       );
 }
 
+/// The liquid clinging to unrinsed glass, cm³, and the drops of indicator in it.
+class Film {
+  double ml = 0;
+  final Map<String, double> drops = {};
+
+  Film copy() => Film()
+    ..ml = ml
+    ..drops.addAll(drops);
+}
+
 class Vessel {
   Vessel({this.capacityMl = 250});
 
@@ -71,8 +83,9 @@ class Vessel {
   final Map<String, double> lastActiveAt = {};
   final List<LabObservation> observations = [];
 
-  /// Indicator drops added, per indicator id (one drop = 0.05 mL).
-  final Map<String, int> indicatorDrops = {};
+  /// Indicator drops added, per indicator id (one drop = 0.05 mL). Pouring shares them
+  /// out, so a vessel can hold part of a drop.
+  final Map<String, double> indicatorDrops = {};
 
   /// pH from the equilibrium solver while dissolved carbonate is present.
   double? eqPH;
@@ -119,10 +132,14 @@ class Vessel {
   /// Moles of each gas trapped in the headspace of a stoppered vessel.
   final Map<String, double> headGas = {};
 
-  /// Trace moles of the previous contents left clinging to the glass when the
-  /// vessel was emptied without rinsing (one drop's worth). They join the contents
-  /// the next time anything goes in — contamination you can see in the readings.
+  /// The film left clinging to the glass when the vessel was emptied without rinsing:
+  /// moles of each substance in the last drop. It is taken out of what was poured
+  /// (docs/FILM_CORRECTION.md), and joins the contents the next time liquid goes in —
+  /// contamination you can see in the readings.
   final Map<String, double> unrinsed = {};
+
+  /// The liquid of that film, and the indicator in it. Null on dry glass.
+  Film? film;
 
   double amount(String s) => species[s] ?? 0;
 
@@ -147,6 +164,7 @@ class Vessel {
     v.sealed = sealed;
     v.headGas.addAll(headGas);
     v.unrinsed.addAll(unrinsed);
+    v.film = film?.copy();
     v.stirred = stirred;
     for (final e in forms.entries) {
       v.forms[e.key] = Map.of(e.value);
@@ -251,7 +269,7 @@ bool addItem(Vessel v, LabItem item, double t,
   final addVol = item.volumeMl;
   v.centrifuged = false; // adding anything stirs up a packed pellet
   v.settled.clear(); // …and lifts settled sediment back into suspension
-  if (v.volumeMl + addVol > v.capacityMl) {
+  if (v.volumeMl + addVol + (addVol > 0 ? filmMl(v) : 0) > v.capacityMl) {
     v.note(
         t,
         'The flask would overflow (capacity ${v.capacityMl.round()} mL). '
@@ -262,7 +280,9 @@ bool addItem(Vessel v, LabItem item, double t,
         params: {'capacityMl': v.capacityMl.round()});
     return false;
   }
-  flushUnrinsed(v, t); // traces left in an unrinsed vessel join the new contents
+  // The film left in an unrinsed vessel joins the first liquid to go in. A solid by
+  // itself does not take it up.
+  if (addVol > 0) flushUnrinsed(v, t, _roomTempC);
   if (addVol > 0) {
     final total = v.volumeMl + addVol;
     v.tempC = v.volumeMl > 0
@@ -292,12 +312,12 @@ bool addItem(Vessel v, LabItem item, double t,
     if (prev <= _maxSensibleDrops && after > _maxSensibleDrops) {
       v.note(
           t,
-          'That is $after drops of indicator. 2–3 drops are enough: extra '
+          'That is ${_plain(after)} drops of indicator. 2–3 drops are enough: extra '
           'indicator can shift the end point and wastes reagent.',
           kind: ObsKind.warning,
           type: 'indicator',
           ruleId: 'law.indicator-drops',
-          params: {'drops': after});
+          params: {'drops': _plain(after)});
     }
   }
 
@@ -355,30 +375,60 @@ bool addItem(Vessel v, LabItem item, double t,
   return true;
 }
 
+/// A count as JavaScript prints it: a whole number without ".0".
+num _plain(double x) => x == x.roundToDouble() ? x.toInt() : x;
+
 String _fmt(double x) =>
     x == x.roundToDouble() ? x.toStringAsFixed(0) : x.toStringAsFixed(1);
 
 /* ---------- Stage 4: consequences — contamination carry-over and stoppered pressure ---------- */
 
-/// Remember one drop ([_dropMl]) of what the vessel still holds when it is
-/// emptied without rinsing. The traces join the next contents (see
-/// [flushUnrinsed]), so an unrinsed flask contaminates whatever goes in next.
-void recordUnrinsed(Vessel v) {
+/// The liquid clinging to unrinsed glass, cm³.
+double filmMl(Vessel v) => v.film?.ml ?? 0;
+
+/// A vessel is about to be emptied without rinsing: one drop ([dropMl]) of what it
+/// holds stays on the glass, or all of it if there is no more. It is taken out of the
+/// contents, so what leaves is the rest, and nothing is counted twice. [stays] is how
+/// much of a solid lies at the bottom: that is no part of the film. The film joins the
+/// next contents (see [flushUnrinsed]), so an unrinsed flask contaminates what you put
+/// in it afterwards. Mirrors leaveFilm() in the TS engine.
+void leaveFilm(Vessel v, [double Function(String)? stays]) {
   if (!(v.volumeMl > 0)) return;
-  final scale = math.min(1.0, _dropMl / v.volumeMl);
-  final rec = <String, double>{};
-  v.species.forEach((s, n) {
-    if (n > 0) rec[s] = n * scale;
-  });
-  if (rec.isNotEmpty) {
-    v.unrinsed
-      ..clear()
-      ..addAll(rec);
+  final ml = math.min(dropMl, v.volumeMl);
+  final f = ml / v.volumeMl;
+  for (final e in v.species.entries.toList()) {
+    final s = e.key, n = e.value;
+    final m = math.max(0.0, n - (stays == null ? 0.0 : stays(s))) * f;
+    if (!(m > 0)) continue;
+    v.species[s] = n - m;
+    v.unrinsed[s] = (v.unrinsed[s] ?? 0) + m;
+    v.forms[s]?.updateAll((_, moles) => moles * (1 - m / n));
   }
+  final film = v.film ??= Film();
+  film.ml += ml;
+  for (final e in v.indicatorDrops.entries.toList()) {
+    final id = e.key, n = e.value;
+    if (!(n > 0)) continue;
+    v.indicatorDrops[id] = n * (1 - f);
+    film.drops[id] = (film.drops[id] ?? 0) + n * f;
+  }
+  v.volumeMl = ml == v.volumeMl ? 0 : v.volumeMl - ml;
 }
 
-/// Traces left in an unrinsed vessel join the contents the next time anything goes in.
-void flushUnrinsed(Vessel v, double t) {
+/// The film on unrinsed glass joins the liquid that is going in: its substances, its
+/// own liquid and its indicator. It brings no heat: empty glass takes the temperature
+/// of what goes in ([tempC]). A trace of indicator is kept count of, but is too little
+/// to colour anything, so it is not listed among the indicators you can see.
+void flushUnrinsed(Vessel v, double t, double tempC) {
+  final film = v.film;
+  if (film != null) {
+    if (!(v.volumeMl > 0)) v.tempC = tempC;
+    v.volumeMl += film.ml;
+    film.drops.forEach((id, n) {
+      v.indicatorDrops[id] = (v.indicatorDrops[id] ?? 0) + n;
+    });
+    v.film = null;
+  }
   if (v.unrinsed.isEmpty) return;
   v.unrinsed.forEach((s, n) {
     if (n > 0) v.species[s] = v.amount(s) + n;
