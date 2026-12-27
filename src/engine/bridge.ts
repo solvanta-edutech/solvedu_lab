@@ -9,7 +9,7 @@
 // is named in `faults`; Stage B4 corrected the causes that were known, so none is expected.
 
 import { degassedOnWarming, seedDissolvedAir } from "../live/air";
-import { addItem, addVolume, createVessel, DROP_ML, filmMl, gasTest, note as engineNote, seal, splintTest, step, unseal, type AddOptions, type SplintResult } from "./chemistry";
+import { addItem, addVolume, createVessel, FILM_ML, filmMl, gasTest, note as engineNote, seal, splintTest, step, unseal, type AddOptions, type SplintResult } from "./chemistry";
 import { tipOutSolids, type Drain } from "./disposal";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Layer, type Residue } from "./separation";
 import { roomIn } from "./transfer";
@@ -257,7 +257,7 @@ export class ChemistryBridge {
     const no = this.unknown(from) ?? this.pourable(ml);
     if (no) return no;
     if (!(this.vessels.contents[from].volumeMl >= ml - EPS)) return refuse("empty", `There is not that much liquid in the ${this.vessels.name(from)}.`);
-    if (this.vessels.contents[from].volumeMl - ml < DROP_ML) return refuse("empty", `The last drop in the ${this.vessels.name(from)} clings to the glass, and cannot be drawn up.`);
+    if (this.vessels.contents[from].volumeMl - ml < FILM_ML) return refuse("empty", `The last drop in the ${this.vessels.name(from)} clings to the glass, and cannot be drawn up.`);
     const portion = createVessel(ml + 1);
     return this.told(this.run([from], (a) => (transfer(a, portion, ml, this.now()), portion)), "drawOff", { ml, to });
   }

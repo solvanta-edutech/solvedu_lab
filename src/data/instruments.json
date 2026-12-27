@@ -142,6 +142,11 @@
     "pressure": {
       "burstAtm": 1.5,
       "_basis": "A rubber stopper in a school flask pushes out at roughly 1.5 atm absolute before any glass fails — the safe failure mode, so EduLabs always pops the stopper first. Absolute pressure includes the 1 atm of air already in the headspace; steam pressure is not modelled (the sealed-vessel pressure comes from dissolved gases only)."
+    },
+    "film": {
+      "residualCm3": 0.05,
+      "status": "provisional simulation assumption",
+      "_basis": "What stays on the glass of any vessel emptied without rinsing. PROVISIONAL SIMULATION ASSUMPTION: not measured, not from an apparatus specification, and no source was recorded when it was introduced. One value is used for every vessel and liquid; a real film depends on the vessel, the liquid and the draining time, and is likely to be larger in a beaker or flask. Not the same thing as a burette drop (dropCm3), though the number is the same. See docs/FILM_VOLUME_SOURCE.md."
     }
   },
   "meters": {

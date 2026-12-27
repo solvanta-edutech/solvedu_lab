@@ -34,7 +34,7 @@ export interface Hazard {
   basis: string;
 }
 
-/** One drop, cm³. Less than this of a solvent is not judged. */
+/** One drop, cm³. Less than this of a solvent is not judged. A cut-off for judging, not the film on the glass (FILM_ML). */
 const DROP_ML = 0.05;
 /** Less than this many moles is only a trace (as in disposal.ts). */
 const TRACE_MOL = 1e-6;

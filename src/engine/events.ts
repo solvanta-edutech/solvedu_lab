@@ -80,9 +80,9 @@ export function explain(o: Observation, data: ReactionData = dataDefault): strin
     case "overflow":
       return "The receiving vessel was already full, so the excess had nowhere to go and ran down the outside onto the bench.";
     case "contamination":
-      return "An emptied vessel keeps about one drop (0.05 cm³) of the old solution on its walls. Rinse it before the next use, or those traces join the new contents.";
+      return "An emptied vessel keeps a little of the old solution on its walls. How much depends on the glass and the liquid; this lab takes it as 0.05 cm³ every time, which is an assumption, not a measurement. Rinse it before the next use, or those traces join the new contents.";
     case "rinse":
-      return "Distilled water swirled round an emptied vessel picks up the drop of old solution on its walls. Empty it, and each rinse leaves the glass about 200 times cleaner.";
+      return "Distilled water swirled round an emptied vessel picks up the old solution left on its walls. Empty it and rinse again: each rinse leaves less. In this lab a 10 cm³ rinse leaves about a 200th of the traces, because the film is assumed to be 0.05 cm³.";
     case "disposed":
       return "Heavy-metal salts, oxidisers, solids and unknowns go in the chemical-waste container; dilute acids and alkalis and harmless solutions may go down the sink with plenty of water. Concentrated acid or alkali is neutralised first (disposal.ts).";
     case "pressure":
