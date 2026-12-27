@@ -59,6 +59,8 @@
         <div class="card-head"><h2 id="card-title"></h2><button id="card-x" class="card-x" aria-label="Close">✕</button></div>
         <section data-card="help" data-title="Help and settings">
           <h2>Help and settings</h2>
+          <p id="whose-lab" class="small"></p>
+          <div class="row"><button id="lab-keep">Keep my lab</button><button id="lab-open">Open my lab</button><button id="lab-next">Next learner</button></div>
           <p class="small"><b>Move around the bench.</b> Drag to orbit, scroll or pinch to zoom. Use the Bench, Room, Glass and Top buttons for a known view, or Focus to close in on the selected bottle.</p>
           <p class="small"><b>Use equipment.</b> Click a bottle to select it, then click the beaker or flask to pour. Pick up a pipette or cylinder, fill it, then click a vessel. Hold the burette tap to run it; click the tube to read it at eye level.</p>
           <p class="small"><b>By mouse or touchpad.</b> Click a bottle or a glass to pick it up: it follows the pointer. Over glassware, hold the button and slide up to tip it, or scroll with the wheel or two fingers; let go, scroll back or move away and it comes level. Click the bench to set a glass down, or anywhere clear to put a bottle back. Right-click (or two-finger click, or press O) takes a bottle’s cap off and puts it back: nothing pours with the cap on.</p>
@@ -272,6 +274,7 @@
           <h2>Lab notebook <span class="zone dry">write-up zone</span></h2>
           <textarea id="nb" placeholder="Write what you see: colour changes, bubbles, temperature, your conclusion…" aria-label="Lab notebook"></textarea>
           <div class="row" style="margin-top:6px"><button id="nb-add">＋ Add latest observation</button></div>
+          <div id="nb-old" class="small" hidden><p>Older notes are on this computer, with no name on them.</p><div class="row"><button id="nb-old-show">They are mine: add them here</button><button id="nb-old-delete">Delete them</button></div></div>
         </section>
         <section data-card="green" data-title="Green chemistry">
           <h2>Green chemistry <span class="zone green">sustainability</span></h2>

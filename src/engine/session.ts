@@ -2,10 +2,12 @@
 // a journal of everything that changed a vessel, each entry with the tick it came after. Playing the journal
 // back on a new session gives the same lab again.
 //
-// What is in the journal: every operation of the bridge that was carried out, the room, and each draw of chance. What is not: notes
+// What is in the journal: every operation of the bridge that was carried out, the room, every setting (clothing, heaters)
+// and place that was changed, and each draw of chance. What is not: notes
 // (commentary, which nothing is worked out from), and operations that were refused (they changed nothing).
 
 import { ChemistryBridge } from "./bridge";
+import { Controls, type Setting } from "./controls";
 import { getRoom, setRoom, type RoomConditions } from "./room";
 import type { Item, ReactionData } from "./types";
 import { BenchMaterials, type MaterialsPoint, type MaterialsState, type StockSupply } from "../materials/bench";
@@ -43,13 +45,16 @@ export interface SessionSnapshot {
   air: Record<string, { ml: number; tempC: number }>;
   /** Stage 2: everything outside the vessels, and the ledger. Not in a record made before it. */
   materials?: MaterialsState;
+  /** Clothing, heaters, and what stands on them (controls.ts). */
+  controls?: Record<string, Setting>;
 }
 
-/** A moment that undo can go back to: what every vessel held, and all the material outside them. */
+/** A moment that undo can go back to: what every vessel held, all the material outside them, where things stood and how they were set. */
 export interface Checkpoint {
   readonly no: number;
   readonly vessels: Readonly<Record<string, VesselView>>;
   readonly materials: MaterialsPoint;
+  readonly controls: Readonly<Record<string, Setting>>;
 }
 
 /** A session from its start, to be played back. */
@@ -110,6 +115,8 @@ export class LabSession {
   readonly instruments: InstrumentSet;
   /** Where all the material is, and where it went (materials/bench.ts). */
   readonly materials: BenchMaterials;
+  /** How things are set: clothing, heaters, and what stands on them. */
+  readonly controls: Controls;
   private checkpoints = 0;
   private roomGoalC: number;
   private readonly items: Item[] = [];
@@ -134,6 +141,8 @@ export class LabSession {
     this.materials = new BenchMaterials(this.registry, this.bridge, data, this.instruments, () => this.clock.tick, supply);
     if (from?.materials) this.materials.loadState(from.materials);
     this.materials.wrote = (op, args) => this.write(op, args);
+    this.controls = new Controls(from?.controls);
+    this.controls.wrote = (name, value) => this.write("control", [name, value]);
     this.start = this.snapshot();
     this.bridge.wrote = (op, args) => this.write(op, args);
     this.chance.drawn = () => this.write("chance", []);
@@ -175,13 +184,14 @@ export class LabSession {
   checkpoint(): Checkpoint {
     const no = ++this.checkpoints;
     const vessels = this.materials.quietly(() => Object.fromEntries(this.registry.ids("all").map((id) => [id, this.bridge.copy(id)])));
-    const point = { no, vessels, materials: this.materials.checkpoint() };
+    const point = { no, vessels, materials: this.materials.checkpoint(), controls: this.controls.state() };
     this.write("checkpoint", [no]);
     return point;
   }
   /**
    * Go back to it: these vessels, whatever was moved into or out of them since, and everything outside the vessels.
-   * What went on by itself in the other vessels stays. The ids that were put back are returned.
+   * Where things stood and how they were set go back too. What went on by itself in the other vessels stays: a beaker
+   * that a hot plate has warmed is still warm when the hot plate is set back to off. The ids that were put back are returned.
    */
   rollback(point: Checkpoint, ids: readonly VesselId[]): VesselId[] {
     const back = this.materials.mustGoBack(point.materials, ids).filter((id) => point.vessels[id]);
@@ -192,6 +202,7 @@ export class LabSession {
       }
     });
     this.materials.rollback(point.materials, back);
+    this.controls.load(point.controls);
     this.write("rollback", [point.no, ids]);
     return back;
   }
@@ -212,6 +223,7 @@ export class LabSession {
       contents: Object.fromEntries(ids.map((id) => [id, this.registry.contents[id]])),
       air: Object.fromEntries(air) as SessionSnapshot["air"],
       materials: this.materials.state(),
+      controls: this.controls.state(),
     });
   }
 
@@ -245,6 +257,7 @@ export function replay(record: SessionRecord, data: ReactionData): LabSession {
       const fail = (why: string) => new ReplayError(`Entry ${i + 1} of the session, "${op}" at ${s.clock.t.toFixed(2)} s, ${why}.`);
       if (op === "room") s.setRoom(args[0], args[1]);
       else if (op === "chance") s.chance.next();
+      else if (op === "control") s.controls.set(args[0], args[1]);
       else if (op === "vessel") {
         const [type, vessel] = args as unknown as [VesselType, NewVessel];
         if (!s.registry.hasType(type.id)) s.registry.defineType(type);

@@ -260,3 +260,48 @@ describe("B5 action records", () => {
     expect(json(rec.toJSON()).actions).toHaveLength(2);
   });
 });
+
+describe("how things are set and where they stand", () => {
+  const at = (x: number) => ({ at: "bench" as const, ws: "wall", x, z: 0 });
+  const set = (s: LabSession) => {
+    s.controls.set("wearing:goggles", true);
+    s.controls.set("hotplate", "high");
+    s.controls.set("bath:C", 80);
+    s.materials.put("kit:hotplate", at(1.2));
+  };
+  it("undo puts them back, and leaves what the heat did by itself", () => {
+    const s = new LabSession(data, 1);
+    s.bridge.addMeasured("beaker", item("water"), 50);
+    s.materials.put("kit:hotplate", at(0.4));
+    s.controls.set("hotplate", "low");
+    const p = s.checkpoint();
+    const was = JSON.stringify([s.controls.state(), s.materials.where("kit:hotplate")]);
+    set(s);
+    s.bridge.setHeat("beaker", "hotplate", 400);
+    for (let i = 0; i < 600; i++) s.tick();
+    const warm = s.registry.contents.beaker.tempC;
+    expect(warm).toBeGreaterThan(26);
+    expect(s.rollback(p, [])).toEqual([]);
+    expect(JSON.stringify([s.controls.state(), s.materials.where("kit:hotplate")])).toBe(was);
+    expect(s.registry.contents.beaker.tempC).toBe(warm);
+  });
+  it("they are saved, and played back, undo included", () => {
+    const s = new LabSession(data, 1);
+    s.controls.set("burner:lit", true);
+    const p = s.checkpoint();
+    set(s);
+    s.rollback(p, []);
+    s.controls.set("wearing:coat", true);
+    s.materials.put("kit:bath", at(-1));
+    const r = JSON.parse(JSON.stringify(s.record()));
+    const again = replay(r, data);
+    expect(differences(again.snapshot(), r.end)).toEqual([]);
+    expect(again.controls.state()).toEqual({ "burner:lit": true, "wearing:coat": true });
+    const back = new LabSession(data, r.end.seed, r.end);
+    expect(back.controls.state()).toEqual(again.controls.state());
+    expect(back.materials.where("kit:bath")).toEqual(at(-1));
+  });
+  it("a setting that is not a number is refused", () => {
+    expect(() => new LabSession(data, 1).controls.set("bath:C", NaN)).toThrow(RangeError);
+  });
+});

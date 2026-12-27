@@ -240,3 +240,6 @@ body.reduced-motion *::after {
 @media (max-height: 520px) and (min-width: 761px) {
   body.immersive:not(.backpack):not(.walking) .keys { bottom: 8px; }
 }
+
+/* The code a learner needs to open their lab again. */
+.lab-code { font-family: ui-monospace, monospace; font-size: 1.15em; letter-spacing: 0.12em; }

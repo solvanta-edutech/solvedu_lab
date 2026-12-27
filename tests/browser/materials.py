@@ -27,6 +27,10 @@ def sound(L, what=""):
     check(not a["off"] and not a["odd"], f"{what}: material is not accounted for: {a}")
 
 
+def ml_in(L, id="beaker"):
+    return L.js(VOL, id)
+
+
 def fill_cylinder(L, item="hcl", tool="cyl25", ml=20):
     L.tap("tool", tool)
     L.hold_until("item", item, f"() => {{ const m = /([\\d.]+) cm³<\\/b> <span>Let go/.exec(document.getElementById('hand-text').innerHTML); return m && Number(m[1]) >= {ml}; }}", "cylinder filling")
@@ -202,12 +206,12 @@ def m09_carry_on_after_closing(L):
     before = L.js(look)
     tick = L.js("() => __edu.session.clock.tick")
     L.js("() => window.dispatchEvent(new Event('pagehide'))")
-    check(L.js("() => !!localStorage.getItem('edulabs-lab')"), "nothing was saved")
+    check(L.js("() => !!sessionStorage.getItem('edulabs-tab-lab') && !Object.keys(localStorage).some((k) => k.startsWith('edulabs-lab'))"), "it is not kept in this tab, and only there")
     L.p.reload(wait_until="load"); L.p.wait_for_function("window.__lab && window.__edu", timeout=90000); time.sleep(3)
-    check("Carry on" in L.p.inner_text("#hud-card"), "it does not offer to carry on")
+    check("Is this your lab?" in L.p.inner_text("#hud-card"), "it does not ask whose it is")
     check(L.js("() => __edu.vessels.beaker.volumeMl") == 0, "it carried on without being asked")
     with L.p.expect_navigation(wait_until="load"):
-        L.p.click("#hud-card >> text=Carry on >> nth=-1")
+        L.p.click("#hud-card >> text=It is mine: carry on")
     L.p.wait_for_function("window.__lab && window.__edu", timeout=90000); time.sleep(3)
     from practicals import HELPERS
     L.js(HELPERS)
@@ -221,8 +225,96 @@ def m09_carry_on_after_closing(L):
     return f"{before['acts']} entries, a full cylinder, a filter paper and two vessels, all as they were"
 
 
+READY = "window.__lab && window.__edu"
+
+
+def again(L):
+    """The page has loaded again: wait for it, and put the test's helpers back."""
+    from practicals import HELPERS
+    L.p.wait_for_function(READY, timeout=90000); time.sleep(3); L.js(HELPERS)
+
+
+def m10_two_learners_one_computer(L):
+    """Ama keeps her lab; Kofi, next at the same computer, never meets it; Ama opens it with her name and code."""
+    said = lambda: L.p.inner_text("#hud-card")
+    L.ppe(); L.kit("beaker250"); L.pour("hcl", "enter"); L.put_down(); L.settle()
+    L.js("() => { document.getElementById('nb').value = 'Ama wrote this'; }")
+    ml = ml_in(L)
+    check(ml > 1, "nothing was poured")
+    L.js("() => document.getElementById('lab-keep').click()")
+    L.p.click("#hud-card >> text=Keep it"); check("Write your name first" in said(), "it kept a lab for nobody")
+    L.p.fill("#lab-name", "Ama Mensah"); L.p.click("#hud-card >> text=Keep it")
+    code = L.p.inner_text("#hud-card .lab-code").strip()
+    check(len(code) == 4, f"code {code!r}")
+    L.p.click("#hud-card >> text=I have written it down")
+    # she reloads: she is asked, by name, and nothing is opened yet
+    L.p.reload(wait_until="load"); again(L)
+    check("Are you Ama Mensah?" in said() and ml_in(L) == 0, said())
+    # it is Kofi
+    L.p.click("#hud-card >> text=I am not Ama Mensah")
+    check(L.js("() => document.getElementById('nb').value") == "", "Kofi can read Ama's notes")
+    L.ppe(); L.kit("beaker250"); L.pour("naoh", "enter"); L.put_down(); L.settle()
+    L.js("() => window.dispatchEvent(new Event('pagehide'))")
+    L.p.reload(wait_until="load"); again(L)
+    check("Is this your lab?" in said() and "Ama" not in said(), f"Kofi is shown {said()!r}")
+    L.p.click("#hud-card >> text=It is not mine: start my own")
+    # a new page on this computer: that labs are kept here, not whose
+    L.p.reload(wait_until="load"); again(L)
+    check("Is your lab kept here?" in said() and "Ama" not in said(), said())
+    L.p.click("#hud-card >> text=Open my lab")
+    L.p.fill("#lab-name", "Ama Mensah"); L.p.fill("#lab-code", "ZZZZ"); L.p.click("#hud-card >> text=Open it")
+    check("No lab is kept here" in said(), "a wrong code opened something")
+    L.p.fill("#lab-code", code.lower())
+    with L.p.expect_navigation(wait_until="load"):
+        L.p.click("#hud-card >> text=Open it")
+    again(L)
+    check(abs(ml_in(L) - ml) < 1e-9, f"Ama's beaker had {ml}, and has {ml_in(L)}")
+    check(L.js("() => __edu.vessels.beaker.species['Na+'] ?? 0") == 0, "Kofi's work is in Ama's beaker")
+    check(L.js("() => document.getElementById('nb').value") == "Ama wrote this", "her notes")
+    sound(L, "opened by its learner")
+    return f"kept as Ama Mensah with code {code}; the next learner saw neither the lab nor the notes"
+
+
+def m11_undo_of_clothing_heaters_and_places(L):
+    """Putting on goggles, setting a heater, lighting the burner, moving things: each is a step, and each comes back."""
+    L.kit("beaker250", "conical", "hotplate", "tripod", "bunsen", "waterbath"); L.frames(4)
+    state = """() => { const E = __edu, c = E.session.controls.state(); return JSON.stringify([c['wearing:goggles'] ?? false, c.hotplate ?? 'off', c['bath:C'] ?? 65, c['burner:lit'] ?? false, c['on:beaker'] ?? 'bench',
+        __lab.arrangement().map((o) => [o.id, o.ws, Math.round(o.x * 1000), Math.round(o.z * 1000), o.tier ?? null])]); }"""
+    seen = """() => [document.querySelector('[data-ppe=goggles]').getAttribute('aria-pressed'), document.getElementById('hp-level').value, document.getElementById('bath-set').value, document.getElementById('burner').getAttribute('aria-pressed'), __lab.placeNow('beaker')]"""
+    first, looked = L.js(state), L.js(seen)
+    steps = [
+        ("goggles", "() => document.querySelector('[data-ppe=goggles]').click()"),
+        ("hot plate", "() => { const s = document.getElementById('hp-level'); s.value = 'high'; s.dispatchEvent(new Event('change')); }"),
+        ("bath", "() => { const s = document.getElementById('bath-set'); s.value = '80'; s.dispatchEvent(new Event('change')); }"),
+        ("burner", "() => document.getElementById('burner').click()"),
+        ("onto the hot plate", "() => document.querySelector('.place-row [data-place=hotplate]').click()"),
+        ("back to the bench", "() => document.querySelector('.place-row [data-place=bench]').click()"),
+        ("the same again", "() => document.querySelector('.place-row [data-place=bench]').click()"),
+    ]
+    was = [first]
+    for name, do in steps:
+        L.js(do); L.frames(2)
+        now = L.js(state)
+        check((now != was[-1]) == (name != "the same again"), f"{name}: {now}")
+        if now != was[-1]: was.append(now)
+    # carried by hand to another place on the bench
+    L.js("""() => { const l = __lab, b = l.arrangement().find((o) => o.id === 'bath'); __edu.session.materials.put('kit:bath', { at: 'bench', ws: b.ws, x: b.x, z: b.z });
+        l.moveUnitTo('bath', b.ws, { x: b.x + 0.05, z: b.z }, true); l.onKitMoved('bath', { x: 0, z: 0 }); }"""); L.frames(2)
+    check(L.js(state) != was[-1], "the bath did not move"); was.append(L.js(state))
+    slips = L.js("() => __edu.recorder.context().safetySlips")
+    for want in reversed(was[:-1]):
+        L.js("() => document.getElementById('undo').click()"); L.frames(3)
+        check(L.js(state) == want, f"undone to {L.js(state)}\nwanted {want}")
+    check(L.js(seen) == looked, f"it shows {L.js(seen)}, not {looked}")
+    check(L.js("() => document.getElementById('undo').disabled"), "there were more steps than changes")
+    check(L.js("() => __edu.recorder.context().safetySlips") == slips, "undo changed the safety record")
+    r = L.js("() => __edu.replayDifferences()")
+    check(r == [], f"played back, it differs: {r}")
+    return f"{len(was) - 1} changes, each undone by itself"
+
+
 TESTS = [m01_cylinder_keeps_its_contents, m02_undo_fills_and_empties, m03_pipette_from_the_volumetric_flask, m04_emptied_into_the_waste_and_the_sink, m05_filter_paper_stays,
-         m06_a_spill_stays_until_it_is_wiped, m07_burette, m08_a_dropped_beaker_and_reset, m09_carry_on_after_closing]
+         m06_a_spill_stays_until_it_is_wiped, m07_burette, m08_a_dropped_beaker_and_reset, m09_carry_on_after_closing, m10_two_learners_one_computer, m11_undo_of_clothing_heaters_and_places]
 
 
 def main():

@@ -180,6 +180,14 @@ interface PourAnim {
 export type SolidTool = "spatula" | "forceps";
 /** Apparatus that can be slid to a new place on the bench. */
 export type MovableKit = "hotplate" | "burner" | "bath";
+/** Where a piece of equipment stands: on a worktop, or on a tier of the reagent shelf. */
+export interface UnitPlace {
+  id: string;
+  ws: string;
+  x: number;
+  z: number;
+  tier?: 0 | 1;
+}
 /** Where a held vessel can be emptied: down the sink, or into the chemical-waste container. */
 export type Drain = "sink" | "waste";
 /** Anything a held vessel can be poured into. */
@@ -5750,17 +5758,47 @@ export class LabScene {
     return o?.position ?? null;
   }
 
-  /** Move a piece of equipment to a spot on a workstation and record it there. */
-  /** Where the glassware and the heaters stand, and putting them back there in a lab that is carried on. */
-  arrangement(): { id: string; ws: string; x: number; z: number }[] {
-    return ["beaker", "rig", "rack", "hotplate", "burner", "bath"].flatMap((id) => {
+  /** Which heater the vessel stands on or in, or the bench. */
+  placeNow(id: "beaker" | "flask"): Place {
+    return this.placeOf[id];
+  }
+  /** Not on any bench, and not in the hand: put away. */
+  stored(u: string): boolean {
+    return this.carry?.unit !== u && !this.unitShown(u);
+  }
+  /** Where the glassware, the heaters and the reagent bottles stand, and putting them back there (undo, or a lab that is carried on). */
+  arrangement(): UnitPlace[] {
+    return this.unitIds().flatMap((id): UnitPlace[] => {
       const o = this.benches.occupant(id);
-      return o ? [{ id, ws: o.ws, x: o.x, z: o.z }] : [];
+      if (!o) return [];
+      const sh = this.shelf.get(id);
+      return [sh ? { id, ws: sh.ws, x: sh.x, z: o.z, tier: sh.tier } : { id, ws: o.ws, x: o.x, z: o.z }];
     });
   }
-  arrange(list: readonly { id: string; ws: string; x: number; z: number }[]) {
-    for (const o of list) if (this.benches.has(o.ws) && this.unitShown(o.id)) this.moveUnitTo(o.id, o.ws, { x: o.x, z: o.z }, true);
-    this.syncUnits();
+  arrange(list: readonly UnitPlace[]) {
+    const now = new Map(this.arrangement().map((o) => [o.id, o]));
+    for (const o of list) {
+      const was = now.get(o.id);
+      if (!this.benches.has(o.ws) || !this.unitShown(o.id)) continue;
+      if (was && was.ws === o.ws && was.x === o.x && was.z === o.z && was.tier === o.tier) continue; // it has not moved
+      if (this.kitReturn && this.unitObjs(o.id).includes(this.kitReturn.obj)) this.kitReturn = null;
+      if (o.id.startsWith("stock:")) this.releaseStockPlace(o.id);
+      if (o.tier !== undefined) this.putOnShelf(o.id, o.ws, o.tier, o.x, false);
+      else {
+        this.moveUnitTo(o.id, o.ws, { x: o.x, z: o.z }, true);
+        if (o.id.startsWith("stock:")) this.takeTraySlot(o);
+      }
+    }
+    // What stands on a heater goes with it.
+    this.setPlace("beaker", this.placeOf.beaker);
+    this.setPlace("flask", this.placeOf.flask);
+  }
+  /** A bottle put back on the wall bench's tray has its slot again. */
+  private takeTraySlot(o: UnitPlace) {
+    const { kind, layout } = this.benches.get(o.ws);
+    if (kind !== "wall") return;
+    const slot = layout.tray.findIndex((p) => Math.hypot(p.x - o.x, p.z - o.z) < 0.01);
+    if (slot >= 0 && !this.wallTray[slot]) this.wallTray[slot] = o.id.slice(6);
   }
   /** Lay a vessel on the floor where it was left. */
   leaveOnFloor(id: VesselId, at: { ws: string; x: number; z: number }) {
@@ -5778,6 +5816,7 @@ export class LabScene {
     return { ws: this.benches.active, x: Math.round(l.x * 20) / 20, z: Math.round(l.z * 20) / 20 };
   }
 
+  /** Move a piece of equipment to a spot on a workstation and record it there. */
   private moveUnitTo(u: string, ws: string, at: P2, instant: boolean) {
     const p = this.rootOf(at, 0, ws);
     // Its front (label, display, the side you work at) turned towards the learner at this bench.

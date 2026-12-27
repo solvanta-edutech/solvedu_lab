@@ -7,6 +7,8 @@ import { differences, LabSession, replay, TICK_S } from "../src/engine/session";
 import type { Item, ReactionData } from "../src/engine/types";
 import { chemistryDomain, composition, contentsOf, WATER } from "../src/materials/chemistry";
 import { fitting } from "../src/interaction/transfer-rules";
+import supplyJson from "../src/data/supply.json";
+import { declaredSupply } from "../src/materials/bench";
 import { Ledger, LedgerError, type Domain, type Material } from "../src/materials/ledger";
 
 const items = itemsJson as Item[];
@@ -94,12 +96,30 @@ describe("what a substance is made of", () => {
     expect(composition("MnO4-")).toEqual({ Mn: 1, O: 4, charge: -1 });
     expect(composition("(NH4)2Fe(SO4)2·6H2O(s)")).toEqual({ N: 2, H: 20, Fe: 1, S: 2, O: 14 });
     expect(composition("CH3COOC2H5(l)")).toEqual({ C: 4, H: 8, O: 2 });
-    for (const x of ["kerosene(l)", "starch(aq)", "EBT(s)", "H2EDTA^2-", "nonsense", ""]) expect(composition(x), x).toBeNull();
+    expect(composition("H2EDTA^2-")).toEqual({ C: 10, H: 14, N: 2, O: 8, charge: -2 });
+    expect(composition("EBT(s)")).toEqual({ C: 20, H: 12, N: 3, Na: 1, O: 7, S: 1 });
+    for (const x of ["kerosene(l)", "starch(aq)", "nonsense", ""]) expect(composition(x), x).toBeNull();
   });
   it("is known for every substance in the lab, or is followed as itself", () => {
     const l = new Ledger([chemistryDomain()], []);
     const all = new Set([...items.flatMap((i) => Object.keys(i.dispense.adds)), ...data.reactions.flatMap((r) => [...Object.keys(r.reactants), ...Object.keys(r.products)]), ...data.carbonate!.species]);
     for (const s of all) expect(() => l.material(s), s).not.toThrow();
+  });
+  it("five are followed by name only, and every audit that meets one says so", () => {
+    const l = new Ledger([chemistryDomain()], []);
+    const all = [...new Set([...items.flatMap((i) => [...Object.keys(i.dispense.adds), ...(i.indicator ? [`indicator:${i.indicator}`] : [])]), ...data.reactions.flatMap((r) => [...Object.keys(r.reactants), ...Object.keys(r.products)])])];
+    const byName = all.filter((s) => l.material(s).byName).sort();
+    expect(byName).toEqual(["indicator:methyl-orange", "indicator:phenolphthalein", "indicator:universal", "kerosene(l)", "starch(aq)"]);
+    // No reaction makes or uses one, so the atoms of every reaction are checked in full.
+    for (const r of data.reactions) for (const s of [...Object.keys(r.reactants), ...Object.keys(r.products)]) expect(byName, r.id).not.toContain(s);
+    const s = lab();
+    s.bridge.add("beaker", item("hcl"));
+    expect(s.materials.ledger.audit().byName).toEqual([]);
+    s.bridge.add("beaker", item("starch"));
+    s.bridge.add("beaker", item("phth"));
+    expect(s.materials.ledger.audit().byName).toEqual(["indicator:phenolphthalein", "starch(aq)"]);
+    s.bridge.pour("beaker", "flask", 1000);
+    sound(s); // their amounts are still all somewhere
   });
   it("lets every reaction be written with its water, and come out even", () => {
     const s = lab();
@@ -350,6 +370,36 @@ describe("equipment keeps what it holds", () => {
     expect(s.materials.canTake(item("hcl"), 25)).toBe(false);
     expect(s.materials.canTake(item("hcl"), 5)).toBe(true);
     expect(s.materials.canTake(item("naoh"), 5000)).toBe(true);
+  });
+});
+
+describe("where everything came from", () => {
+  it("every bottle says whether it runs out; one that does not say may not be taken from", () => {
+    for (const i of items) expect(declaredSupply(i.id), i.id).toMatchObject({ kind: "endless", because: expect.stringMatching(/\w+/) });
+    expect(Object.keys(supplyJson.bottles).sort()).toEqual(items.map((i) => i.id).sort());
+    expect(() => declaredSupply("new-bottle")).toThrow(/Nobody has said/);
+  });
+  it("nothing in the lab is new: all of it was given by a named source, which says why it could", () => {
+    const s = lab(9);
+    wander(s, 9, 80);
+    const l = s.materials.ledger;
+    const sources = l.sources();
+    for (const x of sources) expect(x, x.place).toMatchObject({ place: expect.stringMatching(/^(stock:|air:|opening:)/), because: expect.stringMatching(/\w+/) });
+    // Atom for atom, what the sources gave is what the lab holds.
+    const given = l.parts(sources.reduce((sum, x) => Object.entries(x.given).reduce((o, [id, n]) => ({ ...o, [id]: (o[id] ?? 0) + n }), sum), {} as Record<string, number>));
+    const from = new Set(sources.map((x) => x.place));
+    const held: Record<string, number> = {};
+    for (const p of l.places()) for (const [id, n] of Object.entries(l.at(p))) if (!(from.has(p) && n < 0)) held[id] = (held[id] ?? 0) + n;
+    const has = l.parts(held);
+    for (const k of new Set([...Object.keys(given), ...Object.keys(has)])) expect(Math.abs((given[k] ?? 0) - (has[k] ?? 0)), k).toBeLessThan(1e-9);
+  });
+  it("and what each bottle has given is counted, though it never runs dry", () => {
+    const s = lab();
+    for (let i = 0; i < 6; i++) s.bridge.addMeasured("beaker", item("hcl"), 30);
+    s.bridge.add("flask", item("caco3"));
+    expect(s.materials.taken(item("hcl"))).toBeCloseTo(180, 9);
+    expect(s.materials.taken(item("caco3"))).toBeCloseTo(1, 9);
+    expect(s.materials.ledger.sources().find((x) => x.place === "stock:hcl")!.because).toMatch(/tops the bottle up/);
   });
 });
 

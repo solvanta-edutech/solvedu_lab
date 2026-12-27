@@ -17,12 +17,17 @@ export const WATER_G_PER_MOL = 18.015;
 /** Amounts of an indicator are counted in drops, as the engine counts them. What a drop is made of is not recorded. */
 export const indicator = (id: string) => `indicator:${id}`;
 
-/** Named rather than written as a formula. (Sources for both: the usual composition of the compound.) */
+/** Named rather than written as a formula. */
 const NAMED: Record<string, Record<string, number>> = {
   "DNPH": { C: 6, H: 6, N: 4, O: 4 }, // 2,4-dinitrophenylhydrazine
   "DNP-hydrazone": { C: 9, H: 10, N: 4, O: 4 }, // propanone 2,4-dinitrophenylhydrazone
+  // These two are as recorded, with their sources, in data/chemicals_inventory.json.
+  "EBT": { C: 20, H: 12, N: 3, Na: 1, O: 7, S: 1 }, // CHEM-0033, eriochrome black T
+  "H2EDTA^2-": { C: 10, H: 14, N: 2, O: 8, charge: -2 }, // CHEM-0034: the disodium salt, C10H14N2Na2O8, less its two Na+
 };
 const ELEMENTS = new Set("H C N O S P K Na Ca Mg Fe Cu Zn Cl I Mn Al Ba Ag Pb Br F Si Cr Ni Co Hg Li Sr".split(" "));
+/** These can never have one: a petroleum fraction, and a polymer. */
+const MIXTURES = new Set(["kerosene", "starch"]);
 const STATES: Record<string, string> = { s: "solid", l: "liquid", g: "gas", aq: "dissolved", conc: "dissolved" };
 
 /** Atoms in a formula without its state, charge or water of crystallisation: "Ca(OH)2". Null if it is not a formula. */
@@ -80,13 +85,13 @@ export function chemistryDomain(): Domain {
   return {
     id: "chemistry",
     material(id): Material | null {
-      if (id.startsWith("indicator:")) return { id, unit: "drop", state: "dissolved", parts: null };
+      if (id.startsWith("indicator:")) return { id, unit: "drop", state: "dissolved", parts: null, byName: "It is counted in drops. How much dye a drop has is not recorded." };
       const parts = composition(id);
       if (parts) return { id, unit: "mol", state: stateOf(id), parts, ...(id === WATER ? { inferred: "It is the volume that is not organic liquid, and the recorded amounts of those are rounded." } : {}) };
       // A name such as "kerosene(l)": what it is made of is not recorded, so it is followed as itself, in any state.
-      const name = /^([A-Za-z][\w,' -]*)\((s|g|aq|l)\)$/.exec(id)?.[1] ?? (/^H2EDTA\^2-$/.test(id) ? "H2EDTA" : null);
+      const name = /^([A-Za-z][\w,' -]*)\((s|g|aq|l)\)$/.exec(id)?.[1];
       if (!name) return null;
-      return { id, unit: "mol", state: stateOf(id), parts: { [itself(name)]: 1, ...(id.endsWith("^2-") ? { charge: -2 } : {}) } };
+      return { id, unit: "mol", state: stateOf(id), parts: { [itself(name)]: 1 }, byName: MIXTURES.has(name) ? "It is a mixture, or a polymer of no one size, so it has no one formula." : "Its formula is not recorded in the lab's data." };
     },
   };
 }

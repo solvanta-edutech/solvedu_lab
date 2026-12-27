@@ -174,12 +174,12 @@ def t08_filter_into_a_tube(L):
     L.js("()=>{const s=document.getElementById('sep-into');s.value='tube0';document.getElementById('sep-filter').click()}")
     L.frames(4)
     lost = L.js("__t.lost()")
-    check(L.vol("tube0") == 20 and L.vol() == 0 and lost == 79, f"tube {L.vol('tube0')}, beaker {L.vol()}, noted {lost}")
+    check(L.vol("tube0") == 20 and L.vol() == 0 and abs(lost - 78.95) < 0.006, f"tube {L.vol('tube0')}, beaker {L.vol()}, noted {lost}")
     said = " ".join(L.said())
     check("ran over the brim" in said and "paper keeps about 1" in said, said)
     L.undo()
     check(L.vol() == 100 and L.vol("tube0") == 0, "undo")
-    return "100 = 20 in the tube + 1 in the paper + 79 spilt and noted; undone"
+    return "100 = 20 in the tube + 1 in the paper + 0.05 on the glass + 78.95 spilt and noted; undone"
 
 
 def t09_air_in_the_jet(L):
@@ -197,6 +197,29 @@ def t09_air_in_the_jet(L):
     L.undo()
     check(abs(L.scale() - a) < 1e-6 and L.js("__edu.titration.bubbleRemaining") == 0.3, "undo did not put the air back")
     return "two drops of air: scale fell, flask empty, both undone"
+
+
+def t10_carried_and_dropped_by_hand(L):
+    """A beaker carried to another place, and one let go of past the edge: Undo puts each back where it stood."""
+    L.kit("beaker250")
+    home, ml = L.pos(), L.vol()
+    p = L.find("beaker"); L.down(p); L.move(dict(x=p["x"] - 110, y=p["y"] + 15)); L.wait_held("vesselDrag"); L.settled(); L.up()
+    there = L.on_bench(home[1])
+    check(G.dist(there, home) > 0.15 and not L.js("__t.fallen()"), f"it was not set down elsewhere: {there}")
+    check(not L.js("document.getElementById('undo').disabled"), "moving it is not a step")
+    # past the edge
+    L.js("""() => { const l = __lab, at = l.beaker.position.clone(); l.layOnFloor('beaker', at.setY(-3)); l.setVesselGone('beaker', true); l.onVesselFallen('beaker'); }"""); L.frames(4)
+    check(L.js("__t.fallen()") == ["beaker"], "it did not fall")
+    slips = L.js("__edu.recorder.context().safetySlips")
+    L.undo(); L.settled()
+    check(not L.js("__t.fallen()") and G.dist(L.pos(), there) < 0.02, f"off the floor to {L.pos()}, not {there}")
+    check(L.js("__edu.recorder.context().safetySlips") == slips, "undo took the slip off the record")
+    L.undo(); L.settled()
+    check(G.dist(L.pos(), home) < 0.02 and L.vol() == ml, f"back to {L.pos()}, not {home}")
+    L.undo()  # the step before those two is the clothing that the set-up put on
+    last = L.js("__edu.recorder.events.filter(e=>e.type==='undo').at(-1).detail.step")
+    check(last.endswith("put on"), f"more steps than moves: {last}")
+    return "from the floor to its place, and from there to where it began"
 
 
 TESTS = [v for k, v in sorted(globals().items()) if k[0] == "t" and k[1:3].isdigit()]

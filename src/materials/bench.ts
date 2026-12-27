@@ -12,16 +12,16 @@ import type { BridgeWatcher, ChemistryBridge, Outcome, Poured, WatchDetail } fro
 import type { Drain } from "../engine/disposal";
 import type { InstrumentSet } from "../engine/instruments";
 import { sepData } from "../engine/separation";
+import supplyJson from "../data/supply.json";
 import type { Item, ReactionData, Vessel } from "../engine/types";
 import type { VesselId, VesselRegistry, VesselView } from "../engine/vessels";
 import { chemistryDomain, composition, contentsOf, indicator, isOrganicLiquid, mlOfLiquid, vapourOf, WATER, WATER_G_PER_MOL, waterIn, STEAM } from "./chemistry";
-import { Ledger, placesOf, type Amounts, type Change, type Domain, type Entry, type LedgerState, type Move, type PlaceId, type PlaceKind } from "./ledger";
+import { Ledger, LedgerError, placesOf, type Amounts, type Change, type Domain, type Entry, type LedgerState, type Move, type PlaceId, type PlaceKind } from "./ledger";
 
 /* ---------- places ---------- */
 
-/** Every kind of place material can be in this lab. */
+/** Every kind of place material can be in this lab, besides the bottles (see `StockSupply`). */
 export const PLACES: readonly PlaceKind[] = [
-  { kind: "stock", what: "a reagent bottle or jar", open: "The store keeps every bottle full: the level in a bottle is not modelled, so what has been taken is counted instead. (See `supply` for a bottle that runs out.)" },
   { kind: "vessel", what: "in glassware" },
   { kind: "headspace", what: "gas above the liquid" },
   { kind: "film", what: "clinging to unrinsed glass" },
@@ -36,15 +36,33 @@ export const PLACES: readonly PlaceKind[] = [
   { kind: "unexplained", what: "made or lost by the engine, with nothing to account for it", open: "Nothing should ever be here. If something is, it is a fault in the engine." },
 ];
 
-/** A bottle runs out unless someone has said otherwise, and why. */
+/**
+ * What there is of a reagent. Each bottle in the lab has its own entry in data/supply.json; one that has none may not be
+ * taken from. What an endless bottle gives is not new material: it comes from that bottle, it is counted, and the ledger
+ * lists the bottle among the lab's sources with the reason.
+ */
 export type StockSupply = { readonly kind: "finite"; readonly ml: number } | { readonly kind: "endless"; readonly because: string };
-export const ENDLESS: StockSupply = { kind: "endless", because: "The store refills the bottles between uses." };
+const DECLARED = supplyJson.bottles as Record<string, StockSupply>;
+export function declaredSupply(itemId: string): StockSupply {
+  const s = DECLARED[itemId];
+  if (!s) throw new LedgerError(`Nobody has said whether the bottle "${itemId}" runs out (data/supply.json), so nothing may be taken from it.`);
+  return s;
+}
+const stock = (supply: (itemId: string) => StockSupply): PlaceKind => ({
+  kind: "stock",
+  what: "a reagent bottle or jar",
+  open: (itemId) => {
+    const s = supply(itemId);
+    return s.kind === "endless" ? s.because : `It held ${s.ml} cm³ when the lab began.`;
+  },
+});
 
 /** Where a piece of equipment is. Exactly one of these is true at any moment. */
 export type EquipmentWhere =
   | { readonly at: "store" }
   | { readonly at: "hand" }
   | { readonly at: "bench"; readonly ws: string; readonly x: number; readonly z: number }
+  | { readonly at: "shelf"; readonly ws: string; readonly tier: number; readonly x: number }
   | { readonly at: "floor"; readonly ws: string; readonly x: number; readonly z: number }
   | { readonly at: "on"; readonly what: string }; // the hot plate, the tripod, the bath, a clamp
 
@@ -170,13 +188,13 @@ export class BenchMaterials implements BridgeWatcher {
     data: ReactionData,
     readonly instruments: InstrumentSet,
     private readonly now: () => number,
-    private readonly supply: (itemId: string) => StockSupply = () => ENDLESS,
+    private readonly supply: (itemId: string) => StockSupply = declaredSupply,
     /** Other subjects whose materials this lab may hold one day. */
     also: readonly Domain[] = [],
   ) {
     this.ledger = new Ledger(
       [chemistryDomain(), ...also],
-      PLACES,
+      [stock(supply), ...PLACES],
       [
         { places: () => this.vesselPlaces(), holds: (p) => this.inVesselPlace(p) },
         { places: () => this.toolPlaces(), holds: (p) => this.inTool(p) },
@@ -549,10 +567,14 @@ export class BenchMaterials implements BridgeWatcher {
   canTake(item: Item, ml: number): boolean {
     const s = this.supply(item.id);
     if (s.kind === "endless") return true;
+    return this.taken(item) + ml <= s.ml + 1e-9;
+  }
+  /** How much of a reagent has been taken from its bottle: cm³ of a liquid, portions of a solid. */
+  taken(item: Item): number {
     const gone = this.ledger.kept(`stock:${item.id}`);
     const each = contentsOf(item, item.dispense.volumeMl > 0 ? 1 : undefined);
     const id = Object.keys(each).sort((x, y) => each[y] - each[x])[0];
-    return id === undefined || -(gone[id] ?? 0) / each[id] + ml <= s.ml + 1e-9;
+    return id === undefined ? 0 : Math.max(0, -(gone[id] ?? 0) / each[id]);
   }
 
   /** Fill an instrument from a bottle, or put a weighed solid in the boat (which can be added to). */
@@ -811,6 +833,10 @@ export class BenchMaterials implements BridgeWatcher {
   where(id: string): EquipmentWhere | null {
     return this.whereIs.get(id) ?? null;
   }
+  /** Every piece of equipment whose place is known. */
+  get placed(): readonly string[] {
+    return [...this.whereIs.keys()];
+  }
   /** Moving equipment moves nothing that is in it. */
   put(id: string, where: EquipmentWhere) {
     if (JSON.stringify(this.whereIs.get(id)) === JSON.stringify(where)) return;
@@ -878,7 +904,7 @@ export class BenchMaterials implements BridgeWatcher {
       loads: Object.fromEntries(this.loads), flights: Object.fromEntries(this.flights), papers: this.paperList, spills: this.spillList,
       burette: { itemId, scale, ...(this.buretteItem ? { item: this.buretteItem } : {}) },
     };
-    return structuredClone({ mark: this.ledger.mark(), loads, flights, papers, spills, burette });
+    return structuredClone({ mark: this.ledger.mark(), loads, flights, papers, spills, burette, where: Object.fromEntries(this.whereIs), broken: [...this.brokenGlass] });
   }
   /**
    * Which vessels must be put back so that nothing is left half undone: those asked for, and any that something has
@@ -905,6 +931,8 @@ export class BenchMaterials implements BridgeWatcher {
     const set = new Set<string>(back);
     this.ledger.takeBack(point.mark, (e) => !this.undone(e, set));
     this.loadEquipment(point);
+    this.whereIs = new Map(Object.entries(structuredClone(point.where)));
+    this.brokenGlass = new Set(point.broken);
     // A spill that something else has added to since still lies there.
     for (const p of this.ledger.places("spill")) if (!this.spillList.some((s) => s.id === p)) this.spillList.push({ id: p, tick: this.now(), on: "bench", beside: "" });
   }
@@ -952,7 +980,7 @@ export class BenchMaterials implements BridgeWatcher {
 }
 
 type Equipment = Pick<MaterialsState, "loads" | "flights" | "papers" | "spills"> & { burette: { itemId: string | null; scale: number } };
-export type MaterialsPoint = Equipment & { mark: number };
+export type MaterialsPoint = Equipment & Pick<MaterialsState, "where" | "broken"> & { mark: number };
 const AGAIN = new Set(["fill", "draw", "runIn", "launch", "send", "turnBack", "read", "loseFlight", "discard", "buretteRan", "buretteBack", "spill", "wipe", "put", "breakGlass", "replaceBroken"]);
 
 const split = (p: PlaceId): [string, string] => [p.slice(0, p.indexOf(":")), p.slice(p.indexOf(":") + 1)];

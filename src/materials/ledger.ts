@@ -25,6 +25,11 @@ export interface Material {
    * conserved as itself, and nothing can be made from it.
    */
   readonly parts: Readonly<Record<string, number>> | null;
+  /**
+   * Set if what it is made of is not recorded, with the reason. Its amount is still followed from place to place, but no
+   * check can say that its parts were conserved, and an audit names it.
+   */
+  readonly byName?: string;
   /** Why its amounts can come out a little below nothing: they are worked out from something else that is rounded. */
   readonly inferred?: string;
 }
@@ -41,9 +46,10 @@ export interface PlaceKind {
   readonly what: string;
   /**
    * Why it may give more than it was given: a bottle that is always full, the air of the room. Its balance below
-   * zero is what it has given. Without this, a place can only give what it has.
+   * zero is what it has given (see `sources`). Without this, a place can only give what it has. A function is asked
+   * about each place: "hcl" for "stock:hcl".
    */
-  readonly open?: string;
+  readonly open?: string | ((which: string) => string);
 }
 
 /** Whoever keeps the contents of places of one or more kinds. Only read, never told. */
@@ -96,9 +102,17 @@ export interface LedgerState {
 export interface Audit {
   /** Each part, summed over every place: nothing, if nothing was created or destroyed. */
   readonly net: Readonly<Record<string, number>>;
+  /** Materials present that are followed by name only: for these the audit says that none was lost, not that their atoms were conserved. */
+  readonly byName: readonly MaterialId[];
   /** Parts whose sum is further from nothing than rounding explains. */
   readonly off: readonly string[];
   readonly ok: boolean;
+}
+
+export interface Source {
+  readonly place: PlaceId;
+  readonly because: string;
+  readonly given: Readonly<Amounts>;
 }
 
 export class LedgerError extends Error {}
@@ -269,8 +283,10 @@ export class Ledger {
   audit(tolerance = 1e-9): Audit {
     const net: Record<string, number> = {};
     const size: Record<string, number> = {};
+    const byName = new Set<MaterialId>();
     const count = (a: Amounts) => {
       for (const id in a) {
+        if (a[id] && this.material(id).byName) byName.add(id);
         const p = this.partsOf(id);
         for (const k in p) {
           put(net, k, p[k] * a[id]);
@@ -281,7 +297,20 @@ export class Ledger {
     for (const a of this.own.values()) count(a);
     for (const h of this.holders) for (const p of h.places()) count(h.holds(p));
     const off = Object.keys(net).filter((k) => !(Math.abs(net[k]) <= tolerance * Math.max(1e-3, size[k])));
-    return { net, off, ok: !off.length };
+    return { net, off, ok: !off.length, byName: [...byName].sort() };
+  }
+
+  /**
+   * Where everything in the lab came from. Nothing is ever new: whatever is here was given by one of these, and each says
+   * why it could give it. The amounts are what it has given, less what it has taken back.
+   */
+  sources(): Source[] {
+    return [...this.own].flatMap(([place, a]) => {
+      const { open } = this.kinds.get(kindOf(place))!;
+      const given = Object.fromEntries(Object.entries(a).filter(([, n]) => n < 0).map(([id, n]) => [id, -n]));
+      if (!open || !Object.keys(given).length) return [];
+      return [{ place, because: typeof open === "string" ? open : open(place.slice(place.indexOf(":") + 1)), given }];
+    });
   }
 
   /* ---------- going back, saving ---------- */

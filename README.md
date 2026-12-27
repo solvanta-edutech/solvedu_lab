@@ -139,7 +139,7 @@ until a chemistry teacher signs it off.
 - **Guided practicals** (`features/practicals.ts`): five step-by-step practicals (hydrogen test, CO2 test,
   neutralisation, precipitate, displacement). Steps are ticked from the event log and live readings,
   the same mechanism test mode will use.
-- **Lab notebook**: write-up area saved in the browser; one tap adds the latest observation.
+- **Lab notebook**: write-up area kept with the learner's lab; one tap adds the latest observation.
 - **Green chemistry**: tally of chemicals used and waste, plus disposal reminders.
 - **Undo** (button or Ctrl+Z) and **Dispose & new beaker**.
 - Session export now includes notebook, PPE, safety slips, green tally and practical status.
@@ -285,12 +285,15 @@ Stage 6 of the features taken from the reference recording.
 
 ## Stage 2: where all the material is
 
-Everything in the lab is somewhere, down to the atom, and the lab knows where. See `docs/STAGE2_MATERIALS.md`.
+Every amount in the lab is in some place, and the lab knows which. Atoms and charge are checked for every substance with a recorded formula; five substances have none and are followed by amount only. See `docs/STAGE2_MATERIALS.md`.
 
 - **Instruments keep what they hold.** A measuring cylinder or pipette that is put down stays full and can be picked up again. Tap the sink or the waste container to empty it.
 - **A pipette filled from the volumetric flask takes the solution out of it** when it is filled, and not when it is run in.
 - **Filter papers stay**, with their residue, until they are thrown away. **Spills stay** where they fell until they are tapped and wiped up.
-- **Undo** covers all of it. **The lab is kept in this browser**, and the next visit offers to carry on.
+- **Glass emptied without rinsing keeps 0.05 cm³**, taken out of what was poured. It used to be counted twice (`docs/FILM_CORRECTION.md`).
+- **Undo** covers all of it, and where things stand, heater settings and clothing.
+- **A lab belongs to its learner.** Without a name it stays in its own tab. "Keep my lab" (Help and settings) keeps it on the computer under a name and a lab code, and nobody else is shown it.
+- What is live, and how each release was authorised: `docs/RELEASES.md`.
 
 ## v0.25: hot, cold and dropped glass
 

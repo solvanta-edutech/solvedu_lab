@@ -7,7 +7,7 @@ import type { Outcome } from "./engine/bridge";
 import { readings } from "./engine/chemistry";
 import { boilingPointC, getRoom, pressureAtAltitude } from "./engine/room";
 import { differences, LabSession, replay, TICK_S, type Checkpoint } from "./engine/session";
-import { askToCarryOn, forget, keep, kept, NOT_SAVED, somethingDone, wasAsked } from "./features/saved-lab";
+import { KEPT_DAYS, LabKeeper, NOT_SAVED, somethingDone, tidyName } from "./features/saved-lab";
 import { toolPlace, type EquipmentWhere, type Load } from "./materials/bench";
 import { judgeDisposal, type DisposalVerdict, type Drain } from "./engine/disposal";
 import { WaterAdvice } from "./features/water";
@@ -53,7 +53,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 /** Stage B3: every vessel in the lab, and the one way to change what is in one (engine/bridge.ts). */
 const DEBUG = new URLSearchParams(location.search);
 /** Everything left to chance follows from this one number, which is in the session log. (?debug&seed=N repeats a session.) */
-const resumed = wasAsked(sessionStorage) ? kept<BenchSaved>(localStorage) : null;
+const keeper = new LabKeeper<BenchSaved>(sessionStorage, localStorage, () => Date.now(), () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32);
+const resumed = keeper.asked();
 const SEED = resumed ? resumed.session.seed : DEBUG.has("debug") && DEBUG.has("seed") ? Number(DEBUG.get("seed")) >>> 0 : (Date.now() >>> 0) % 1_000_000;
 /** The clock, the vessels, the one way into the engine, and the journal of what was done. */
 const session = new LabSession(data, SEED, resumed?.session);
@@ -87,9 +88,24 @@ const note = (text: string, kind: "info" | "warning" | "test" = "info", ruleId =
   bridge.note(activeId, text, kind, { type: "system", ruleId });
 
 /* ---------- PPE, green tally, undo ---------- */
-const ppe: Record<PPEKey, boolean> = { goggles: false, coat: false, gloves: false };
+/**
+ * How things are set. The session has it (session.controls), so that undo, replay and a lab that is carried on all have
+ * the same; these are ways of reading and setting it by name.
+ */
+const { controls } = session;
+const ppe = Object.defineProperties({}, Object.fromEntries((["goggles", "coat", "gloves"] as const).map((k) => [k, {
+  enumerable: true, get: () => controls.get(`wearing:${k}`, false), set: (on: boolean) => controls.set(`wearing:${k}`, on),
+}]))) as Record<PPEKey, boolean>;
+type HotplateLevel = "off" | "low" | "medium" | "high";
+const heater = {
+  get hotplate() { return controls.get<HotplateLevel>("hotplate", "off"); },
+  set hotplate(level) { controls.set("hotplate", level); },
+  get bathC() { return controls.get<number>("bath:C", 65); },
+  set bathC(c) { controls.set("bath:C", c); },
+  get lit() { return controls.get<boolean>("burner:lit", false); },
+  set lit(on) { controls.set("burner:lit", on); },
+};
 let safetySlips = 0;
-let burnerOn = false;
 const green: GreenTally = { liquidMl: 0, portions: 0, drops: 0, wasteMl: 0, wasteSolids: 0 };
 /** What the bench holds besides the contents of its vessels (those are the session's, in session.ts). */
 interface BenchState {
@@ -104,6 +120,7 @@ const benchState = (): BenchState => ({
 });
 interface UndoStep extends BenchState {
   id: VesselId;
+  about: string;
   green: GreenTally;
   /** Every vessel, and all the material outside them, as they were (session.ts); and the vessels this step is about. */
   point: Checkpoint;
@@ -127,11 +144,16 @@ const hasSolids = (v: VesselView) => Object.keys(v.species).some((k) => k.endsWi
  * step that changes it, or undoing an older step would take a newer change with it.
  * `only`: a step that touches no vessel but these.
  */
-function snapshot(also: (VesselId | null | undefined)[] = [], withTask = false, only = false) {
+function snapshot(also: (VesselId | null | undefined)[] = [], withTask = false, only = false, about = "") {
   whereabouts();
+  saveStep(also, withTask, only, about);
+}
+/** `about`: what the step is, if it is not something done with a chemical. */
+function saveStep(also: (VesselId | null | undefined)[], withTask: boolean, only: boolean, about: string) {
   const ids = [...new Set<VesselId | null | undefined>([...(only ? [] : [activeId, "volflask"]), ...also])].filter((id): id is VesselId => !!id);
   undoStack.push({
     id: activeId,
+    about,
     green: { ...green },
     point: session.checkpoint(),
     ids,
@@ -148,6 +170,51 @@ function snapshot(also: (VesselId | null | undefined)[] = [], withTask = false, 
 function dropUndo() {
   undoStack.pop();
   renderUndo();
+}
+
+/** A change of a heater, or of what stands on it, or of clothing: a step of its own for Undo, if it changed anything. */
+function changing<T>(about: string, change: () => T): T {
+  const was = JSON.stringify(controls.state());
+  snapshot([], false, true, about);
+  const r = change();
+  if (JSON.stringify(controls.state()) === was) dropUndo();
+  return r;
+}
+/** Where each piece of equipment stands or lies, as last recorded. */
+const standing = () => JSON.stringify(materials.placed.filter((id) => id.startsWith("kit:") || fallen.has(id) || materials.where(id)!.at === "floor").map((id) => [id, materials.where(id)]));
+/** The scene has just moved something: a step of its own for Undo, which goes back to where it stood before. */
+function moved(about: string) {
+  const was = standing();
+  saveStep([], false, true, about); // before it is recorded where things stand now
+  whereabouts();
+  if (standing() === was) dropUndo();
+}
+/** Put the lab to how the session says it is set and set out: after undo, or in a lab that is carried on. */
+function showSetting() {
+  for (const id of registry.ids("all")) {
+    const at = materials.where(id);
+    if (at?.at === "floor" && !fallen.has(id)) {
+      fallen.add(id);
+      scene.leaveOnFloor(id, at);
+    } else if (at?.at !== "floor" && fallen.delete(id)) {
+      scene.clearFallen(id);
+      scene.setVesselGone(id, false);
+    }
+  }
+  for (const id of ["beaker", "flask"] as const) if (scene.placeNow(id) !== placeFor(id)) scene.setPlace(id, placeFor(id));
+  scene.arrange(materials.placed.flatMap((id) => {
+    const at = id.startsWith("kit:") ? materials.where(id)! : null;
+    if (at?.at === "shelf") return [{ id: id.slice(4), ws: at.ws, x: at.x, z: 0, tier: at.tier as 0 | 1 }];
+    return at?.at === "bench" ? [{ id: id.slice(4), ws: at.ws, x: at.x, z: at.z }] : [];
+  }));
+  $<HTMLSelectElement>("hp-level").value = heater.hotplate;
+  $<HTMLInputElement>("bath-set").value = String(heater.bathC);
+  showBurner();
+  applyHeat();
+  renderHeating();
+  renderPPE();
+  whereabouts();
+  watchHazards();
 }
 
 /** One hold of the burette tap is one step, however many times a second it delivers. */
@@ -182,8 +249,10 @@ function undo() {
   topUp?.stop();
   topUp = null;
   const u = undoStack.pop()!;
+  if (u.about && scene.hand.thing) scene.hand.putBack(); // it may be the thing that is to go back
   for (const id of session.rollback(u.point, u.ids)) glassC.set(id, u.glassC.get(id) ?? roomC());
   if (u.id !== activeId) setActive(u.id);
+  showSetting();
   Object.assign(green, u.green);
   const readings = u.epoch === epoch;
   instruments.loadState(u.measuring, readings);
@@ -194,8 +263,8 @@ function undo() {
   // A boat that is empty again is back on the balance, not in the hand.
   if (held?.kind === "boat" && !materials.load("boat")) held = null;
   panel.resetObs();
-  note("Last step undone. Practice mode: mistakes are how you learn.");
-  recorder.log(t, "undo");
+  note(u.about ? `Undone: ${u.about}. What happened by itself since then stays.` : "Last step undone. Practice mode: mistakes are how you learn.");
+  recorder.log(t, "undo", u.about ? { step: u.about } : {});
   renderUndo();
   renderGreen();
   renderBalance();
@@ -342,8 +411,8 @@ const dryWarned = new Set<VesselId>();
 /** The hottest the glass can get where it stands: the hot plate's surface, or the Bunsen flame under a gauze. */
 function sourceMaxC(id: VesselId): number {
   const p = placeFor(id);
-  if (p === "hotplate") return ({ off: roomC(), low: 180, medium: 260, high: 350 } as const)[hotplateLevel];
-  if (p === "tripod" && burnerOn) return 550;
+  if (p === "hotplate") return ({ off: roomC(), low: 180, medium: 260, high: 350 } as const)[heater.hotplate];
+  if (p === "tripod" && heater.lit) return 550;
   return roomC();
 }
 
@@ -453,6 +522,7 @@ function glassTick(id: VesselId, v: VesselView, dt: number) {
 function glassFell(id: VesselId) {
   const ml = Math.round(vessels[id].volumeMl * 10) / 10;
   fallen.add(id);
+  moved(`the ${vesselName(id)} dropped`);
   safetySlips++;
   recorder.log(t, "glass-dropped", { vessel: id, volumeMl: ml, broke: false, shows: "not-modelled" });
   note(
@@ -493,7 +563,7 @@ function renderUndo() {
 
 /** The one place where safety gear goes on or comes off, whichever way the learner did it. */
 function togglePpe(k: PPEKey) {
-  ppe[k] = !ppe[k];
+  changing(`${k} ${ppe[k] ? "taken off" : "put on"}`, () => (ppe[k] = !ppe[k]));
   recorder.log(t, "ppe", { item: k, on: ppe[k] });
   watchHazards();
   renderPPE();
@@ -522,7 +592,7 @@ function renderPPE() {
 const labFacts: LabFacts = {
   ppe,
   get burnerLit() {
-    return burnerOn;
+    return heater.lit;
   },
   get roomC() {
     return roomC();
@@ -596,7 +666,7 @@ function watchHazards() {
   const a = streaming();
   if (a) tellHazards(hazardsOf(a, labFacts), a);
   whereabouts();
-  if (burnerOn) tellHazards(standingHazards(registry.ids("all").filter((id) => vessels[id].volumeMl > 0), labFacts));
+  if (heater.lit) tellHazards(standingHazards(registry.ids("all").filter((id) => vessels[id].volumeMl > 0), labFacts));
 }
 
 /* ---------- more than fits ---------- */
@@ -634,6 +704,9 @@ function renderGreen() {
   $("green").innerHTML = `<div><dt>Chemicals used</dt><dd>${parts.join(", ")}</dd></div><div><dt>Sent to waste</dt><dd>${green.wasteMl.toFixed(1)} mL${
     green.wasteSolids ? ` + ${green.wasteSolids} solid lot${green.wasteSolids > 1 ? "s" : ""}` : ""
   }</dd></div>`;
+  const taken = items.map((i) => ({ i, n: materials.taken(i) })).filter((x) => x.n > 1e-6);
+  if (taken.length)
+    $("green").innerHTML += `<div><dt>Taken from the bottles</dt><dd>${taken.map(({ i, n }) => `${esc(i.name)}: ${i.dispense.volumeMl > 0 ? `${n.toFixed(n < 1 ? 2 : 1)} cm³` : `${(portionMassG(i) === null ? `${n.toFixed(1)} portions` : `${(n * portionMassG(i)!).toPrecision(3)} g`)}`}`).join("; ")}. The bottles here are topped up, so they do not run out.</dd></div>`;
   $("green-tip").textContent = "♻ " + GREEN_TIPS[Math.floor(green.liquidMl / 10 + green.portions) % GREEN_TIPS.length];
 }
 
@@ -744,23 +817,32 @@ function renderTask() {
 
 /* ---------- lab notebook ---------- */
 const nb = $<HTMLTextAreaElement>("nb");
-try {
-  nb.value = localStorage.getItem("edulabs-notebook") || "";
-} catch {
-  /* storage unavailable */
-}
-nb.addEventListener("input", () => {
+// The notes are kept with the lab they are about, and so with its learner (features/saved-lab.ts). Before, everyone who used
+// this browser had the same page of notes: what is still there is offered, and neither shown nor deleted unasked.
+{
+  const OLD_NOTES = "edulabs-notebook";
+  const box = $("nb-old");
+  let old = "";
   try {
-    localStorage.setItem("edulabs-notebook", nb.value);
+    old = localStorage.getItem(OLD_NOTES) ?? "";
   } catch {
     /* storage unavailable */
   }
-});
+  box.hidden = !old.trim();
+  const done = () => {
+    box.hidden = true;
+    localStorage.removeItem(OLD_NOTES);
+  };
+  $("nb-old-show").addEventListener("click", () => {
+    nb.value = old + (nb.value ? `\n${nb.value}` : "");
+    done();
+  });
+  $("nb-old-delete").addEventListener("click", done);
+}
 $("nb-add").addEventListener("click", () => {
   const last = [...vessel().observations].reverse().find((o) => o.kind === "observation" || o.kind === "test");
   if (!last) return;
   nb.value += (nb.value && !nb.value.endsWith("\n") ? "\n" : "") + `[${last.t.toFixed(0)}s] ${last.text}\n`;
-  nb.dispatchEvent(new Event("input"));
 });
 
 recorder.extra = () => ({
@@ -818,6 +900,7 @@ function takeStock(id: string): boolean {
   recorder.log(t, "fetch-stock", { item: id, chemId: item.chemId });
   note(`${item.name} carried from the stockroom to ${scene.benchName()}.`);
   renderTray();
+  whereabouts();
   inventory?.sync();
   return true;
 }
@@ -867,6 +950,7 @@ function takeApparatus(id: string) {
   recorder.log(t, "take-apparatus", { item: id });
   note(`${a.name} collected for ${scene.benchName()}.`);
   renderTray();
+  whereabouts();
   inventory?.sync();
 }
 
@@ -899,14 +983,14 @@ function returnApparatus(id: string) {
 
 /* ---------- heating: where each vessel stands ---------- */
 const HEAT = instrumentSpecs.heating;
-const placeOf: Record<string, Place> = { beaker: "bench", flask: "bench" };
+const placeOf = Object.defineProperties({}, Object.fromEntries((["beaker", "flask"] as const).map((id) => [id, {
+  enumerable: true, get: () => controls.get<Place>(`on:${id}`, "bench"), set: (p: Place) => controls.set(`on:${id}`, p),
+}]))) as Record<string, Place>;
 const placeFor = (id: VesselId): Place => placeOf[id] ?? "bench";
 /** The vessel that stands on or in a heater, if there is one. */
 const standingOn = (heater: Place) => registry.ids().find((id) => placeFor(id) === heater);
 /** The scene moves these two between the bench and the heaters. */
 const sceneMoves = (id: VesselId): id is "beaker" | "flask" => id === "beaker" || id === "flask";
-let hotplateLevel: "off" | "low" | "medium" | "high" = "off";
-let bathSetC = 65;
 const PLACE_NAME: Record<Place, string> = { bench: "on the bench", hotplate: "on the hot plate", tripod: "on the tripod over the Bunsen", bath: "in the water bath" };
 const PLACE_KIT: Record<Place, string | null> = { bench: null, hotplate: "hotplate", tripod: "tripod", bath: "waterbath" };
 
@@ -935,15 +1019,20 @@ function placeVessel(id: VesselId, place: Place): boolean {
   // Only one vessel fits on a heater or in the bath.
   const other = place === "bench" ? undefined : standingOn(place);
   if (other !== undefined && other !== id) {
-    placeOf[other] = "bench";
     if (sceneMoves(other)) scene.setPlace(other, "bench");
   }
+  // One step for Undo, with where the vessel stood on the bench before (the scene has it at its new place already).
+  const was = JSON.stringify([controls.state(), standing()]);
+  saveStep([], false, true, `the ${vesselName(id)} moved`);
+  if (other !== undefined && other !== id) placeOf[other] = "bench";
   placeOf[id] = place;
   if (sceneMoves(id)) scene.setPlace(id, place);
+  whereabouts();
+  if (JSON.stringify([controls.state(), standing()]) === was) dropUndo();
   recorder.log(t, "place-vessel", { vessel: id, place });
   note(`${cap(vesselName(id))} placed ${PLACE_NAME[place]}.`);
-  if (place === "tripod" && !burnerOn) note("Light the Bunsen burner to start heating.");
-  if (place === "hotplate" && hotplateLevel === "off") note("Turn the hot plate on (Low, Medium or High).");
+  if (place === "tripod" && !heater.lit) note("Light the Bunsen burner to start heating.");
+  if (place === "hotplate" && heater.hotplate === "off") note("Turn the hot plate on (Low, Medium or High).");
   renderHeating();
   return true;
 }
@@ -954,7 +1043,7 @@ function applyHeat() {
     if (!registry.type(id).heat.length) continue;
     // In the hand it is off the heat, whatever it stood on.
     const p = scene.inHand(id) || fallen.has(id) ? "bench" : placeFor(id);
-    bridge.setHeat(id, p, p === "hotplate" ? HEAT.hotplateW[hotplateLevel] : p === "tripod" && burnerOn ? HEAT.bunsenW : 0, p === "bath" ? bathSetC : null);
+    bridge.setHeat(id, p, p === "hotplate" ? HEAT.hotplateW[heater.hotplate] : p === "tripod" && heater.lit ? HEAT.bunsenW : 0, p === "bath" ? heater.bathC : null);
   }
 }
 
@@ -971,29 +1060,29 @@ function renderHeating() {
   $("heat-need").hidden = missing.length === 3 ? false : true;
   $("heat-need-text").textContent = "Collect a hot plate, a tripod and gauze or a water bath from the equipment store to heat.";
   scene.setHeatKit({ hotplate: collected.has("hotplate"), tripod: collected.has("tripod"), bath: collected.has("waterbath") });
-  scene.setHotplateLevel({ off: 0, low: 0.35, medium: 0.65, high: 1 }[hotplateLevel]);
-  scene.setBathDisplay(bathSetC);
+  scene.setHotplateLevel({ off: 0, low: 0.35, medium: 0.65, high: 1 }[heater.hotplate]);
+  scene.setBathDisplay(heater.bathC);
 }
 
 const NEXT_LEVEL = { off: "low", low: "medium", medium: "high", high: "off" } as const;
 /** Set the hot plate dial (from the Heating card or by tapping the hot plate). */
-function setHotplate(level: typeof hotplateLevel) {
+function setHotplate(level: HotplateLevel) {
   const sel = $<HTMLSelectElement>("hp-level");
   sel.value = level;
   sel.dispatchEvent(new Event("change"));
   ui.toast(`Hot plate: ${level}`);
 }
 $<HTMLSelectElement>("hp-level").onchange = (e) => {
-  hotplateLevel = (e.target as HTMLSelectElement).value as typeof hotplateLevel;
-  recorder.log(t, "hotplate", { level: hotplateLevel });
+  changing("the hot plate's setting", () => (heater.hotplate = (e.target as HTMLSelectElement).value as HotplateLevel));
+  recorder.log(t, "hotplate", { level: heater.hotplate });
   renderHeating();
 };
 $<HTMLInputElement>("bath-set").onchange = (e) => {
   const v = Number((e.target as HTMLInputElement).value);
-  bathSetC = Math.max(HEAT.bathMinC, Math.min(HEAT.bathMaxC, Number.isFinite(v) ? v : 65));
-  (e.target as HTMLInputElement).value = String(bathSetC);
-  recorder.log(t, "bath-set", { c: bathSetC });
-  scene.setBathDisplay(bathSetC);
+  changing("the water bath's setting", () => (heater.bathC = Math.max(HEAT.bathMinC, Math.min(HEAT.bathMaxC, Number.isFinite(v) ? v : 65))));
+  (e.target as HTMLInputElement).value = String(heater.bathC);
+  recorder.log(t, "bath-set", { c: heater.bathC });
+  scene.setBathDisplay(heater.bathC);
 };
 document.querySelectorAll<HTMLButtonElement>(".place-row [data-place]").forEach((b) => (b.onclick = () => placeVessel(activeId, b.dataset.place as Place)));
 $("heat-fetch").onclick = () => scene.goTo("store");
@@ -1327,15 +1416,19 @@ const select = (id: string) => {
   showSelectedContext();
   inventory?.sync();
   if (scene.labelFocused) scene.unfocusLabel();
-  if (burnerOn && isFlammable(item)) note(flameWarning(item!), "warning");
+  if (heater.lit && isFlammable(item)) note(flameWarning(item!), "warning");
 };
 
-function setBurner(on: boolean) {
-  burnerOn = on;
+function showBurner() {
+  const on = heater.lit;
   scene.setBurner(on);
   const b = $<HTMLButtonElement>("burner");
   b.setAttribute("aria-pressed", String(on));
   b.textContent = on ? "🔥 Bunsen burner: lit" : "🔥 Bunsen burner: off";
+}
+function setBurner(on: boolean) {
+  changing(`the Bunsen burner ${on ? "lit" : "turned off"}`, () => (heater.lit = on));
+  showBurner();
   recorder.log(t, "burner", { on });
   watchHazards();
   const item = items.find((i) => i.id === selected);
@@ -1624,7 +1717,7 @@ const scene = new LabScene(
   (id) => select(id),
   add,
   showInfo,
-  () => setBurner(!burnerOn),
+  () => setBurner(!heater.lit),
   registry,
 );
 scene.onTool = (tool) => ui.toggle(tool);
@@ -1868,6 +1961,8 @@ for (const type of ["click", "change"] as const) {
     if (scene.hand.thing && el?.closest?.(NEEDS_FREE_HANDS) && !el.closest(LEAVES_HANDS_ALONE)) scene.hand.putBack();
   }, { capture: true });
 }
+/* Where everything stands is recorded before a hand is laid on it, so that Undo knows where it was. */
+for (const type of ["pointerdown", "keydown"] as const) window.addEventListener(type, () => scene.busy || whereabouts(), { capture: true });
 /* Stage 7: carry a vessel to a new place; slide the heaters along the bench. */
 scene.onVesselSetDown = (id, place) => placeVessel(id, place);
 scene.vesselHasSolids = (id) => hasSolids(vessels[id]);
@@ -1875,10 +1970,10 @@ scene.canMoveKit = (kit: MovableKit) => {
   if (kit === "hotplate") {
     const on = standingOn("hotplate");
     if (on) return `Lift the ${vesselName(on)} off the hot plate before you move it.`;
-    if (hotplateLevel !== "off") return "Switch the hot plate off and let it cool before you move it: the plate stays hot for a while.";
+    if (heater.hotplate !== "off") return "Switch the hot plate off and let it cool before you move it: the plate stays hot for a while.";
   }
   if (kit === "burner") {
-    if (burnerOn) return "Turn the Bunsen burner off before you move it. Never carry a lit burner.";
+    if (heater.lit) return "Turn the Bunsen burner off before you move it. Never carry a lit burner.";
     const on = standingOn("tripod");
     if (on) return `Lift the ${vesselName(on)} off the tripod before you move the burner.`;
   }
@@ -1889,6 +1984,7 @@ scene.canMoveKit = (kit: MovableKit) => {
   return null;
 };
 scene.onKitMoved = (kit, at) => {
+  moved(`the ${kit === "hotplate" ? "hot plate" : kit === "burner" ? "Bunsen burner" : "water bath"} moved`);
   recorder.log(t, "move-apparatus", { kit, x: Math.round(at.x * 100) / 100, z: Math.round(at.z * 100) / 100 });
   ui.toast(`${kit === "hotplate" ? "Hot plate" : kit === "burner" ? "Bunsen burner" : "Water bath"} moved`);
 };
@@ -1911,9 +2007,9 @@ scene.unitInUse = (u) => {
       return TUBE_IDS.some((t) => holds(t)) ? { reason: "Test tubes hold chemicals", locked: false } : null;
     case "hotplate":
       if (standingOn("hotplate")) return { reason: "A vessel stands on it", locked: true };
-      return hotplateLevel !== "off" ? { reason: "It is switched on", locked: true } : null;
+      return heater.hotplate !== "off" ? { reason: "It is switched on", locked: true } : null;
     case "burner": {
-      if (burnerOn) return { reason: "It is lit", locked: true };
+      if (heater.lit) return { reason: "It is lit", locked: true };
       const on = standingOn("tripod");
       return on ? { reason: `The ${vesselName(on)} stands on the tripod`, locked: true } : null;
     }
@@ -1924,6 +2020,7 @@ scene.unitInUse = (u) => {
   }
 };
 scene.onTidy = (r) => {
+  if (r.ok && r.moved) moved("the bench tidied");
   recorder.log(t, "tidy", { bench: r.bench, moved: r.moved, left: r.left.map((x) => x.id), inUse: r.inUse.map((x) => x.id), confirmed: r.included });
   note(r.message, r.ok ? "info" : "warning");
   ui.toast(r.message, r.ok ? "info" : "warning");
@@ -1951,6 +2048,7 @@ scene.onCapacity = (ws, c) => {
   void ws;
 };
 scene.onUnitMoved = (unit, name, from, to) => {
+  moved(`${name} moved`);
   recorder.log(t, "move-apparatus", { unit, from, to });
   ui.toast(`${name} set down on ${scene.benchName(to)}`);
 };
@@ -2248,6 +2346,7 @@ function pickUpFallen(id: VesselId) {
 }
 scene.onFallenTap = (id) => {
   pickUpFallen(id);
+  moved(`the ${vesselName(id)} picked up off the floor`);
   note(`The ${vesselName(id)} is back where it stood, with what was in it. In a real lab, check it for cracks before you use it again.`);
   renderTubes();
 };
@@ -2622,6 +2721,13 @@ function whereabouts() {
     else if (!haveVessel(id) && id !== "volflask") materials.put(id, { at: "store" });
     else if (at) materials.put(id, { at: "bench", ...at });
   }
+  // The equipment itself, exactly where the bench's own record has it.
+  const shown = new Set<string>();
+  for (const { id, ws, x, z, tier } of scene.arrangement()) {
+    shown.add(`kit:${id}`);
+    materials.put(`kit:${id}`, tier !== undefined ? { at: "shelf", ws, tier, x } : { at: "bench", ws, x, z });
+  }
+  for (const id of materials.placed) if (id.startsWith("kit:") && !shown.has(id) && materials.where(id)!.at !== "store" && scene.stored(id.slice(4))) materials.put(id, { at: "store" });
 }
 
 /** Empty a measuring instrument into the sink or the waste container. */
@@ -2752,11 +2858,11 @@ scene.describeBench = (bt) => {
     case "kit":
       if (bt.name === "Hot plate" && !held && !item) {
         const on = placeFor(activeId) === "hotplate";
-        return { name: `Hot plate (${hotplateLevel})`, verb: !registry.type(activeId).heat.includes("hotplate") ? "Use" : on ? `Turn it ${NEXT_LEVEL[hotplateLevel]}` : `Stand the ${vesselName(activeId)} on it and heat` };
+        return { name: `Hot plate (${heater.hotplate})`, verb: !registry.type(activeId).heat.includes("hotplate") ? "Use" : on ? `Turn it ${NEXT_LEVEL[heater.hotplate]}` : `Stand the ${vesselName(activeId)} on it and heat` };
       }
       return { name: bt.name, verb: "Use" };
     case "burner":
-      return { name: "Bunsen burner", verb: burnerOn ? "Turn off" : "Light" };
+      return { name: "Bunsen burner", verb: heater.lit ? "Turn off" : "Light" };
     case "station":
       if (bt.id === "balance") {
         if (item?.kind === "solid" && !held) return { name: "Top-pan balance", verb: `Add a spatula of ${item.name}` };
@@ -2818,8 +2924,8 @@ scene.benchTap = (bt) => {
       if (bt.name !== "Hot plate" || held || selected || !registry.type(activeId).heat.includes("hotplate")) return false;
       if (placeFor(activeId) !== "hotplate") {
         placeVessel(activeId, "hotplate");
-        if (hotplateLevel === "off") setHotplate("medium");
-      } else setHotplate(NEXT_LEVEL[hotplateLevel]);
+        if (heater.hotplate === "off") setHotplate("medium");
+      } else setHotplate(NEXT_LEVEL[heater.hotplate]);
       return true;
     }
     case "vessel": {
@@ -3230,7 +3336,7 @@ scene.onWorldPick = (kind, id) => {
     recorder.log(t, "inspect-apparatus", { item: id });
   }
 };
-$<HTMLButtonElement>("burner").addEventListener("click", () => setBurner(!burnerOn));
+$<HTMLButtonElement>("burner").addEventListener("click", () => setBurner(!heater.lit));
 panel.setSelected(null);
 
 /* ---------- wire new controls ---------- */
@@ -3447,7 +3553,6 @@ function finishTest(timeUp: boolean) {
     [{ label: "Done", primary: true, run: () => hud.hideCard() }],
   );
   nb.value += `${nb.value && !nb.value.endsWith("\n") ? "\n" : ""}[Test] ${p.name}: ${result.total}/${result.max} (${result.grade})\n`;
-  nb.dispatchEvent(new Event("input"));
   renderTestBox();
   renderTask();
   ui.refreshHints();
@@ -3469,15 +3574,8 @@ renderUndo();
 interface BenchSaved {
   collected: string[];
   stock: string[];
-  arrangement: ReturnType<typeof scene.arrangement>;
-  placeOf: Record<string, Place>;
-  fallen: VesselId[];
   activeId: VesselId;
-  hotplateLevel: "off" | "low" | "medium" | "high";
-  bathSetC: number;
-  burnerOn: boolean;
   lab: { place: string; acSetC: number | null };
-  ppe: Record<PPEKey, boolean>;
   safetySlips: number;
   green: GreenTally;
   task: { id: string; flags: TaskFlags; complete: boolean; startIdx: number };
@@ -3487,26 +3585,38 @@ interface BenchSaved {
   glassC: [VesselId, number][];
   labels: [VesselId, string][];
   spillColor: [string, string][];
+  notes: string;
   events: typeof recorder.events;
 }
 const benchSaved = (): BenchSaved => ({
-  collected: [...collected], stock: [...benchStock], arrangement: scene.arrangement(), placeOf: { ...placeOf }, fallen: [...fallen], activeId, hotplateLevel, bathSetC, burnerOn,
-  lab: { ...lab }, ppe: { ...ppe }, safetySlips, green: { ...green }, task: { id: task.id, flags: { ...task.flags }, complete: task.complete, startIdx: task.startIdx },
+  collected: [...collected], stock: [...benchStock], activeId,
+  lab: { ...lab }, safetySlips, green: { ...green }, task: { id: task.id, flags: { ...task.flags }, complete: task.complete, startIdx: task.startIdx },
   measuring: instruments.saveState(), titration: titrationExperiment?.saveAll() ?? null, volFlask: { mixed: volMixed, spoiled: volSpoiled },
-  glassC: [...glassC], labels: [...glassLabels], spillColor: [...spillColor], events: recorder.events,
+  glassC: [...glassC], labels: [...glassLabels], spillColor: [...spillColor], notes: nb.value, events: recorder.events,
 });
 let savedTick = -1;
 let sayUnsaved = true;
+let sayTabOnly = true;
+/** The page is about to go, to another lab or another learner: nothing more is saved from it. */
+let leaving = false;
+/** A lab was found in this tab, and nobody has said yet whether it is theirs: it is not written over until then. */
+let askWhose: (() => void) | null = null;
+const worthKeeping = (now = session.snapshot()) => somethingDone(now) || !!nb.value.trim();
 /** Save now, if anything has been done. A test is not kept: it is timed, and is not to be taken up again. */
 function saveLab() {
-  if (testState.on || session.clock.tick === savedTick || scene.busy) return;
+  if (leaving || testState.on || session.clock.tick === savedTick || scene.busy) return;
   whereabouts();
   const now = session.snapshot();
-  if (!somethingDone(now)) return;
+  if (!keeper.learner && !worthKeeping(now)) return;
+  if (askWhose) return askWhose();
   savedTick = session.clock.tick;
-  if (!keep(localStorage, now, benchSaved(), Date.now()) && sayUnsaved) {
+  const r = keeper.save(now, benchSaved());
+  if (r === "kept") {
+    if (!keeper.learner && sayTabOnly) ui.toast("Your lab is kept in this tab only, and goes when you close it. To keep it on this computer: ? (Help and settings), Keep my lab.");
+    sayTabOnly = false;
+  } else if (sayUnsaved) {
     sayUnsaved = false;
-    ui.toast("This browser has no room to keep your lab: it will not be here after you close the page.", "warning");
+    ui.toast(r === "no-room" ? "This browser has no room to keep your lab: it will not be here after you close the page." : "Your lab is open in another tab too, and has been changed there. This one is not being kept.", "warning");
   }
 }
 const SAVE_EVERY_S = 10;
@@ -3519,24 +3629,16 @@ function carryOn(b: BenchSaved) {
   recorder.events.length = 0;
   for (const id of b.collected) takeApparatus(id);
   for (const id of b.stock) takeStock(id);
-  scene.arrange(b.arrangement);
   lab.acSetC = b.lab.acSetC;
   lab.place = b.lab.place as LabPlaceId;
   $<HTMLSelectElement>("set-place").value = b.lab.place;
   renderRoom();
-  Object.assign(ppe, b.ppe);
   Object.assign(green, b.green);
   if (b.task.id) {
     if (!PRACTICALS[b.task.id]) b.task.id = "";
     else chooseTask(b.task.id);
   }
   setActive(b.activeId);
-  for (const [id, place] of Object.entries(b.placeOf)) if (place !== "bench") placeVessel(id, place);
-  hotplateLevel = b.hotplateLevel;
-  $<HTMLSelectElement>("hp-level").value = hotplateLevel;
-  bathSetC = b.bathSetC;
-  $<HTMLInputElement>("bath-set").value = String(bathSetC);
-  if (b.burnerOn) setBurner(true);
   instruments.loadState(b.measuring, true);
   if (b.titration) titrationExperiment?.loadAll(b.titration);
   volMixed = b.volFlask.mixed;
@@ -3547,12 +3649,9 @@ function carryOn(b: BenchSaved) {
     scene.setVesselLabel(id, text);
   }
   for (const [id, c] of b.spillColor) spillColor.set(id, c);
-  for (const id of b.fallen) {
-    const at = materials.where(id);
-    fallen.add(id);
-    scene.leaveOnFloor(id, at?.at === "floor" ? at : { ws: scene.benches.active, x: 0, z: 2 });
-  }
+  showSetting();
   safetySlips = b.safetySlips;
+  nb.value = b.notes;
   // What was just done to set the bench out again is not something the learner did.
   recorder.events.length = 0;
   recorder.events.push(...b.events);
@@ -3562,21 +3661,120 @@ function carryOn(b: BenchSaved) {
   titrationPanel?.render();
   note(`You are carrying on from where you left the lab. Not brought back: ${NOT_SAVED.join("; ")}.`);
 }
+
+/* ---------- whose lab it is: computers are shared, so nobody carries on another learner's lab by accident ---------- */
+const whenLeft = (ms: number) => new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+function loadAgain() {
+  leaving = true;
+  location.reload();
+}
+/** Give this tab to somebody else. A lab with a name stays on the computer, under that name and code. */
+function nextLearner() {
+  if (keeper.learner) saveLab();
+  keeper.leave();
+  loadAgain();
+}
+function renderWhose() {
+  const who = keeper.learner;
+  $("whose-lab").innerHTML = who
+    ? `This is <b>${esc(who.name)}</b>'s lab. Lab code: <b class="lab-code">${esc(who.code)}</b>. It is kept on this computer until nobody has opened it for ${KEPT_DAYS} days.`
+    : "This lab has no name on it. It is kept in this tab only, and goes when the tab is closed.";
+  $("lab-keep").hidden = !!who;
+  $("lab-next").textContent = who ? `I am not ${who.name}` : "Next learner";
+}
+const typed = (id: string) => $<HTMLInputElement>(id).value;
+const labSaid = (text: string) => void ($("lab-said").textContent = text);
+function askName() {
+  hud.showCard(
+    "Keep my lab on this computer",
+    `<p>Others use this computer too. To open your lab again you need your name and a lab code, which you get now.</p>
+     <p><label>Your name <input id="lab-name" maxlength="40" autocomplete="off" /></label></p><p id="lab-said" class="hazard" role="alert"></p>`,
+    [{ label: "Keep it", primary: true, run: () => {
+      const who = keeper.keepFor(typed("lab-name"));
+      if (!who) return labSaid(tidyName(typed("lab-name")) ? "This browser cannot keep anything on this computer." : "Write your name first.");
+      savedTick = -1;
+      saveLab();
+      renderWhose();
+      hud.showCard("Write this down", `<p>Name: <b>${esc(who.name)}</b><br />Lab code: <b class="lab-code">${esc(who.code)}</b></p><p>You need both to open this lab again. The code stops others opening it by mistake. It is not a password, so keep nothing private here.</p>`, [{ label: "I have written it down", primary: true, run: () => hud.hideCard() }]);
+    } }],
+  );
+  $("lab-name").focus();
+}
+function askCode() {
+  hud.showCard(
+    "Open my lab",
+    `<p>Write the name and the lab code you were given on this computer.</p>
+     <p><label>Your name <input id="lab-name" maxlength="40" autocomplete="off" /></label></p><p><label>Lab code <input id="lab-code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label></p>
+     ${!keeper.learner && worthKeeping() ? "<p>What is on the bench now has no name on it, and will be cleared.</p>" : ""}<p id="lab-said" class="hazard" role="alert"></p>`,
+    [{ label: "Open it", primary: true, run: () => {
+      const lab = tidyName(typed("lab-name")) && typed("lab-code").trim() ? keeper.find({ name: typed("lab-name"), code: typed("lab-code") }) : null;
+      if (!lab) return labSaid("No lab is kept here under that name and code together, or it was made by an older version of EduLabs.");
+      if (keeper.learner) saveLab();
+      keeper.leave();
+      keeper.askToCarryOn(lab.owner);
+      loadAgain();
+    } }],
+  );
+  $("lab-name").focus();
+}
+$("lab-keep").addEventListener("click", askName);
+$("lab-open").addEventListener("click", () => (testState.on ? ui.toast("Hand in your test first.", "warning") : askCode()));
+$("lab-next").addEventListener("click", () => {
+  if (testState.on) return ui.toast("Hand in your test first.", "warning");
+  if (keeper.learner || !worthKeeping()) return nextLearner();
+  hud.showCard("Clear this lab for the next learner?", "<p>It has no name on it, so it cannot be opened again.</p>", [
+    { label: "Keep it for me first", primary: true, run: askName },
+    { label: "Clear it", run: nextLearner },
+  ]);
+});
+
+keeper.clearOld();
 if (resumed) carryOn(resumed.bench);
 else {
-  const before = kept<BenchSaved>(localStorage);
+  const before = keeper.inTab();
   if (before) {
-    const when = new Date(before.savedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-    const holds = before.session.vessels.filter((v) => before.session.contents[v.id].volumeMl > 0.05).length;
-    hud.showCard(
-      "Carry on where you left off?",
-      `<p>Your lab from ${esc(when)} is still here${holds ? `, with ${holds} vessel${holds > 1 ? "s" : ""} in use` : ""}. Time in the lab stopped when you left.</p>`,
-      [
-        { label: "Carry on", primary: true, run: () => (askToCarryOn(sessionStorage), location.reload()) },
-        { label: "Start afresh", run: () => (forget(localStorage), hud.hideCard()) },
-      ],
-    );
+    // The same tab, loaded again. It may be another learner who did that.
+    const who = before.owner;
+    askWhose = () =>
+      hud.showCard(
+        who ? `Are you ${esc(who.name)}?` : "Is this your lab?",
+        `<p>${who ? `${esc(who.name)}'s lab` : "A lab"} was left in this tab on ${esc(whenLeft(before.savedAt))}. Time in it stopped then.</p>${who ? "" : "<p>If you start your own, that one is cleared. It has no name on it, so it cannot be opened again.</p>"}`,
+        [
+          { label: who ? `I am ${who.name}: carry on` : "It is mine: carry on", primary: true, run: () => (keeper.askToCarryOn(who), loadAgain()) },
+          { label: who ? `I am not ${who.name}` : "It is not mine: start my own", run: () => {
+            askWhose = null;
+            keeper.leave();
+            hud.hideCard();
+            renderWhose();
+          } },
+        ],
+      );
+    askWhose();
+  } else {
+    keeper.leave();
+    if (keeper.any)
+      hud.showCard("Is your lab kept here?", "<p>If you kept a lab on this computer, you can open it with your name and lab code.</p>", [
+        { label: "Start a new lab", primary: true, run: () => hud.hideCard() },
+        { label: "Open my lab", run: askCode },
+      ]);
   }
+}
+renderWhose();
+
+/** Nobody has touched the lab for this long: the next hand may be another learner's. The figure is a choice, not a measurement. */
+const AWAY_MS = 10 * 60_000;
+let lastTouch = Date.now();
+for (const type of ["pointerdown", "keydown", "wheel"] as const) {
+  window.addEventListener(type, () => {
+    const away = Date.now() - lastTouch;
+    lastTouch = Date.now();
+    if (away < AWAY_MS || testState.on || leaving || askWhose || !worthKeeping()) return;
+    const who = keeper.learner;
+    hud.showCard(who ? `Still ${esc(who.name)}?` : "Is this still you?", "<p>Nobody has touched this lab for a while.</p>", [
+      { label: "Yes, carry on", primary: true, run: () => hud.hideCard() },
+      { label: "No, I am someone else", run: () => $("lab-next").click() },
+    ]);
+  }, { capture: true, passive: true });
 }
 
 /* ---------- main loop: fixed-step simulation, decoupled from frame rate ---------- */
@@ -3625,7 +3823,7 @@ function loop(now: number) {
     if (isTube(activeId)) $("heat-status").textContent = `${vesselName(activeId)} in the rack`;
     else {
       const p = placeFor(activeId);
-      const heat = vessel().heatW ? ` · heating (${p === "hotplate" ? `hot plate ${hotplateLevel}` : "Bunsen"})` : vessel().bathC != null ? ` · bath set to ${bathSetC} °C` : "";
+      const heat = vessel().heatW ? ` · heating (${p === "hotplate" ? `hot plate ${heater.hotplate}` : "Bunsen"})` : vessel().bathC != null ? ` · bath set to ${heater.bathC} °C` : "";
       $("heat-status").textContent = `${vesselName(activeId)} ${PLACE_NAME[p]}${heat}${r.boiling ? ` · boiling at ${boilingPointC().toFixed(1)} °C` : ""}`;
     }
   }

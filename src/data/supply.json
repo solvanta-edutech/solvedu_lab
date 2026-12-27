@@ -1,0 +1,173 @@
+{
+  "note": "Whether each bottle runs out. Endless is a choice made for teaching, so that no lesson stops for want of a reagent. It is not a fact about any store. What is taken is counted all the same.",
+  "bottles": {
+    "hcl01": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "h2so4": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "naoh01": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "mo": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "phth": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "hcl": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "naoh": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "cuso4": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "univ": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "water": {
+      "kind": "endless",
+      "because": "The wash bottle is refilled from the still."
+    },
+    "na2co3": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "mg": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "caco3": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "h2so4b": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "oxs": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "oxa": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "fass": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "fas": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "kmno4s": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "kmno4": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "ki": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "thio": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "starch": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "iodine": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "acetone": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "kerosene": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "etac": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "hexane": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "cacl2": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "hclc": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "hno3c": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "koh01": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "ebt": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "edta": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "nh3buf": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "khp": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "diwater": {
+      "kind": "endless",
+      "because": "The bottle is refilled from the still."
+    },
+    "urea": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "brady": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "na": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "h2o2": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    },
+    "mno2": {
+      "kind": "endless",
+      "because": "Set so for teaching: the store tops the bottle up between uses."
+    }
+  }
+}
