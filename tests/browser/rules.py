@@ -50,6 +50,11 @@ class Rules(H.Hands):
         self.frames(10)
 
 
+def filled_to_20(L):
+    """At least 20 cm³ in the cylinder. It rises by more than 1 cm³ between looks, so the reading may never be 20 itself."""
+    return L.poll(lambda: (L.js("()=>__edu.materials.load('cyl50')?.ml ?? 0")) >= 20, 20, 0.05)
+
+
 def t01_glass_with_no_goggles(L):
     L.kit("beaker250", "conical")
     L.fill(150)
@@ -127,7 +132,7 @@ def t04_a_cylinder_without_gear(L):
     L.gear(False)
     L.tap("handTool", "cyl50")
     L.js("()=>__lab.benchHold({kind:'item',id:'hcl'},true)")
-    need(L.poll(lambda: "20" in L.hand(), 20, 0.05), "the cylinder did not fill")
+    need(filled_to_20(L), "the cylinder did not fill")
     L.js("()=>__lab.benchHold({kind:'item',id:'hcl'},false)")
     had = L.js("()=>__edu.recorder.events.filter(e=>e.type==='cylinder-fill').pop().detail.recorded")
     L.tap("station", "volflask")
@@ -166,7 +171,7 @@ def t06_hot_glass(L):
     L.kit("beaker250", "cyl50")
     n = L.slips()
     L.js("()=>{__lab.benchTap({kind:'handTool',id:'cyl50'});__lab.benchHold({kind:'item',id:'water'},true)}")
-    need(L.poll(lambda: "20" in L.hand(), 20, 0.05), "the cylinder did not fill")
+    need(filled_to_20(L), "the cylinder did not fill")
     L.js("()=>{__lab.benchHold({kind:'item',id:'water'},false);__edu.glassC.set('beaker',400);__lab.benchTap({kind:'vessel',id:'beaker'})}")
     need(L.poll(lambda: L.vol() > 5, 25), "nothing was delivered")
     L.js("()=>{__edu.bridge.renew('beaker');__lab.benchTap({kind:'handTool',id:'cyl50'})}")
@@ -252,7 +257,7 @@ def t09_what_does_not_fit_runs_over(L):
     L.frames(4)
     check(abs(L.vol("tube0") - 15) < 1e-9 and waste() == 0, f"undo: {L.vol('tube0')} cm³, {waste()} wasted")
     L.js("()=>{__edu.select(null);__lab.benchTap({kind:'handTool',id:'cyl50'});__lab.benchHold({kind:'item',id:'hcl'},true)}")
-    need(L.poll(lambda: "20" in L.hand(), 20, 0.05), "the cylinder did not fill")
+    need(filled_to_20(L), "the cylinder did not fill")
     L.js("()=>__lab.benchHold({kind:'item',id:'hcl'},false)")
     L.tap("vessel", "tube0")
     check(L.poll(lambda: L.log("transfer") and L.log("transfer")[-1].get("spiltMl"), 25), "cylinder: nothing ran over")
