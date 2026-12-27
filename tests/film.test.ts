@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import itemsJson from "../src/data/items.json";
 import dataJson from "../src/data/reactions.json";
-import { DROP_ML } from "../src/engine/chemistry";
+import { FILM_ML } from "../src/engine/chemistry";
 import { resetRoom } from "../src/engine/room";
 import { differences, LabSession, replay, TICK_S } from "../src/engine/session";
 import type { Item, ReactionData } from "../src/engine/types";
@@ -64,8 +64,8 @@ describe("emptying", () => {
     const had = v(a).species[CU];
     s.bridge.pour(a, b, 1000, rate);
     expect(v(a).volumeMl).toBe(0);
-    expect(film(a).ml).toBe(DROP_ML);
-    expect(film(a).n[CU]).toBeCloseTo((had * DROP_ML) / 40, 15);
+    expect(film(a).ml).toBe(FILM_ML);
+    expect(film(a).n[CU]).toBeCloseTo((had * FILM_ML) / 40, 15);
     if (landed !== null) expect(v(b).volumeMl).toBeCloseTo(landed, 9);
     const lost = s.materials.spills.reduce((n, p) => n + (s.materials.ledger.at(p.id)[CU] ?? 0), 0);
     expect(inGlass(CU) + lost).toBeCloseTo(had, 14);
@@ -100,7 +100,7 @@ describe("emptying", () => {
     fill("beaker", 40);
     s.bridge.filter("beaker", "flask");
     expect(v("flask").volumeMl).toBeCloseTo(38.95, 12);
-    expect(film("beaker").ml).toBe(DROP_ML);
+    expect(film("beaker").ml).toBe(FILM_ML);
     const [paper] = s.materials.papers;
     expect(inGlass(CU) + s.materials.ledger.at(paper.id)[CU]).toBeCloseTo(0.04 * (v("flask").species[CU] / v("flask").volumeMl) * 1000, 12);
     agree();
@@ -159,7 +159,7 @@ describe("what takes the film up", () => {
     fill("beaker", 40);
     s.bridge.pour("beaker", "flask", 1000);
     s.bridge.add("beaker", item("caco3"));
-    expect(film("beaker").ml).toBe(DROP_ML);
+    expect(film("beaker").ml).toBe(FILM_ML);
     expect(v("beaker").volumeMl).toBe(0);
     agree();
   });
@@ -252,7 +252,7 @@ describe("undo, replay and a saved session", () => {
     const here = on(s);
     resetRoom();
     const back = new LabSession(data, saved.seed, saved);
-    expect(back.registry.contents.beaker.film!.ml).toBe(DROP_ML);
+    expect(back.registry.contents.beaker.film!.ml).toBe(FILM_ML);
     agree(back, "just loaded");
     expect(differences(on(back), here, 0)).toEqual([]);
     agree(back);

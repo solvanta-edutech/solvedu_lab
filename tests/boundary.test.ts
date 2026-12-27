@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 /* Stage B3: the bridge is the only way in. Types cannot enforce that, so this does. */
 
 const CHANGES_A_VESSEL = [
-  "addItem", "addVolume", "note", "recordUnrinsed", "flushUnrinsed", "seal", "unseal", "heatStep", "step", "fastForward", "splintTest", "gasTest",
+  "addItem", "addVolume", "note", "leaveFilm", "flushUnrinsed", "seal", "unseal", "heatStep", "step", "fastForward", "splintTest", "gasTest",
   "transfer", "filter", "centrifuge", "decant", "drainLowerLayer", "distil", "tipOutSolids", "createVessel", "seedDissolvedAir", "releaseToOpen", "openGasStep",
 ];
 

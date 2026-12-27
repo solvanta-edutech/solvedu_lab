@@ -38,7 +38,7 @@ It adds up. 40 cm³ of acid poured to and fro 40 times ends with 0.04205 mol fro
 7. Washing takes the film with it. After a rinse that leaves less than a millionth of a mole, it goes down the drain with the washings, as before.
 8. A measuring instrument is calibrated for what it delivers, so what a pipette leaves inside itself is already allowed for. It delivers its volume in full. To draw a vessel's last drop is not possible: the film stays.
 
-The 0.05 cm³ is the engine's old figure and is not changed. No source for it is recorded.
+The 0.05 cm³ is the engine's old figure and is not changed. No source for it is recorded. It is a provisional assumption, not a measurement: see `FILM_VOLUME_SOURCE.md`.
 
 ## What it touches
 

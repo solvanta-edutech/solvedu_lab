@@ -44,15 +44,24 @@ export function createVessel(capacityMl = 250): Vessel {
   };
 }
 
-/** One drop, cm³: also what clings to glass that is emptied without rinsing. */
+/** One drop, cm³, as indicators are counted. A display value (instruments.json, burette `_basis.drop`). */
 export const DROP_ML = 0.05;
 const MAX_SENSIBLE_DROPS = 10;
 const KW = 1e-14;
 
 /** Stage 4 bench-consequence limits (burst pressure) — data from instruments.json `apparatus`. */
 const apparatus = (instJson as unknown as {
-  apparatus: { pressure: { burstAtm: number } };
+  apparatus: { pressure: { burstAtm: number }; film: { residualCm3: number } };
 }).apparatus;
+
+/**
+ * What clings to any glass emptied without rinsing, cm³.
+ * PROVISIONAL SIMULATION ASSUMPTION: not measured, and not an apparatus specification. One value serves every
+ * vessel, though a real film depends on the vessel, the liquid and the draining time, and is likely to be larger
+ * in a beaker or flask. It equals DROP_ML only because it was first written as "one drop"; they are different
+ * things. See docs/FILM_VOLUME_SOURCE.md before changing it.
+ */
+export const FILM_ML = apparatus.film.residualCm3;
 
 /**
  * Append one typed event to the vessel's stream. `event` names what happened and the rule
@@ -229,14 +238,14 @@ function warnIfUnsupported(v: Vessel, item: Item, before: Species[], data: React
 export const filmMl = (v: Pick<Vessel, "film">): number => v.film?.ml ?? 0;
 
 /**
- * A vessel is about to be emptied without rinsing: one drop (DROP_ML) of what it holds stays on the glass, or
+ * A vessel is about to be emptied without rinsing: a film (FILM_ML, an assumption) of what it holds stays on the glass, or
  * all of it if there is no more. It is taken out of the contents, so what leaves is the rest, and nothing is
  * counted twice. `stays(s)` is how much of a solid lies at the bottom: that is no part of the film. The film
  * joins the next contents (see flushUnrinsed), so an unrinsed flask contaminates what you put in it afterwards.
  */
 export function leaveFilm(v: Vessel, stays: (s: Species) => number = () => 0) {
   if (!(v.volumeMl > 0)) return;
-  const ml = Math.min(DROP_ML, v.volumeMl);
+  const ml = Math.min(FILM_ML, v.volumeMl);
   const f = ml / v.volumeMl;
   for (const [s, n] of Object.entries(v.species)) {
     const m = Math.max(0, n - stays(s)) * f;
