@@ -264,9 +264,21 @@ export class InstrumentSet {
   readonly thermometer: Thermometer;
   readonly balance: Balance;
 
+  /** How many times this glassware's chance has been drawn on, so that a saved session goes on with the same luck. */
+  get draws(): number {
+    return this.drawn;
+  }
+  private drawn = 0;
+  private readonly draw: () => number;
+  /** Go on from a later draw. It never goes back: chance that has been used is used. */
+  drawnTo(n: number) {
+    while (this.drawn < n) this.draw();
+  }
+
   constructor(seed: number, specs: InstrumentSpecs = instrumentSpecs) {
     this.seed = seed;
-    const rand = seededRandom(seed);
+    const next = seededRandom(seed);
+    const rand = (this.draw = () => (this.drawn++, next()));
     // Order matters: the same seed must give the same glassware in the app.
     this.burette = new Burette(specs.burette, rand);
     this.pipettes = specs.pipettes.map((p) => new Pipette(p, rand));

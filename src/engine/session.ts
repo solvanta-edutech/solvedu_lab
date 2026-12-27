@@ -8,7 +8,9 @@
 import { ChemistryBridge } from "./bridge";
 import { getRoom, setRoom, type RoomConditions } from "./room";
 import type { Item, ReactionData } from "./types";
-import { VesselRegistry, type NewVessel, type VesselType, type VesselView } from "./vessels";
+import { BenchMaterials, type MaterialsPoint, type MaterialsState, type StockSupply } from "../materials/bench";
+import { InstrumentSet } from "./instruments";
+import { VesselRegistry, type NewVessel, type VesselId, type VesselType, type VesselView } from "./vessels";
 
 /**
  * Changes whenever the same actions could give another result: a law, a constant, a rate or a reaction. The
@@ -39,6 +41,15 @@ export interface SessionSnapshot {
   contents: Record<string, VesselView>;
   /** What each vessel's dissolved air was last worked out from. */
   air: Record<string, { ml: number; tempC: number }>;
+  /** Stage 2: everything outside the vessels, and the ledger. Not in a record made before it. */
+  materials?: MaterialsState;
+}
+
+/** A moment that undo can go back to: what every vessel held, and all the material outside them. */
+export interface Checkpoint {
+  readonly no: number;
+  readonly vessels: Readonly<Record<string, VesselView>>;
+  readonly materials: MaterialsPoint;
 }
 
 /** A session from its start, to be played back. */
@@ -95,6 +106,11 @@ export class LabSession {
   readonly chance: SeededChance;
   readonly registry: VesselRegistry;
   readonly bridge: ChemistryBridge;
+  /** The measuring glassware, with this session's own errors. */
+  readonly instruments: InstrumentSet;
+  /** Where all the material is, and where it went (materials/bench.ts). */
+  readonly materials: BenchMaterials;
+  private checkpoints = 0;
   private roomGoalC: number;
   private readonly items: Item[] = [];
   private readonly itemKeys = new Map<string, number>();
@@ -105,6 +121,7 @@ export class LabSession {
     private readonly data: ReactionData,
     readonly seed: number,
     from?: SessionSnapshot,
+    supply?: (itemId: string) => StockSupply,
   ) {
     this.clock = new SimClock(from?.tick);
     this.chance = new SeededChance(from?.random ?? (seed ^ 0x5bd1e995) >>> 0);
@@ -113,6 +130,10 @@ export class LabSession {
     this.registry = from ? new VesselRegistry(from.types, from.vessels) : new VesselRegistry();
     this.bridge = new ChemistryBridge(this.registry, data, () => this.clock.t);
     if (from) for (const [id, v] of Object.entries(from.contents)) this.bridge.load(id, v, from.air[id]);
+    this.instruments = new InstrumentSet(seed);
+    this.materials = new BenchMaterials(this.registry, this.bridge, data, this.instruments, () => this.clock.tick, supply);
+    if (from?.materials) this.materials.loadState(from.materials);
+    this.materials.wrote = (op, args) => this.write(op, args);
     this.start = this.snapshot();
     this.bridge.wrote = (op, args) => this.write(op, args);
     this.chance.drawn = () => this.write("chance", []);
@@ -150,6 +171,31 @@ export class LabSession {
     if (this.clock.tick % AIR_TICKS === 0) this.bridge.airTick();
   }
 
+  /** Remember this moment, for undo. */
+  checkpoint(): Checkpoint {
+    const no = ++this.checkpoints;
+    const vessels = this.materials.quietly(() => Object.fromEntries(this.registry.ids("all").map((id) => [id, this.bridge.copy(id)])));
+    const point = { no, vessels, materials: this.materials.checkpoint() };
+    this.write("checkpoint", [no]);
+    return point;
+  }
+  /**
+   * Go back to it: these vessels, whatever was moved into or out of them since, and everything outside the vessels.
+   * What went on by itself in the other vessels stays. The ids that were put back are returned.
+   */
+  rollback(point: Checkpoint, ids: readonly VesselId[]): VesselId[] {
+    const back = this.materials.mustGoBack(point.materials, ids).filter((id) => point.vessels[id]);
+    this.materials.quietly(() => {
+      for (const id of back) {
+        const r = this.bridge.restore(id, point.vessels[id]);
+        if (!r.ok) throw new Error(r.message);
+      }
+    });
+    this.materials.rollback(point.materials, back);
+    this.write("rollback", [point.no, ids]);
+    return back;
+  }
+
   snapshot(): SessionSnapshot {
     const ids = this.registry.ids("all");
     const entries = ids.map((id) => this.registry.entry(id));
@@ -165,6 +211,7 @@ export class LabSession {
       vessels: entries.map((e) => ({ id: e.id, type: e.type.id, name: e.name, use: e.use })),
       contents: Object.fromEntries(ids.map((id) => [id, this.registry.contents[id]])),
       air: Object.fromEntries(air) as SessionSnapshot["air"],
+      materials: this.materials.state(),
     });
   }
 
@@ -188,6 +235,7 @@ export function replay(record: SessionRecord, data: ReactionData): LabSession {
   try {
     const s = new LabSession(data, record.start.seed, record.start);
     const copies = new Map<unknown, VesselView>();
+    const points = new Map<unknown, Checkpoint>();
     const upTo = (tick: number) => {
       while (s.clock.tick < tick) s.tick();
     };
@@ -205,6 +253,13 @@ export function replay(record: SessionRecord, data: ReactionData): LabSession {
       else if (op === "restore") {
         const copy = copies.get(args[1]);
         if (!copy || !s.bridge.restore(args[0], copy).ok) throw fail("has nothing to go back to");
+      } else if (op === "checkpoint") points.set(args[0], s.checkpoint());
+      else if (op === "rollback") {
+        const point = points.get(args[0]);
+        if (!point) throw fail("has nothing to go back to");
+        s.rollback(point, args[1]);
+      } else if (op.startsWith("m.")) {
+        if (!s.materials.again(op, args)) throw fail("was refused this time");
       } else {
         const act = (s.bridge as unknown as Record<string, ((...a: never[]) => { ok: boolean } | void) | undefined>)[op];
         if (!REPLAYED.has(op) || !act) throw fail("is not something this lab can do");

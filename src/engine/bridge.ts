@@ -10,7 +10,7 @@
 
 import { degassedOnWarming, seedDissolvedAir } from "../live/air";
 import { addItem, addVolume, createVessel, gasTest, note as engineNote, seal, splintTest, step, unseal, type AddOptions, type SplintResult } from "./chemistry";
-import { tipOutSolids } from "./disposal";
+import { tipOutSolids, type Drain } from "./disposal";
 import { centrifuge, decant, distil, drainLowerLayer, filter, layers, sepData, transfer, type Layer, type Residue } from "./separation";
 import { roomIn } from "./transfer";
 import type { EventMeta, Item, Observation, ReactionData, Vessel } from "./types";
@@ -31,6 +31,29 @@ export type FaultCode = "negative-amount" | "over-capacity" | "liquid-lost";
 export type Outcome<T> =
   | { ok: true; value: T; /** Faults of the engine that this operation showed. Nothing was done about them. */ faults: FaultCode[] }
   | { ok: false; code: RefusalCode; /** In plain English, for the learner. */ message: string };
+
+/**
+ * Told of every operation that changed what a vessel holds, with what it held before: so that the material ledger
+ * (materials/bench.ts) can follow it without working anything out again. It must change nothing.
+ */
+export interface BridgeWatcher {
+  changed(op: string, vessels: { id: VesselId; before: VesselView; after: VesselView }[], about: WatchDetail): void;
+}
+export interface WatchDetail {
+  /** Where it came from, or went, if that is not one of the vessels: a place in the ledger. */
+  from?: string;
+  to?: string;
+  item?: Item;
+  /** Asked for, cm³. */
+  ml?: number;
+  dt?: number;
+  /** What the operation answered. */
+  value?: unknown;
+}
+/** For additions: where the reagent comes from, if not straight from its bottle ("instrument:cyl25"). */
+export interface Source {
+  from?: string;
+}
 
 export interface Poured {
   /** Reached the other vessel, cm³. */
@@ -93,6 +116,18 @@ export class ChemistryBridge {
     return r;
   }
 
+  watcher: BridgeWatcher | null = null;
+  /** The vessels of the operation just run, as they were. */
+  private last: { id: VesselId; before: VesselView }[] = [];
+  private tell(op: string, about: WatchDetail = {}, vessels = this.last) {
+    this.watcher?.changed(op, vessels.map(({ id, before }) => ({ id, before, after: this.vessels.contents[id] })), about);
+  }
+  /** Tell the watcher, if it was carried out. */
+  private told<T>(r: Outcome<T>, op: string, about: WatchDetail = {}): Outcome<T> {
+    if (r.ok) this.tell(op, { ...about, value: r.value });
+    return r;
+  }
+
   constructor(
     private readonly vessels: VesselRegistry,
     private readonly data: ReactionData,
@@ -112,6 +147,7 @@ export class ChemistryBridge {
     const vs = ids.map((id) => this.vessels.engineVessel(id));
     const before = vs.map(copyOf);
     const known = vs.map(faultsIn);
+    this.last = ids.map((id, i) => ({ id, before: before[i].rest as unknown as VesselView }));
     const undo = (keepNotes: boolean) => vs.forEach((v, i) => putBack(v, before[i], keepNotes));
     let value: T;
     try {
@@ -152,19 +188,21 @@ export class ChemistryBridge {
   /* ---------- putting things in ---------- */
 
   /** One dispense of a reagent. If it does not fit, the engine says so in the vessel's notes. */
-  add(id: VesselId, item: Item, opts: AddOptions = {}): Outcome<true> {
+  add(id: VesselId, item: Item, opts: AddOptions & Source = {}): Outcome<true> {
     const no = this.unknown(id) ?? this.soundItem(item);
     if (no) return no;
-    return this.done(this.added(id, (v) => addItem(v, item, this.data, this.now(), opts)), "add", id, item);
+    const { from } = opts;
+    return this.done(this.told(this.added(id, (v) => addItem(v, item, this.data, this.now(), opts)), "add", { item, from }), "add", id, item, ...(from ? [{ from }] : []));
   }
 
   /** A measured volume of a liquid reagent, cm³. */
-  addMeasured(id: VesselId, item: Item, ml: number, opts: AddOptions = {}): Outcome<true> {
+  addMeasured(id: VesselId, item: Item, ml: number, opts: AddOptions & Source = {}): Outcome<true> {
     const no = this.unknown(id) ?? this.soundItem(item);
     if (no) return no;
     if (!positive(ml)) return refuse("bad-amount", "There is no volume to add.");
     if (item.kind === "solid" || !(item.dispense.volumeMl > 0)) return refuse("bad-item", `${item.name} is not measured by volume.`);
-    return this.done(this.added(id, (v) => addVolume(v, item, ml, this.data, this.now(), opts)), "addMeasured", id, item, ml);
+    const { from } = opts;
+    return this.done(this.told(this.added(id, (v) => addVolume(v, item, ml, this.data, this.now(), opts)), "add", { item, ml, from }), "addMeasured", id, item, ml, ...(from ? [{ from }] : []));
   }
 
   private added(id: VesselId, work: (v: Vessel) => boolean): Outcome<true> {
@@ -188,31 +226,55 @@ export class ChemistryBridge {
       const landedMl = transfer(a, b, ml, this.now(), rateMlS);
       return { landedMl, leftMl: Math.max(0, before - a.volumeMl) };
     });
-    return this.done(r, "pour", from, into, ml, ...rate(rateMlS));
+    return this.done(this.told(r, "pour", { ml }), "pour", from, into, ml, ...rate(rateMlS));
   }
 
   /** Pour into the sink or the waste container, which keep nothing. */
-  pourAway(from: VesselId, ml: number, rateMlS?: number): Outcome<Poured> {
+  pourAway(from: VesselId, ml: number, rateMlS?: number, to: Drain = "waste"): Outcome<Poured> {
     const no = this.unknown(from) ?? this.pourable(ml, rateMlS);
     if (no) return no;
     if (!(this.vessels.contents[from].volumeMl > 0)) return refuse("empty", `There is no liquid in the ${this.vessels.name(from)}.`);
     const r = this.run([from], (a) => {
       const before = a.volumeMl;
-      const landedMl = transfer(a, createVessel(1e6), ml, this.now(), rateMlS);
+      const landedMl = transfer(a, createVessel(1e6), ml, this.now(), rateMlS ?? undefined);
       return { landedMl, leftMl: Math.max(0, before - a.volumeMl) };
     });
-    return this.done(r, "pourAway", from, ml, ...rate(rateMlS));
+    return this.done(this.told(r, "pourAway", { ml, to: `drain:${to}` }), "pourAway", from, ml, ...(to !== "waste" ? [rateMlS ?? null, to] : rate(rateMlS)));
   }
 
-  private pourable(ml: number, rateMlS?: number) {
+  private pourable(ml: number, rateMlS?: number | null) {
     if (!positive(ml)) return refuse("bad-amount", "There is no volume to pour.");
-    if (rateMlS !== undefined && !(Number.isFinite(rateMlS) && rateMlS >= 0)) return refuse("bad-amount", "That is not a speed of pouring.");
+    if (rateMlS !== undefined && rateMlS !== null && !(Number.isFinite(rateMlS) && rateMlS >= 0)) return refuse("bad-amount", "That is not a speed of pouring.");
     return null;
   }
 
+  /**
+   * Draw `ml` cm³ up into a pipette, or pour it into a measuring cylinder: `portion` is what is in there now, a vessel
+   * of its own that the caller keeps. It is not on the bench, so nothing goes on in it.
+   */
+  drawOff(from: VesselId, ml: number, to: string): Outcome<Vessel> {
+    const no = this.unknown(from) ?? this.pourable(ml);
+    if (no) return no;
+    if (!(this.vessels.contents[from].volumeMl >= ml - EPS)) return refuse("empty", `There is not that much liquid in the ${this.vessels.name(from)}.`);
+    const portion = createVessel(ml + 1);
+    return this.told(this.run([from], (a) => (transfer(a, portion, ml, this.now()), portion)), "drawOff", { ml, to });
+  }
+  /** Run a drawn portion into a vessel. What does not fit runs over, and the portion is empty afterwards. */
+  runIn(portion: Vessel, into: VesselId, from: string): Outcome<Poured> {
+    const no = this.unknown(into);
+    if (no) return no;
+    const before = structuredClone(portion);
+    const r = this.run([into], (b) => {
+      const all = portion.volumeMl;
+      return { landedMl: transfer(portion, b, all, this.now()), leftMl: all };
+    });
+    if (!r.ok) Object.assign(portion, before);
+    return this.told(r, "runIn", { from, ml: before.volumeMl });
+  }
+
   /** Tip a vessel's solids out. The value is whether there were any. */
-  tipOutSolids(id: VesselId): Outcome<boolean> {
-    return this.unknown(id) ?? this.done(this.run([id], tipOutSolids), "tipOutSolids", id);
+  tipOutSolids(id: VesselId, to: Drain = "waste"): Outcome<boolean> {
+    return this.unknown(id) ?? this.done(this.told(this.run([id], tipOutSolids), "tipOutSolids", { to: `drain:${to}` }), "tipOutSolids", id, ...(to !== "waste" ? [to] : []));
   }
 
   filter(from: VesselId, into: VesselId): Outcome<Residue> {
@@ -226,7 +288,7 @@ export class ChemistryBridge {
     // The paper keeps a little, and what ran over is noted. Any more than that has disappeared.
     const spilt = a.observations.slice(start).reduce((sum, o) => sum + (o.type === "overflow" ? Number(o.params?.lostMl ?? 0) : 0), 0);
     if (r.ok && before - total() - spilt > sepData.filterPaperRetainsMl + 0.006) r.faults.push("liquid-lost");
-    return this.done(r, "filter", from, into);
+    return this.done(this.told(r, "filter"), "filter", from, into);
   }
 
   centrifuge(id: VesselId): Outcome<void> {
@@ -238,7 +300,7 @@ export class ChemistryBridge {
 
   /** The value is the volume poured off, cm³. */
   decant(from: VesselId, into: VesselId): Outcome<number> {
-    return this.between(from, into) ?? this.done(this.run([from, into], (a, b) => decant(a, b, this.now())), "decant", from, into);
+    return this.between(from, into) ?? this.done(this.told(this.run([from, into], (a, b) => decant(a, b, this.now())), "decant"), "decant", from, into);
   }
 
   /** Run the lower layer off. The value is null if there is only one layer. */
@@ -248,14 +310,14 @@ export class ChemistryBridge {
     const ls = layers(this.vessels.engineVessel(from));
     if (ls.length > 1 && ls[0].volumeMl > this.roomMl(into) + EPS)
       return refuse("full", `The lower layer is ${ls[0].volumeMl.toFixed(1)} cm³ and the ${this.vessels.name(into)} has room for ${this.roomMl(into).toFixed(1)} cm³. Use a larger or an emptier vessel.`);
-    return this.done(this.run([from, into], (a, b) => drainLowerLayer(a, b, this.now())), "drainLower", from, into);
+    return this.done(this.told(this.run([from, into], (a, b) => drainLowerLayer(a, b, this.now())), "drainLower"), "drainLower", from, into);
   }
 
   distil(from: VesselId, into: VesselId, headC: number): Outcome<{ collectedMl: number; fractions: string[] }> {
     const no = this.between(from, into);
     if (no) return no;
     if (!Number.isFinite(headC)) return refuse("bad-amount", "That is not a temperature.");
-    return this.done(this.run([from, into], (a, b) => distil(a, b, headC, this.now())), "distil", from, into, headC);
+    return this.done(this.told(this.run([from, into], (a, b) => distil(a, b, headC, this.now())), "distil"), "distil", from, into, headC);
   }
 
   /* ---------- stopper, heat and tests ---------- */
@@ -268,7 +330,7 @@ export class ChemistryBridge {
     return this.done(this.run([id], (v) => seal(v, this.now())), "seal", id);
   }
   unseal(id: VesselId): Outcome<void> {
-    return this.unknown(id) ?? this.done(this.run([id], (v) => unseal(v, this.now())), "unseal", id);
+    return this.unknown(id) ?? this.done(this.told(this.run([id], (v) => unseal(v, this.now())), "unseal"), "unseal", id);
   }
 
   /** Where a vessel stands now, the heat going into it there, W, and the bath's temperature, °C, if it is in the bath. */
@@ -291,7 +353,7 @@ export class ChemistryBridge {
     if (no) return no;
     if (this.vessels.contents[id].sealed) return refuse("unsupported", `The ${this.vessels.name(id)} is stoppered: take the stopper out, then hold the splint at the mouth straight away.`);
     if (!Number.isFinite(depth)) return refuse("bad-amount", "That is not a depth.");
-    return this.done(this.run([id], (v) => splintTest(v, splint, this.now(), Math.min(1, Math.max(0, depth)))), "splint", id, splint, depth);
+    return this.done(this.told(this.run([id], (v) => splintTest(v, splint, this.now(), Math.min(1, Math.max(0, depth)))), "splint"), "splint", id, splint, depth);
   }
   gasTest(id: VesselId, test: "splint" | "limewater"): Outcome<string> {
     return this.unknown(id) ?? this.run([id], (v) => gasTest(v, test, this.now()));
@@ -304,7 +366,7 @@ export class ChemistryBridge {
     const no = this.unknown(id);
     if (no) return no;
     if (!positive(dt)) return refuse("bad-amount", "Time only goes forward.");
-    return this.run([id], (v) => step(v, this.data, dt, this.now()));
+    return this.told(this.run([id], (v) => step(v, this.data, dt, this.now())), "step", { dt });
   }
 
   /**
@@ -316,6 +378,7 @@ export class ChemistryBridge {
       const v = this.vessels.engineVessel(id);
       const last = this.airSeen.get(v) ?? { ml: 0, tempC: v.tempC };
       const { "O2(g)": o2, "N2(g)": n2 } = v.species;
+      const before = this.watcher ? ({ ...v, species: { ...v.species } } as VesselView) : null;
       if (v.volumeMl > last.ml + 0.01) seedDissolvedAir(v, v.volumeMl - last.ml, v.tempC);
       else if (v.volumeMl < last.ml - 0.01 && last.ml > 0) {
         const keep = Math.max(0, v.volumeMl / last.ml);
@@ -332,17 +395,20 @@ export class ChemistryBridge {
           else v.species[g] = was;
         }
       this.airSeen.set(v, { ml: v.volumeMl, tempC: Math.abs(v.tempC - last.tempC) > 0.5 ? v.tempC : last.tempC });
+      if (before && (v.species["O2(g)"] !== o2 || v.species["N2(g)"] !== n2)) this.tell("air", {}, [{ id, before }]);
     }
   }
 
   /* ---------- whole vessels: washing and undo ---------- */
 
-  /** Wash a vessel out, or replace a broken one: empty and clean, with no notes. */
-  renew(id: VesselId): Outcome<void> {
+  /** Wash a vessel out, or replace a broken one: empty and clean, with no notes. What was in it goes to `to`, the waste container unless said. */
+  renew(id: VesselId, to = "drain:waste"): Outcome<void> {
     const no = this.unknown(id);
     if (no) return no;
+    const before = this.vessels.contents[id];
     this.vessels.replace(id, this.vessels.fresh(id));
-    this.wrote("renew", [id]);
+    this.tell("renew", { to }, [{ id, before }]);
+    this.wrote("renew", [id, ...(to !== "drain:waste" ? [to] : [])]);
     return { ok: true, value: undefined, faults: [] };
   }
   /** A copy to come back to with `restore`, whatever state the engine left the vessel in. (Throws for an unknown vessel.) */
@@ -365,7 +431,9 @@ export class ChemistryBridge {
     const v = structuredClone(copy) as Vessel; // the copy stays a copy
     const air = this.airSeen.get(copy as Vessel);
     if (air) this.airSeen.set(v, { ...air });
+    const before = this.vessels.contents[id];
     this.vessels.replace(id, v);
+    this.tell("restore", {}, [{ id, before }]);
     this.wrote("restore", [id, this.copyNo.get(copy) ?? 0]);
     return { ok: true, value: undefined, faults: [] };
   }
@@ -380,13 +448,15 @@ export class ChemistryBridge {
   }
 
   /** Glass emptied after a rinse keeps only a film too thin to matter, so it counts as clean. */
-  forgetFilm(id: VesselId) {
+  forgetFilm(id: VesselId, to: Drain = "waste") {
     if (!this.vessels.has(id)) return;
     const v = this.vessels.engineVessel(id);
     const traces = Object.values(v.unrinsed ?? {}).reduce((a, b) => a + b, 0);
     if (!(v.volumeMl > 0.05) && traces < 1e-6 && Object.keys(v.unrinsed ?? {}).length) {
+      const before = { ...v } as VesselView;
       v.unrinsed = {};
-      this.wrote("forgetFilm", [id]);
+      this.tell("forgetFilm", { to: `drain:${to}` }, [{ id, before }]);
+      this.wrote("forgetFilm", [id, ...(to !== "waste" ? [to] : [])]);
     }
   }
 
