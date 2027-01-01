@@ -123,7 +123,7 @@ class _WebLabScreenState extends State<WebLabScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('⚗', style: TextStyle(fontSize: 48, color: Colors.white)),
+                              Image(image: AssetImage('assets/brand/solvanta_mark.png'), width: 64, height: 64),
                               SizedBox(height: 12),
                               Text('Opening the lab…', style: TextStyle(color: Colors.white70, fontSize: 16)),
                               SizedBox(height: 16),

@@ -18,9 +18,9 @@ body.immersive { --lab-bar-h: 54px; }
 .lb-brand { display: flex; align-items: center; gap: 9px; flex: none; }
 .lb-logo {
   display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px;
-  background: linear-gradient(145deg, #2f7fe0, #17456f);
-  box-shadow: inset 0 1px 0 #ffffff55, 0 2px 8px #0005; font-size: 17px;
+  background: #0e1730; box-shadow: inset 0 0 0 1px #ffffff26, 0 2px 8px #0005;
 }
+.lb-logo img { display: block; width: 26px; height: 26px; }
 .lb-name { display: flex; flex-direction: column; line-height: 1.05; }
 .lb-name b { font-size: 14px; letter-spacing: .3px; }
 .lb-name small { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; opacity: .66; }

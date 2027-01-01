@@ -19,7 +19,7 @@ body { display: flex; flex-direction: column; }
   padding: 10px 16px; background: var(--brand); color: #fff;
 }
 .brand { font-weight: 700; font-size: 18px; }
-.brand .logo { margin-right: 4px; }
+.brand .logo { width: 24px; height: 24px; margin-right: 4px; vertical-align: middle; }
 .brand .sub { font-weight: 400; font-size: 13px; opacity: 0.75; margin-left: 6px; }
 .mode button { background: transparent; color: #fff; border: 1px solid #ffffff66; padding: 6px 10px; border-radius: 6px; font-size: 13px; }
 .mode button.on { background: #ffffff22; }

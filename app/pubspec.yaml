@@ -23,6 +23,7 @@ flutter:
     - assets/chemicals/
     - assets/chemicals/pictograms/
     - assets/chemicals/labels/
+    - assets/brand/solvanta_mark.png
     # The built web lab (3D building and bench), copied in by tool/sync_web.sh.
     - assets/web/
     - assets/web/assets/
